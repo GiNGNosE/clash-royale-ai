@@ -62,7 +62,8 @@ QUIET_BRIDGE_PENALTY = 0.5    # 同じく、橋前から急ぐ攻めの点数に
 PUSH_ELIXIR = 8               # 攻めを始めるエリクサー (盾の後に補助を出す余裕を残す)
 SPELL_MIN_RATIO = 0.8         # 呪文で消せる敵の脅威が、呪文のコストのこの割合以上なら撃つ
 TOWER_BONUS = 0.5             # 呪文の範囲に敵タワーも入るときに足す価値 (エリクサー換算)
-BRIDGE_ROW = 17               # 自陣で一番前に置ける row
+BRIDGE_ROW = 17               # 敵プリンセスタワーが残っているレーンで、一番前に置ける row (橋の手前)
+POCKET_ROW = 11               # 敵プリンセスタワーを倒したレーンで、一番前に置ける row (川の向こう 4 マス)
 MEET_ROWS = (17, 22)          # 補助がこの row の間に来たら、前に盾役を置く
 LEAK_ELIXIR = 10
 DEFEND_COOLDOWN = 1.5         # 同じレーンに守りを出してから、次を出すまでの秒数 (出した結果が画面に出るのを待つ)
@@ -415,12 +416,17 @@ def enemy_near(ctx, col, row):
                for u in ctx.enemies if u["type"] != "goblin_hut")
 
 
+def front_row(ctx, lane):
+    """lane でユニットを置ける最前線の row。そのレーンの敵プリンセスタワーを倒していれば、川の向こうまで置ける。"""
+    return POCKET_ROW if ctx.towers.get(f"enemy_{lane}") == 0 else BRIDGE_ROW
+
+
 def formation_gap(follower):
     """盾役と、その後ろに付くユニット follower の間に空けるマス数。近接は密着、遠距離は離す。"""
     return LOOSE_GAP if CARDS[follower]["range"] >= RANGED_MIN else TIGHT_GAP
 
 
-def support_row(tank, tank_row, support):
+def support_row(tank, tank_row, support, front=BRIDGE_ROW):
     """補助を置く row。盾役より速い補助は、道のりの CATCHUP 地点まで追い付かない距離だけ後ろに置く。
     それだけ後ろに下がれない (自陣の端を超える) なら None を返す: まだ出さずに待つ。
     """
@@ -431,7 +437,7 @@ def support_row(tank, tank_row, support):
     row = tank_row + gap
     if row > BACK_ROW + 1:
         return None
-    return min(max(round(row), BRIDGE_ROW), BACK_ROW)
+    return min(max(round(row), front), BACK_ROW)
 
 
 def support_tank(ctx):
@@ -441,9 +447,12 @@ def support_tank(ctx):
         if row < SUPPORT_TANK_MIN_ROW:
             # 盾役はもう敵陣の奥。途中から出しても着くのが遅くなるだけなので、出すなら必ず一番前 (橋前) から。
             # 出すのは、その先の敵タワーが今も殴られている (味方が生きて戦っている) ときだけ
-            if ctx.now - ctx.tower_hit.get(f"enemy_{lane}", -99) > TOWER_BUSY_SEC:
+            # (そのレーンのタワーを倒した後は、キングタワーが殴られているかで見る)
+            target = "enemy_king" if ctx.towers.get(f"enemy_{lane}") == 0 else f"enemy_{lane}"
+            if ctx.now - ctx.tower_hit.get(target, -99) > TOWER_BUSY_SEC:
                 continue
-            if enemy_near(ctx, LANE_COL[lane], BRIDGE_ROW):
+            front = front_row(ctx, lane)
+            if enemy_near(ctx, LANE_COL[lane], front):
                 continue
             for slot, name in ctx.ready_offense("troop"):
                 if not can_tank(tank, name) or support_value(name) < SUPPORT_MIN:
@@ -452,8 +461,8 @@ def support_tank(ctx):
                 if best is None or score > best.score:
                     best = Proposal("support_tank", score,
                                     f"{lane} レーンで味方が敵タワーを殴っている最中。{name} を加勢に出す。"
-                                    f"途中から出すと着くのが遅れるので、一番前の橋前 (row {BRIDGE_ROW}) から出す",
-                                    [(slot, name, (LANE_COL[lane], BRIDGE_ROW))])
+                                    f"途中から出すと着くのが遅れるので、置ける最前線 (row {front}) から出す",
+                                    [(slot, name, (LANE_COL[lane], front))])
             continue
         if row > SUPPORT_AT_ROW and ctx.elixir < SUPPORT_EARLY_ELIXIR:
             continue                         # 盾役はまだ後ろを歩いている。橋の手前に来るまで待って貯める
@@ -462,7 +471,7 @@ def support_tank(ctx):
                 continue
             if any(n == name and ln == lane for n, ln, _ in active):
                 continue                     # 同じ補助はもう付いている
-            behind = support_row(tank, row, name)
+            behind = support_row(tank, row, name, front_row(ctx, lane))
             if behind is None:
                 continue                     # 今出すと盾役を追い越す。盾役が進むのを待つ
             if enemy_near(ctx, LANE_COL[lane], behind):
@@ -512,8 +521,9 @@ def bridge_push(ctx):
                 continue
             if tank_fit(tank) < OFFENSE_TANK_FIT or support_value(sup) < SUPPORT_MIN:
                 continue
-            row = support_row(tank, BRIDGE_ROW, sup)
-            if row is None or enemy_near(ctx, LANE_COL[lane], row) or enemy_near(ctx, LANE_COL[lane], BRIDGE_ROW):
+            front = front_row(ctx, lane)
+            row = support_row(tank, front, sup, front)
+            if row is None or enemy_near(ctx, LANE_COL[lane], row) or enemy_near(ctx, LANE_COL[lane], front):
                 continue
             value = CARDS[tank]["hp"] / 1000 + support_value(sup) / 100
             if best is None or value > best[0]:
@@ -524,9 +534,9 @@ def bridge_push(ctx):
     if board_quiet(ctx):
         value *= QUIET_BRIDGE_PENALTY    # 相手が動いていないなら急がず、後ろからゆっくり組む方がよい
     return Proposal("bridge_push", WEIGHTS["bridge_push"] * value / 3,
-                    f"エリクサー {ctx.elixir} で {tank} と {sup} を両方出せる。{lane} レーンの橋前に {tank} を盾として置き、"
-                    f"{sup} を追い越さない距離の row {row} に続けて出す",
-                    [(t_slot, tank, (LANE_COL[lane], BRIDGE_ROW)), (s_slot, sup, (LANE_COL[lane], row))])
+                    f"エリクサー {ctx.elixir} で {tank} と {sup} を両方出せる。{lane} レーンの最前線 (row {front_row(ctx, lane)}) に "
+                    f"{tank} を盾として置き、{sup} を追い越さない距離の row {row} に続けて出す",
+                    [(t_slot, tank, (LANE_COL[lane], front_row(ctx, lane))), (s_slot, sup, (LANE_COL[lane], row))])
 
 
 def tank_in_front(ctx):
@@ -543,27 +553,28 @@ def tank_in_front(ctx):
         group = [(n, r) for n, ln, r in active if ln == lane and r >= BRIDGE_ROW]
         if not group:
             continue
-        front_name, front_row = min(group, key=lambda nr: nr[1])       # 一番前にいる味方
+        front_name, lead_row = min(group, key=lambda nr: nr[1])       # 一番前にいる味方
         gap = formation_gap(front_name)
         # 盾役が動き出す頃 (DEPLOY_DELAY 秒後) に先頭がいる位置の、gap マス前に置く
-        meet_row = front_row - CARDS[front_name]["speed"] * DEPLOY_DELAY - gap
-        if meet_row > BRIDGE_ROW + 1 and ctx.elixir < FORM_EARLY_ELIXIR:
-            continue                         # まだ橋まで距離がある。直前まで待つ
-        row = max(BRIDGE_ROW, round(meet_row))
+        meet_row = lead_row - CARDS[front_name]["speed"] * DEPLOY_DELAY - gap
+        front = front_row(ctx, lane)
+        if meet_row > front + 1 and ctx.elixir < FORM_EARLY_ELIXIR:
+            continue                         # まだ最前線まで距離がある。直前まで待つ
+        row = max(front, round(meet_row))
         for slot, tank in ctx.ready_offense("troop"):
             covered = [n for n, _ in group if can_tank(tank, n)]
             if not covered:
                 continue
             if any(can_tank(n, tank) or CARDS[n]["hp"] >= CARDS[tank]["hp"] for n, _ in group
-                   if abs(_r(group, n) - front_row) < 1.5):
+                   if abs(_r(group, n) - lead_row) < 1.5):
                 continue                     # 先頭がすでに同等以上に硬い。前に足す必要はない
-            if enemy_near(ctx, LANE_COL[lane], row) and row > BRIDGE_ROW + 2:
+            if enemy_near(ctx, LANE_COL[lane], row) and row > front + 2:
                 continue                     # 置き場所に敵が来ている。それは守りの判断に任せる
             score = WEIGHTS["tank_in_front"] * CARDS[tank]["hp"] / 1000 * (1 + 0.3 * (len(covered) - 1))
             if best is None or score > best.score:
                 kind = "遠距離なので間隔を空けて" if gap == LOOSE_GAP else "近接なので密着させて"
                 best = Proposal("tank_in_front", score,
-                                f"{lane} レーンで味方 {len(group)} 体ぶん (先頭は {front_name}、row {front_row:.0f} 付近) が"
+                                f"{lane} レーンで味方 {len(group)} 体ぶん (先頭は {front_name}、row {lead_row:.0f} 付近) が"
                                 f"橋に着く頃。{tank} (体力 {CARDS[tank]['hp']}) は {', '.join(sorted(set(covered)))} の盾になれる。"
                                 f"{kind}、先頭の {gap:.0f} マス前 (row {row}) に置く",
                                 [(slot, tank, (LANE_COL[lane], row))])
