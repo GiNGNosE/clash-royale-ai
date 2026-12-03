@@ -490,25 +490,40 @@ def bridge_push(ctx):
 
 
 def tank_in_front(ctx):
-    """後ろから歩いてきた補助が橋に近づいたら、その前に盾役を置いて形を作る。"""
+    """自陣に味方ユニットが溜まっているとき、その先頭の前に盾になれるカードを置く。
+
+    盾役は攻め専用のカード (ジャイアント) に限らない。溜まっているユニットの盾になれれば、
+    ナイトでも前に置く。後ろに置くと、せっかく溜まった火力が先に殴られてしまう。
+    """
     best = None
     active = ctx.own.active(ctx.now)
-    for sup, lane, row in active:
-        if not MEET_ROWS[0] <= row <= MEET_ROWS[1]:
+    for lane in ("left", "right"):
+        group = [(n, r) for n, ln, r in active if ln == lane and r >= BRIDGE_ROW]
+        if not group:
             continue
-        if any(can_tank(other, sup) and ln == lane and r <= row for other, ln, r in active):
-            continue                         # もう前に盾役がいる
+        front_name, front_row = min(group, key=lambda nr: nr[1])       # 一番前にいる味方
         for slot, tank in ctx.ready_offense("troop"):
-            if not can_tank(tank, sup) or tank_fit(tank) < OFFENSE_TANK_FIT:
+            covered = [n for n, _ in group if can_tank(tank, n)]
+            if not covered:
                 continue
-            front = max(BRIDGE_ROW, round(row) - 2)
-            score = WEIGHTS["tank_in_front"] * CARDS[tank]["hp"] / 1000
+            if any(can_tank(n, tank) or CARDS[n]["hp"] >= CARDS[tank]["hp"] for n, _ in group
+                   if abs(_r(group, n) - front_row) < 1.5):
+                continue                     # 先頭がすでに同等以上に硬い。前に足す必要はない
+            row = max(BRIDGE_ROW, round(front_row) - 2)
+            if enemy_near(ctx, LANE_COL[lane], row) and row > BRIDGE_ROW + 2:
+                continue                     # 置き場所に敵が来ている。それは守りの判断に任せる
+            score = WEIGHTS["tank_in_front"] * CARDS[tank]["hp"] / 1000 * (1 + 0.3 * (len(covered) - 1))
             if best is None or score > best.score:
                 best = Proposal("tank_in_front", score,
-                                f"{lane} レーンで {sup} が橋の手前 (row {row:.0f} 付近) まで来た。"
-                                f"その前の row {front} に {tank} (体力 {CARDS[tank]['hp']}) を置いて盾にする",
-                                [(slot, tank, (LANE_COL[lane], front))])
+                                f"{lane} レーンの自陣に味方が {len(group)} 体ぶん溜まっている (先頭は {front_name}、row {front_row:.0f} 付近)。"
+                                f"{tank} (体力 {CARDS[tank]['hp']}) は {', '.join(sorted(set(covered)))} の盾になれるので、"
+                                f"後ろではなく先頭の前 (row {row}) に置く",
+                                [(slot, tank, (LANE_COL[lane], row))])
     return best
+
+
+def _r(group, name):
+    return min(r for n, r in group if n == name)
 
 
 def spell_value(ctx):
