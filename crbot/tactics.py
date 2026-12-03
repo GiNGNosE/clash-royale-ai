@@ -63,7 +63,7 @@ TOWER_BONUS = 0.5             # 呪文の範囲に敵タワーも入るときに
 BRIDGE_ROW = 17               # 自陣で一番前に置ける row
 MEET_ROWS = (17, 22)          # 補助がこの row の間に来たら、前に盾役を置く
 LEAK_ELIXIR = 10
-DEFEND_COOLDOWN = 4.0         # 同じレーンに守りを出してから、次を出すまでの秒数
+DEFEND_COOLDOWN = 1.5         # 同じレーンに守りを出してから、次を出すまでの秒数 (出した結果が画面に出るのを待つ)
 
 # 敵ユニットの脅威の目安 (おおよそエリクサー何個ぶんの攻めか)。経験則なので、後で対戦結果や
 # 人の評価から調整する対象。種類を見分けられない敵は中くらいに見ておく
@@ -84,6 +84,10 @@ DEFEND_MIN_THREAT = 2.0       # 脅威の合計がこれ未満ならタワーに
 WEAK_TOWER_HP = 500           # 守るタワーの HP がこれ未満なら、小さな脅威でも守る
 INCOMING_ROW = 8              # 敵がこの row より手前 (こちら寄り) にいたら「向かってきている」とみなす
 OFFENSE = {"support_tank", "tank_in_front", "bridge_push", "tank_push", "avoid_leak"}
+# 守りの「足りているか」の目安。経験則なので、後で対戦結果や人の評価から調整する対象
+TOWER_DPS = 60                # プリンセスタワーが 1 秒に与えるダメージのおおよそ
+ACCEPT_CLEAR_SEC = 8.0        # タワー + 出してある守りで、敵をこの秒数以内に倒しきれるなら追加は出さない
+DEFENDER_LIFE = 8.0           # 守りに出したユニットを「まだ守っている」とみなす秒数
 RANGED_MIN = 3.0              # 射程がこれ以上のユニットは「遠距離」として、敵から離して置く
 RANGE_MARGIN = 1.0            # 射程ぎりぎりではなく、これだけ内側に置く (敵が動いても届くように)
 HOME = (8.5, 27.0)            # 自分のキングタワーの前。遠距離はここへ向かう方向に下げて置く
@@ -182,6 +186,14 @@ class OwnUnits:
                 continue
             out.append((name, lane_of(col), max(ENEMY_TOWER_ROW, row - speed * max(0.0, age))))
         return out
+
+    def note_defense(self, lane, name, now):
+        """守りとして lane に name を出したことを覚えておく。"""
+        self._defense = getattr(self, "_defense", []) + [(lane, name, now)]
+
+    def defending(self, lane, now):
+        """lane で今も守っているとみなすカード名の一覧。"""
+        return [n for ln, n, t in getattr(self, "_defense", []) if ln == lane and now - t <= DEFENDER_LIFE]
 
     def last_in_lane(self, lane, now):
         times = [now - t for _, col, _, t in self._units if lane_of(col) == lane]
@@ -331,6 +343,14 @@ def defend(ctx):
             continue                 # まだ遠い。タワーの射程に入るまで引きつける
         urgency = 0.6 + 0.2 * threat + 0.05 * (front_row - RIVER_ROW)
 
+        # 今ある守り (タワー + すでに出したユニット) で足りるなら、これ以上は出さない
+        enemy_hp = sum(ENEMY_HP.get(u["type"], 600) for u in threats)
+        have = sum(CARDS[n]["dps"] for n in ctx.own.defending(lane, ctx.now))
+        accept = ACCEPT_CLEAR_SEC / (2 if weak_tower else 1)
+        clear_now = enemy_hp / (TOWER_DPS + have)
+        if have and clear_now <= accept:
+            continue                 # 出してある守りで約 clear_now 秒で倒しきれる。足りている
+
         # 盾役 + 補助で来ているときは、補助から処理する。盾役 (ジャイアント) はこちらのユニットを
         # 殴らないので後回しでよく、後ろの火力を先に消せば盾役はタワーで削れる
         tanks = [u for u in threats if u["type"] in ENEMY_TANKS]
@@ -359,8 +379,13 @@ def defend(ctx):
                 continue
             affordable = [sn for sn in troops if CARDS[sn[1]]["cost"] <= budget]
             pool = affordable or [min(troops, key=lambda sn: CARDS[sn[1]]["cost"])]
-            slot, name = min(pool, key=lambda sn: kill_time(sn[1], targets))
-            secs = kill_time(name, targets)
+            # 足りる中で一番安いカードを選ぶ (足りるものがなければ、一番速く倒せるカード)
+            enough = [sn for sn in pool if enemy_hp / (TOWER_DPS + have + CARDS[sn[1]]["dps"]) <= accept]
+            if enough:
+                slot, name = min(enough, key=lambda sn: (CARDS[sn[1]]["cost"], kill_time(sn[1], targets)))
+            else:
+                slot, name = min(pool, key=lambda sn: kill_time(sn[1], targets))
+            secs = enemy_hp / (TOWER_DPS + have + CARDS[name]["dps"])
             if CARDS[name]["range"] >= RANGED_MIN:
                 tile = ranged_tile(name, cx, cy)
                 how = f"射程 {CARDS[name]['range']:.0f} が届く範囲で自陣の奥寄り {tile} に置いて撃たせる"
@@ -370,7 +395,8 @@ def defend(ctx):
             p = Proposal("defend", WEIGHTS["defend"] * urgency,
                          f"{lane} レーンの自陣に脅威 {threat:.1f}"
                          f"{' (タワーの HP が ' + str(tower_hp) + ' と低い)' if weak_tower else ''}。{aim}。"
-                         f"予算 {budget:.1f} エリクサー以内で、この相手を一番速く倒せる {name} (約 {secs:.0f} 秒) を{how}",
+                         f"今の守りだと倒しきるのに約 {clear_now:.0f} 秒かかる。{name} (コスト {CARDS[name]['cost']}) を足せば"
+                         f"約 {secs:.0f} 秒{'で足りる' if secs <= accept else 'まで縮む (まだ足りないので次も検討)'}。{how}",
                          [(slot, name, tile)])
         p.lanes = (lane,)
         if best is None or p.score > best.score:
@@ -656,4 +682,9 @@ def decide(ctx):
     for p in proposals:
         p.plays = [(slot, name, free_tile(*tile) if is_troop(name) else tile) for slot, name, tile in p.plays]
     proposals.sort(key=lambda p: -p.score)
+    if proposals and proposals[0].tactic == "defend":
+        for _, name, (col, _row) in proposals[0].plays:
+            if is_troop(name):
+                for lane in proposals[0].lanes or (lane_of(col),):
+                    ctx.own.note_defense(lane, name, ctx.now)
     return (proposals[0] if proposals else None), proposals
