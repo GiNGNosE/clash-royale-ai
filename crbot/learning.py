@@ -26,7 +26,13 @@ RATIO_LIMITS = (0.2, 1.5)
 TOWER_HIT_VALUE = 0.5      # 敵タワーにも当たったときに足す価値 (エリクサー換算)
 TOWER_HIT_MIN = 50         # これ以上タワーの HP が減っていたら「タワーにも当たった」とみなす
 
-DAMAGE_PER_ELIXIR = 150    # タワーが受けたダメージを、エリクサー何個ぶんの損とみなすかの換算 (粗い目安)
+# タワーのダメージとエリクサーの換算は、自分の対戦実績から決める:
+# 「これまでの試合で、エリクサー 1 個あたり敵タワーに何ダメージ与えてきたか」。
+# タワーを X 削られた損は、こちらが X 削り返すのに必要なエリクサーと同じ、と考える。
+# 実績がまだないときだけ、この初期値を使う
+DAMAGE_PER_ELIXIR_START = 55
+EXCHANGE_RATE = 0.1        # 1 試合の実績で換算を動かす割合
+EXCHANGE_MIN_SPENT = 10    # これより使ったエリクサーが少ない試合 (途中で止まったなど) は数えない
 ACCEPT_LIMITS = (3.0, 16.0)
 THREAT_LIMITS = (1.0, 4.0)
 
@@ -92,9 +98,31 @@ def update_spell(outcome):
     return s
 
 
-def defense_trade(outcome):
+def damage_per_elixir(data=None):
+    """エリクサー 1 個ぶんに相当するタワーダメージ (自分の対戦実績からの換算)。"""
+    data = load() if data is None else data
+    return data.get("exchange", {}).get("damage_per_elixir", DAMAGE_PER_ELIXIR_START)
+
+
+def update_exchange(damage_dealt, elixir_spent):
+    """1 試合ぶんの「与えたタワーダメージ / 使ったエリクサー」で換算を更新して、更新後の値を返す。"""
+    data = load()
+    ex = {"damage_per_elixir": DAMAGE_PER_ELIXIR_START, "matches": 0, "damage": 0, "elixir": 0,
+          **data.get("exchange", {})}
+    if elixir_spent >= EXCHANGE_MIN_SPENT and damage_dealt is not None:
+        ex["matches"] += 1
+        ex["damage"] += damage_dealt
+        ex["elixir"] += elixir_spent
+        ex["damage_per_elixir"] = round((1 - EXCHANGE_RATE) * ex["damage_per_elixir"]
+                                        + EXCHANGE_RATE * damage_dealt / elixir_spent, 1)
+        data["exchange"] = ex
+        _save(data)
+    return ex["damage_per_elixir"]
+
+
+def defense_trade(outcome, data=None):
     """防衛 1 回のエリクサー収支: 相手の攻めの大きさ - 使ったエリクサー - タワーが受けたダメージの換算。"""
-    return outcome["threat"] - outcome["spent"] - outcome["tower_damage"] / DAMAGE_PER_ELIXIR
+    return outcome["threat"] - outcome["spent"] - outcome["tower_damage"] / damage_per_elixir(data)
 
 
 def update_defense(outcome):
@@ -107,7 +135,7 @@ def update_defense(outcome):
     target = outcome.get("target_type") or "unknown"
     d = defense(target, data)
     d["cards"] = dict(d["cards"])
-    loss = outcome["tower_damage"] / DAMAGE_PER_ELIXIR          # 削られたぶんの損 (エリクサー換算)
+    loss = outcome["tower_damage"] / damage_per_elixir(data)    # 削られたぶんの損 (エリクサー換算)
     over = outcome["spent"] - outcome["threat"]                 # 相手の攻めより多く使ったぶん
     if loss > 1.0:
         step = RATE * min(1.0, (loss - 1.0) / 3)
@@ -127,7 +155,7 @@ def update_defense(outcome):
     d["spent"] += outcome["spent"]
     d["threat"] = round(d["threat"] + outcome["threat"], 2)
     d["tower_damage"] += outcome["tower_damage"]
-    trade = defense_trade(outcome)
+    trade = defense_trade(outcome, data)
     for name in outcome["cards"]:
         c = d["cards"].get(name, {"uses": 0, "trade": 0.0})
         d["cards"][name] = {"uses": c["uses"] + 1, "trade": round(c["trade"] + trade / len(outcome["cards"]), 2)}
@@ -141,6 +169,10 @@ def main():
     if not data:
         print("まだ記録がありません")
         return
+    if data.get("exchange"):
+        ex = data["exchange"]
+        print(f"換算: エリクサー 1 個 = タワーダメージ {ex['damage_per_elixir']:.0f} "
+              f"({ex['matches']} 試合、与えたダメージ {ex['damage']} / 使ったエリクサー {ex['elixir']})")
     for target, saved in data.get("defense", {}).items():
         d = {**DEFAULT_DEFENSE, **saved}
         print(f"防衛 (主な敵: {target}): {d['episodes']} 回 (うち守りを出したのは {d['defended']} 回)")

@@ -34,6 +34,7 @@ class MatchLog:
         self.path = folder / time.strftime("%Y%m%d-%H%M%S.jsonl")
         self._file = open(self.path, "w")
         self._start = time.time()
+        self.spent = 0          # この試合で使ったエリクサーの合計
         self._first = {}        # タワーごとの、最初に読めた HP
         self._last = {}
 
@@ -56,7 +57,9 @@ class MatchLog:
                     candidates=[{"tactic": p.tactic, "score": round(p.score, 3), "reason": p.reason}
                                 for p in candidates])
 
-    def action(self, card, slot, tile, elixir_before, elixir_after, ok, tactic=None):
+    def action(self, card, slot, tile, elixir_before, elixir_after, ok, tactic=None, cost=0):
+        if ok:
+            self.spent += cost
         self._write("action", card=card, slot=slot, tile=list(tile), tactic=tactic,
                     elixir_before=elixir_before, elixir_after=elixir_after, ok=ok)
 
@@ -79,6 +82,6 @@ class MatchLog:
                    if name.startswith(side) and self._last.get(name) is not None)
 
     def end(self, crowns=None):
-        self._write("end", towers=self._last, damage_dealt=self.damage("enemy"),
+        self._write("end", towers=self._last, elixir_spent=self.spent, damage_dealt=self.damage("enemy"),
                     damage_taken=self.damage("own"), crowns=list(crowns) if crowns else None)
         self._file.close()

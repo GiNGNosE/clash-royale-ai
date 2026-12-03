@@ -242,7 +242,8 @@ def run(cap, ctl, log=print, match_log=None):
                 for lane in choice.lanes or ((tactics.lane_of(col),) if choice.tactic == "defend" else ()):
                     last_defend[lane] = time.time()
             if match_log:
-                match_log.action(name, slot, (col, row), before, after, ok, tactic=choice.tactic)
+                match_log.action(name, slot, (col, row), before, after, ok, tactic=choice.tactic,
+                                 cost=tactics.CARDS[name]["cost"])
             log(f"         {name} -> ({col},{row})  elixir {before} -> {after}{'' if ok else '  (出せなかった)'}")
         time.sleep(0.15)        # 手札の入れ替わりが画面に出るまで待つ
     if loops:
@@ -261,6 +262,7 @@ def main():
         played, failed = run(cap, ctl, match_log=match_log)
         crowns = wait_result(cap)
         match_log.end(crowns)
+        learning.update_exchange(match_log.damage("enemy"), match_log.spent)
         print(f"王冠 (自分, 相手): {crowns}")
         print(f"対戦終了: {played} 枚出した / {failed} 回出せなかった")
         print(f"与えたダメージ {match_log.damage('enemy')} / 受けたダメージ {match_log.damage('own')}")
