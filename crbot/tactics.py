@@ -447,7 +447,7 @@ def tank_push(ctx):
     quiet = board_quiet(ctx)
     return Proposal("tank_push", WEIGHTS["tank_push"] * tank_fit(name) * (QUIET_BACK_BONUS if quiet else 1.0),
                     f"エリクサー {ctx.elixir}。{name} (体力 {CARDS[name]['hp']}) はデッキのほぼ全ユニットの盾になれる。"
-                    f"{'相手が仕掛けてきていないので、' if quiet else ''}{lane} レーンの後ろから出して、"
+                    f"{'相手が仕掛けてきていないので、' if quiet else ''}ケツからの展開: {lane} レーンの一番後ろから出して、"
                     f"橋に着くまでに補助を出すエリクサーを貯める",
                     [(slot, name, (col, BACK_ROW))])
 
@@ -549,7 +549,7 @@ def avoid_leak(ctx):
         slot, name = min(troops, key=lambda sn: (CARDS[sn[1]]["speed"], -CARDS[sn[1]]["hp"]))
         col = LANE_COL[lane] + (2 if lane == "left" else -2)
         return Proposal("avoid_leak", WEIGHTS["avoid_leak"],
-                        f"エリクサーが満タンで、相手は仕掛けてきていない。一番遅い {name} "
+                        f"エリクサーが満タンで、相手は仕掛けてきていない。ケツからの展開: 一番遅い {name} "
                         f"(速さ {CARDS[name]['speed']:.2f} タイル/秒) を {lane} レーンの一番後ろから出して、"
                         f"橋に着くまでにエリクサーを貯める",
                         [(slot, name, (col, BACK_ROW))])

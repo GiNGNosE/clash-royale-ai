@@ -28,6 +28,9 @@ SCREENS = {
     "menu": (("menu_training",), (646, 714)),
     "training_dialog": (("dialog_text", "dialog_ok"), (736, 1364)),
 }
+# ランク戦に勝った後の宝箱の画面。背景がオレンジ一色なので四隅の色で見分け、タップして開け進める
+REWARD_POINTS = ((40, 150), (500, 150), (40, 1100), (500, 1100))   # フレーム座標
+REWARD_TAP = (540, 1120)
 BATTLE_BUTTON = (540, 1915)    # メイン画面の「バトル開始」(ランク戦)。ranked=True のときだけ押す
 MAX_DIFF = 14.0    # 絵の平均の色差がこれ未満なら一致
 
@@ -50,10 +53,20 @@ def _matches(frame, name):
     return float(np.abs(frame[y0:y1, x0:x1].astype(np.int16) - _TEMPLATES[name]).mean()) < MAX_DIFF
 
 
+def _is_reward(frame):
+    for x, y in REWARD_POINTS:
+        r, g, b = frame[y - 10:y + 10, x - 10:x + 10].reshape(-1, 3).mean(axis=0)
+        if not (r > 150 and 80 < g < 190 and b < 90 and r > g + 30):
+            return False
+    return True
+
+
 def identify(frame):
-    """画面の名前を返す: "battle" / "result" / "main" / "menu" / "training_dialog"。不明なら None。"""
+    """画面の名前を返す: "battle" / "result" / "main" / "menu" / "training_dialog" / "reward"。不明なら None。"""
     if read_elixir(frame) is not None:
         return "battle"
+    if _is_reward(frame):
+        return "reward"
     for screen, (patches, _) in SCREENS.items():
         if all(_matches(frame, p) for p in patches):
             return screen
@@ -76,6 +89,10 @@ def start_battle(cap, ctl, ranked=False, timeout=120.0, log=None):
             continue
         if log:
             log(f"画面: {screen}")
+        if screen == "reward":
+            ctl.tap(*REWARD_TAP)       # 宝箱を開ける / 次の中身へ進む
+            time.sleep(0.8)
+            continue
         if screen == "main" and ranked:
             ctl.tap(*BATTLE_BUTTON)
             time.sleep(3.0)        # 対戦相手を探す画面に切り替わるのを待つ
