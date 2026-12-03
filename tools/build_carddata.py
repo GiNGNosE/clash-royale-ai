@@ -15,14 +15,14 @@ URL = "https://royaleapi.github.io/cr-api-data/json/cards_stats.json"
 DECK = {
     "knight": ("troop", "Knight", 2, 1),
     "archers": ("troop", "Archer", 3, 2),
-    "minions": ("troop", "Minion", 1, 3),
+    "spear_goblins": ("troop", "SpearGoblin", 4, 3),
+    "goblins": ("troop", "Goblin", 4, 4),
     "giant": ("troop", "Giant", 3, 1),
     "mini_pekka": ("troop", "MiniPekka", 4, 1),
     "musketeer": ("troop", "Musketeer", 3, 1),
     "fireball": ("spell", "FireballSpell", 3, 1),
-    "arrows": ("spell", "ArrowsSpell", 1, 3),      # 矢の雨は 3 回に分けて降る
 }
-COSTS = {"knight": 3, "archers": 3, "minions": 3, "arrows": 3,
+COSTS = {"knight": 3, "archers": 3, "spear_goblins": 2, "goblins": 2,
          "fireball": 4, "mini_pekka": 4, "musketeer": 4, "giant": 5}
 FIRST_LEVEL = {"Common": 1, "Rare": 3, "Epic": 6, "Legendary": 9}   # レアリティごとの最初の表示レベル
 

@@ -27,18 +27,32 @@
     "hits_air": true,
     "buildings_only": false
   },
-  "minions": {
+  "spear_goblins": {
     "type": "troop",
-    "cost": 3,
+    "cost": 2,
     "count": 3,
-    "hp": 90,
-    "damage": 46,
-    "hit_speed": 1.0,
-    "dps": 138.0,
-    "range": 1.6,
-    "speed": 1.5,
-    "flying": true,
+    "hp": 69,
+    "damage": 42,
+    "hit_speed": 1.7,
+    "dps": 74.1,
+    "range": 5.5,
+    "speed": 2.0,
+    "flying": false,
     "hits_air": true,
+    "buildings_only": false
+  },
+  "goblins": {
+    "type": "troop",
+    "cost": 2,
+    "count": 4,
+    "hp": 105,
+    "damage": 62,
+    "hit_speed": 1.1,
+    "dps": 225.5,
+    "range": 0.5,
+    "speed": 2.0,
+    "flying": false,
+    "hits_air": false,
     "buildings_only": false
   },
   "giant": {
@@ -89,12 +103,5 @@
     "damage": 325,
     "tower_damage": 98,
     "radius": 2.5
-  },
-  "arrows": {
-    "type": "spell",
-    "cost": 3,
-    "damage": 144,
-    "tower_damage": 43,
-    "radius": 1.4
   }
 }

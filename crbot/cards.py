@@ -14,10 +14,10 @@ from .controller import CARD_XS
 
 # カード名 → コスト。デッキを変えたら templates/ の画像とここを更新する
 COSTS = {
-    "knight": 3, "archers": 3, "minions": 3, "arrows": 3,
+    "knight": 3, "archers": 3, "spear_goblins": 2, "goblins": 2,
     "fireball": 4, "mini_pekka": 4, "musketeer": 4, "giant": 5,
 }
-SPELLS = {"arrows", "fireball"}
+SPELLS = {"fireball"}
 
 # カードの絵の範囲 (実画面座標)。下端のコスト表示は含めない
 ART_Y0, ART_Y1 = 2024, 2184
