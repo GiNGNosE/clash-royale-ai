@@ -1,17 +1,9 @@
 {
-  "knight": {
-    "type": "troop",
-    "cost": 3,
-    "count": 1,
-    "hp": 759,
-    "damage": 86,
-    "hit_speed": 1.2,
-    "dps": 71.7,
-    "range": 1.2,
-    "speed": 1.0,
-    "flying": false,
-    "hits_air": false,
-    "buildings_only": false
+  "goblin_hut": {
+    "type": "building",
+    "cost": 4,
+    "hp": 484,
+    "lifetime": 29.0
   },
   "archers": {
     "type": "troop",

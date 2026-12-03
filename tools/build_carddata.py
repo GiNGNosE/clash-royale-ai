@@ -13,7 +13,7 @@ URL = "https://royaleapi.github.io/cr-api-data/json/cards_stats.json"
 
 # カード名 → (種別, データ上の名前, 表示レベル, 体数)。デッキやレベルが変わったらここを直す
 DECK = {
-    "knight": ("troop", "Knight", 2, 1),
+    "goblin_hut": ("building", "GoblinHut", 5, 1),
     "archers": ("troop", "Archer", 3, 2),
     "spear_goblins": ("troop", "SpearGoblin", 4, 3),
     "goblins": ("troop", "Goblin", 4, 4),
@@ -22,7 +22,8 @@ DECK = {
     "musketeer": ("troop", "Musketeer", 3, 1),
     "fireball": ("spell", "FireballSpell", 3, 1),
 }
-COSTS = {"knight": 3, "archers": 3, "spear_goblins": 2, "goblins": 2,
+# コストは今のゲーム画面の値 (公開データは古く、ゴブリンの小屋が 5 のまま)
+COSTS = {"goblin_hut": 4, "archers": 3, "spear_goblins": 2, "goblins": 2,
          "fireball": 4, "mini_pekka": 4, "musketeer": 4, "giant": 5}
 FIRST_LEVEL = {"Common": 1, "Rare": 3, "Epic": 6, "Legendary": 9}   # レアリティごとの最初の表示レベル
 
@@ -31,8 +32,15 @@ def main():
     data = json.load(urllib.request.urlopen(URL, timeout=60))
     chars = {u["name"]: u for u in data["characters"]}
     projs = {u["name"]: u for u in data["projectile"]}
+    buildings = {u["name"]: u for u in data["building"]}
     out = {}
     for key, (kind, name, level, count) in DECK.items():
+        if kind == "building":
+            b = buildings[name]
+            i = level - FIRST_LEVEL[b["rarity"]]
+            out[key] = {"type": "building", "cost": COSTS[key], "hp": b["hitpoints_per_level"][i],
+                        "lifetime": b["life_time"] / 1000}
+            continue
         if kind == "spell":
             p = projs[name]
             i = level - FIRST_LEVEL[p["rarity"]]

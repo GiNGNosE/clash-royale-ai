@@ -17,12 +17,14 @@ CARDS = json.loads((_HERE / "carddata.json").read_text())
 
 WEIGHTS = {
     "spell_finisher": 5.0,   # 呪文で届くタワーを仕留める
+    "pull_building": 1.6,    # 建物しか狙わない敵 (ジャイアントなど) を、中央に置いた建物へ誘導する
     "defend": 1.0,           # 自陣に入ってきた敵を止める
     "spell_value": 0.9,      # 呪文のコスト以上の敵をまとめて消せるときに撃つ
     "support_tank": 0.8,     # 前にいる盾役の後ろに補助を付ける
     "tank_in_front": 0.8,    # 橋に近づいた補助の前に盾役を置く
     "bridge_push": 0.7,      # 橋前から盾役と補助を続けて出す
     "tank_push": 0.6,        # 盾役を後ろから出して攻めを始める
+    "build": 0.5,            # 余裕があるときに建物を置いておく
     "avoid_leak": 0.3,       # エリクサーが溢れる前に何か出す
 }
 _weights_file = _HERE / "weights.json"
@@ -39,6 +41,8 @@ ENEMY_TOWER_ROW = 9           # ユニットが敵プリンセスタワーを殴
 TANK_RATIO = 2.0              # A の体力が B の 2 倍以上なら、A は B の盾になれる
 OFFENSE_TANK_FIT = 0.8        # 攻めの盾役にするのは、デッキのユニットのこの割合以上の盾になれるカードだけ
                               # (ジャイアントは 1.0。ナイトは 0.6 なので攻めの盾にはせず、守りに取っておく)
+TANK_SOAK_MIN = 8.0           # 攻めの盾役は「体力 ÷ 火力」がこれ以上のカードだけ (殴られ役であって、火力役ではない)。
+                              # ジャイアント 24、ナイト 10、ミニペッカ 3
 SUPPORT_MIN = 90              # 攻めの補助にするのは、補助としての価値がこれ以上のカードだけ
                               # (ナイトは 72 で対象外。火力の出る遠距離・飛行・高火力の近接が対象)
 CATCHUP = 0.5                 # 速い補助が盾役に追い付いてよい地点。0.5 = 敵タワーまでの道のりの半分
@@ -91,6 +95,9 @@ OFFENSE = {"support_tank", "tank_in_front", "bridge_push", "tank_push", "avoid_l
 TOWER_DPS = 60                # プリンセスタワーが 1 秒に与えるダメージのおおよそ
 ACCEPT_CLEAR_SEC = 8.0        # タワー + 出してある守りで、敵をこの秒数以内に倒しきれるなら追加は出さない
 DEFENDER_LIFE = 8.0           # 守りに出したユニットを「まだ守っている」とみなす秒数
+PULL_TILE = {"left": (8, 21), "right": (9, 21)}   # 誘導用の建物を置く場所 (中央、川から 4 マス)
+PULL_FROM_ROW = 15            # 敵の盾役がこの row まで来たら誘導の建物を置く (橋を渡る頃)
+BUILD_ELIXIR = 9              # 相手が動いていないときに建物を置いておくエリクサー
 RANGED_MIN = 3.0              # 射程がこれ以上のユニットは「遠距離」として、敵から離して置く
 RANGE_MARGIN = 1.0            # 射程ぎりぎりではなく、これだけ内側に置く (敵が動いても届くように)
 HOME = (8.5, 27.0)            # 自分のキングタワーの前。遠距離はここへ向かう方向に下げて置く
@@ -120,6 +127,12 @@ def tank_fit(name):
     """デッキのほかのユニットのうち、name が盾になれる割合 (0〜1)。"""
     others = [o for o in CARDS if is_troop(o) and o != name]
     return sum(can_tank(name, o) for o in others) / len(others)
+
+
+def is_soaker(name):
+    """攻めの盾役に向くか: ほかのユニットの盾になれて、かつ火力のわりに体力が高い。"""
+    c = CARDS[name]
+    return is_troop(name) and tank_fit(name) >= OFFENSE_TANK_FIT and c["hp"] / c["dps"] >= TANK_SOAK_MIN
 
 
 def support_value(name):
@@ -197,6 +210,13 @@ class OwnUnits:
     def defending(self, lane, now):
         """lane で今も守っているとみなすカード名の一覧。"""
         return [n for ln, n, t in getattr(self, "_defense", []) if ln == lane and now - t <= DEFENDER_LIFE]
+
+    def note_building(self, name, now):
+        self._buildings = getattr(self, "_buildings", []) + [(name, now)]
+
+    def building_alive(self, now):
+        """自分の建物がまだ残っているとみなせるか (置いてから寿命の秒数以内)。"""
+        return any(now - t < CARDS[n].get("lifetime", 30) for n, t in getattr(self, "_buildings", []))
 
     def last_in_lane(self, lane, now):
         times = [now - t for _, col, _, t in self._units if lane_of(col) == lane]
@@ -491,7 +511,7 @@ def tank_push(ctx):
     """攻め向きの盾役 (体力が飛び抜けて高いカード) を後ろから出して、攻めを始める。"""
     if ctx.elixir < PUSH_ELIXIR:
         return None
-    tanks = [(s, n) for s, n in ctx.ready_offense("troop") if tank_fit(n) >= OFFENSE_TANK_FIT]
+    tanks = [(s, n) for s, n in ctx.ready_offense("troop") if is_soaker(n)]
     if not tanks:
         return None
     slot, name = max(tanks, key=lambda sn: CARDS[sn[1]]["hp"])
@@ -519,7 +539,7 @@ def bridge_push(ctx):
             reserved = ctx.held[1] if ctx.held else 0
             if not can_tank(tank, sup) or CARDS[tank]["cost"] + CARDS[sup]["cost"] > ctx.elixir - reserved:
                 continue
-            if tank_fit(tank) < OFFENSE_TANK_FIT or support_value(sup) < SUPPORT_MIN:
+            if not is_soaker(tank) or support_value(sup) < SUPPORT_MIN:
                 continue
             front = front_row(ctx, lane)
             row = support_row(tank, front, sup, front)
@@ -618,6 +638,40 @@ def spell_value(ctx):
     return best
 
 
+def pull_building(ctx):
+    """誘導: 建物しか狙わない敵 (ジャイアントなど) が来たら、中央に建物を置いて引き寄せる。
+
+    敵はタワーへ向かう途中で建物の方へ曲がるので、両方のタワーの射程の中を長く歩かせられる。
+    """
+    buildings = ctx.ready("building")
+    if not buildings or ctx.own.building_alive(ctx.now):
+        return None
+    tanks = [u for u in ctx.enemies if u["type"] in ENEMY_TANKS and u["tile"][1] >= PULL_FROM_ROW]
+    if not tanks:
+        return None
+    front = max(tanks, key=lambda u: u["tile"][1])
+    if front["tile"][1] > 22:
+        return None                  # もうタワーのそば。今から置いても引き寄せられない
+    lane = lane_of(front["tile"][0])
+    slot, name = buildings[0]
+    return Proposal("pull_building", WEIGHTS["pull_building"],
+                    f"誘導: {lane} レーンから {front['type']} (建物しか狙わない) が来ている。中央の {PULL_TILE[lane]} に "
+                    f"{name} を置いて引き寄せ、両方のタワーの射程の中を歩かせる",
+                    [(slot, name, PULL_TILE[lane])], lanes=(lane,))
+
+
+def build(ctx):
+    """相手が仕掛けてきておらずエリクサーに余裕があるとき、建物を中央寄りに置いておく。"""
+    buildings = ctx.ready_offense("building")
+    if not buildings or ctx.elixir < BUILD_ELIXIR or ctx.own.building_alive(ctx.now) or not board_quiet(ctx):
+        return None
+    lane = ctx.push_lane()
+    slot, name = buildings[0]
+    return Proposal("build", WEIGHTS["build"],
+                    f"エリクサー {ctx.elixir} で相手は仕掛けてきていない。{name} を中央寄りの {PULL_TILE[lane]} に置いておく",
+                    [(slot, name, PULL_TILE[lane])])
+
+
 def avoid_leak(ctx):
     if ctx.elixir < LEAK_ELIXIR:
         return None
@@ -647,7 +701,7 @@ def avoid_leak(ctx):
     return None
 
 
-TACTICS = [spell_finisher, defend_center, defend, spell_value, support_tank, tank_in_front,
+TACTICS = [spell_finisher, pull_building, defend_center, defend, spell_value, support_tank, tank_in_front, build,
            bridge_push, tank_push, avoid_leak]
 
 
@@ -698,6 +752,10 @@ def decide(ctx):
     for p in proposals:
         p.plays = [(slot, name, free_tile(*tile) if is_troop(name) else tile) for slot, name, tile in p.plays]
     proposals.sort(key=lambda p: -p.score)
+    if proposals:
+        for _, name, _tile in proposals[0].plays:
+            if CARDS[name]["type"] == "building":
+                ctx.own.note_building(name, ctx.now)
     if proposals and proposals[0].tactic == "defend":
         for _, name, (col, _row) in proposals[0].plays:
             if is_troop(name):

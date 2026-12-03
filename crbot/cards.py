@@ -14,7 +14,7 @@ from .controller import CARD_XS
 
 # カード名 → コスト。デッキを変えたら templates/ の画像とここを更新する
 COSTS = {
-    "knight": 3, "archers": 3, "spear_goblins": 2, "goblins": 2,
+    "goblin_hut": 4, "archers": 3, "spear_goblins": 2, "goblins": 2,
     "fireball": 4, "mini_pekka": 4, "musketeer": 4, "giant": 5,
 }
 SPELLS = {"fireball"}
