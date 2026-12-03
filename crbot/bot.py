@@ -55,16 +55,21 @@ def run(cap, ctl, log=print, match_log=None):
     tower_hit = {}
     next_log = 0.0
     loops, loop_time = 0, 0.0
+    last_elixir = 0
     while True:
         elixir = read_elixir(cap.frame)
         now = time.time()
+        hand = read_hand(cap.frame)
+        if elixir is None and any(name for name, _ in hand):
+            # 手札は見えているのにバーが読めない: 満タンの表示がバーに重なっている
+            elixir = 10 if last_elixir >= 9 else last_elixir
         if elixir is None:
             if now - last_seen > BATTLE_END_SEC:
                 break
             time.sleep(0.05)
             continue
+        last_elixir = elixir
         last_seen = now
-        hand = read_hand(cap.frame)
         full = cap.full_frame()
         units = find_units(full)
         enemy_tracker.update(now, [u for u in units if u["side"] == "enemy"])
