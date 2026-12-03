@@ -3,3 +3,5 @@ __pycache__/
 /*.png
 .DS_Store
 logs/
+_frames/
+farm.log

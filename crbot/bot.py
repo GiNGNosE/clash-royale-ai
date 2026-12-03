@@ -6,7 +6,9 @@
 対戦中の状態 (エリクサー、手札、タワー HP、ユニットの位置)、選んだ戦術とその理由、
 出したカードを logs/ に記録する。
 """
+import os
 import time
+from pathlib import Path
 
 from .capture import Capture
 from .cards import read_hand
@@ -21,6 +23,10 @@ from .units import EnemyTracker, find_units
 BATTLE_END_SEC = 4.0              # これだけ対戦画面が見えなければ終了とみなす
 CONFIRM_SEC = 0.5                 # 出した後、エリクサーが減るのを待つ時間
 LOG_EVERY_SEC = 0.5               # 状態をログに書く間隔
+# 環境変数 CRBOT_FRAMES にフォルダを指定すると、対戦中の画面を FRAME_EVERY_SEC ごとに JPEG で保存する
+# (敵ユニットの見本を増やしたり、後から試合を見返したりするため)
+FRAME_DIR = os.environ.get("CRBOT_FRAMES")
+FRAME_EVERY_SEC = 1.5
 
 
 def wait_battle(cap, timeout=120.0):
@@ -56,6 +62,10 @@ def run(cap, ctl, log=print, match_log=None):
     next_log = 0.0
     loops, loop_time = 0, 0.0
     last_elixir = 0
+    frame_dir, next_frame = None, 0.0
+    if FRAME_DIR:
+        frame_dir = Path(FRAME_DIR) / time.strftime("%Y%m%d-%H%M%S")
+        frame_dir.mkdir(parents=True, exist_ok=True)
     while True:
         elixir = read_elixir(cap.frame)
         now = time.time()
@@ -72,6 +82,10 @@ def run(cap, ctl, log=print, match_log=None):
         last_seen = now
         full = cap.full_frame()
         units = find_units(full)
+        if frame_dir and now >= next_frame:
+            next_frame = now + FRAME_EVERY_SEC
+            from PIL import Image
+            Image.fromarray(full).save(frame_dir / f"{now - start:06.1f}.jpg", quality=90)
         enemy_tracker.update(now, [u for u in units if u["side"] == "enemy"])
         if now >= next_log:
             next_log = now + LOG_EVERY_SEC
