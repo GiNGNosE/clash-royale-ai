@@ -54,16 +54,23 @@ def _components(mask):
 def find_glyphs(region):
     """範囲の画像から、横一列に並んだ数字らしいかたまりを左から順に返す。各要素は 2 値画像。"""
     mask = region.min(axis=2) > LIGHT_MIN
-    comps = [c for c in _components(mask)
-             if GLYPH_H[0] <= c[3] - c[1] <= GLYPH_H[1] and GLYPH_W[0] <= c[2] - c[0] <= GLYPH_W[1]]
+    tall = [c for c in _components(mask) if GLYPH_H[0] <= c[3] - c[1] <= GLYPH_H[1]]
+    comps = [c for c in tall if GLYPH_W[0] <= c[2] - c[0] <= GLYPH_W[1]]
     if not comps:
         return []
     # 同じ高さに並んでいるものを 1 行とみなし、文字数が一番多い行を採る
+    def same_row(c, ref):
+        return abs(c[1] - ref[1]) <= 5 and abs(c[3] - ref[3]) <= 5
+
     best = []
     for ref in comps:
-        row = [c for c in comps if abs(c[1] - ref[1]) <= 5 and abs(c[3] - ref[3]) <= 5]
+        row = [c for c in comps if same_row(c, ref)]
         if len(row) > len(best):
             best = row
+    # 同じ行に幅の広すぎるかたまりがあれば、数字同士がくっついている。
+    # 残りだけ読むと桁の欠けた数字になるので、読めなかった扱いにする
+    if any(same_row(c, best[0]) and c[2] - c[0] > GLYPH_W[1] for c in tall):
+        return []
     best.sort(key=lambda c: c[0])
     return [mask[y0:y1, x0:x1] for x0, y0, x1, y1, _ in best]
 
@@ -121,16 +128,19 @@ class TowerTracker:
     """読み取り値のぶれを均して、タワーごとの HP を持ち続ける。
 
     - 同じ値が 2 回続けて読めたら採用する (1 回だけの読み違いを捨てる)
-    - HP は増えないので、今より大きい値は採用しない
+    - HP は増えないので、今より大きい値は基本的に採用しない。ただし同じ値が何度も続けて
+      読めたら、こちらが低く読み違えていたとみなして直す
     - プリンセスタワーの数字が続けて消えたら破壊 (0) とみなす
     - キングタワーは無傷の間は数字が出ないので、一度も読めていなければ None のまま
     """
 
     MISSING_LIMIT = 3
+    CORRECT_AFTER = 4      # 今より大きい値がこの回数続けて読めたら採用する
 
     def __init__(self):
         self.hp = {name: None for name in REGIONS}
         self._pending = dict(self.hp)
+        self._repeat = {name: 0 for name in REGIONS}
         self._missing = {name: 0 for name in REGIONS}
 
     def update(self, full_frame):
@@ -143,7 +153,9 @@ class TowerTracker:
                     self.hp[name] = 0
                 continue
             self._missing[name] = 0
-            if value == self._pending[name] and (self.hp[name] is None or value <= self.hp[name]):
-                self.hp[name] = value
+            self._repeat[name] = self._repeat[name] + 1 if value == self._pending[name] else 1
             self._pending[name] = value
+            lower = self.hp[name] is None or value <= self.hp[name]
+            if self._repeat[name] >= (2 if lower else self.CORRECT_AFTER):
+                self.hp[name] = value
         return dict(self.hp)
