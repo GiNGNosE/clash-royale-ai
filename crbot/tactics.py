@@ -550,14 +550,14 @@ def tank_in_front(ctx):
     best = None
     active = ctx.own.active(ctx.now)
     for lane in ("left", "right"):
-        group = [(n, r) for n, ln, r in active if ln == lane and r >= BRIDGE_ROW]
+        front = front_row(ctx, lane)
+        group = [(n, r) for n, ln, r in active if ln == lane and r >= front]
         if not group:
             continue
         front_name, lead_row = min(group, key=lambda nr: nr[1])       # 一番前にいる味方
         gap = formation_gap(front_name)
         # 盾役が動き出す頃 (DEPLOY_DELAY 秒後) に先頭がいる位置の、gap マス前に置く
         meet_row = lead_row - CARDS[front_name]["speed"] * DEPLOY_DELAY - gap
-        front = front_row(ctx, lane)
         if meet_row > front + 1 and ctx.elixir < FORM_EARLY_ELIXIR:
             continue                         # まだ最前線まで距離がある。直前まで待つ
         row = max(front, round(meet_row))
