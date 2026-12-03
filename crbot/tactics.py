@@ -43,6 +43,9 @@ SUPPORT_MIN = 100             # 攻めの補助にするのは、補助として
                               # (ナイトは 72 で対象外。火力の出る遠距離・飛行・高火力の近接が対象)
 CATCHUP = 0.5                 # 速い補助が盾役に追い付いてよい地点。0.5 = 敵タワーまでの道のりの半分
                               # (1.0 にするとタワーに着くまで追い付かない = かなり後ろに置く)
+SUPPORT_AT_ROW = 20           # 後ろから出した盾役がこの row (橋の手前) まで来てから補助を付ける。
+                              # それまでは出さずにエリクサーを貯める (早く出すと補助だけ先に処理されやすい)
+SUPPORT_EARLY_ELIXIR = 9      # ただしエリクサーがここまで貯まったら、溢れる前に付け始める
 SUPPORT_TANK_MIN_ROW = 14     # 盾役がこの row より先 (敵陣の奥) まで進んでいたら、補助は出さない
                               # (今から出しても追い付かず、補助だけが橋前に 1 体で立つことになる)
 CLEAR_RADIUS = 5.0            # 攻めのユニットを置く場所から、この距離以内に敵がいたら置かない
@@ -412,6 +415,8 @@ def support_tank(ctx):
                                     f"途中から出すと着くのが遅れるので、一番前の橋前 (row {BRIDGE_ROW}) から出す",
                                     [(slot, name, (LANE_COL[lane], BRIDGE_ROW))])
             continue
+        if row > SUPPORT_AT_ROW and ctx.elixir < SUPPORT_EARLY_ELIXIR:
+            continue                         # 盾役はまだ後ろを歩いている。橋の手前に来るまで待って貯める
         for slot, name in ctx.ready_offense("troop"):
             if not can_tank(tank, name) or support_value(name) < SUPPORT_MIN:
                 continue
