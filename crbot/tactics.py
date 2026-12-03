@@ -53,6 +53,8 @@ SUPPORT_TANK_MIN_ROW = 14     # 盾役がこの row より先 (敵陣の奥) ま
                               # (今から出しても追い付かず、補助だけが橋前に 1 体で立つことになる)
 CLEAR_RADIUS = 5.0            # 攻めのユニットを置く場所から、この距離以内に敵がいたら置かない
 ENGAGE_ROW = 22               # 守りを出すのは、敵の先頭がこの row まで来てから (タワーのすぐ前まで引きつける)
+TANK_ENGAGE_ROW = 24          # 来ているのが遅い盾役だけのときは、ここまで待ってから守る。
+                              # 後ろから補助が出てくることが多いので、それを見てから何を出すか決める
 DEFEND_ROW = 23               # 近接の守りを置く一番前の row (タワーの目の前)
 RANGED_DEFEND_ROW = 25        # 遠距離の守りを置く一番前の row (タワーの横〜後ろ)
 QUIET_BACK_BONUS = 2.0        # 相手が仕掛けてきていないとき、後ろから出す攻めの点数に掛ける
@@ -339,8 +341,11 @@ def defend(ctx):
         front_row = max(u["tile"][1] for u in threats)
         # ユニットが動き出す頃 (DEPLOY_DELAY 秒後) に、先頭がタワーの射程に入っているかで判断する。
         # 足の速い敵ほど早めに出すことになる
-        if max(predict(u, DEPLOY_DELAY)[1] for u in threats) < ENGAGE_ROW:
+        only_tanks = all(u["type"] in ENEMY_TANKS for u in threats)
+        engage_row = TANK_ENGAGE_ROW if only_tanks else ENGAGE_ROW
+        if max(predict(u, DEPLOY_DELAY)[1] for u in threats) < engage_row:
             continue                 # まだ遠い。タワーの射程に入るまで引きつける
+                                     # (遅い盾役だけなら、後ろの補助を見極めるためにさらに待つ)
         urgency = 0.6 + 0.2 * threat + 0.05 * (front_row - RIVER_ROW)
 
         # 今ある守り (タワー + すでに出したユニット) で足りるなら、これ以上は出さない
