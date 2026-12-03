@@ -1,0 +1,75 @@
+"""手札 4 スロットのカードを見分ける。
+
+templates/ にあるカード画像 (対戦中の手札から切り出したもの) と照合する。
+エリクサーが足りないカードは白黒表示になるので、形は白黒同士で比べ、
+出せるかどうかは色の濃さで判定する。
+"""
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from .capture import SCALE
+from .controller import CARD_XS
+
+# カード名 → コスト。デッキを変えたら templates/ の画像とここを更新する
+COSTS = {
+    "knight": 3, "archers": 3, "minions": 3, "arrows": 3,
+    "fireball": 4, "mini_pekka": 4, "musketeer": 4, "giant": 5,
+}
+SPELLS = {"arrows", "fireball"}
+
+# カードの絵の範囲 (実画面座標)。下端のコスト表示は含めない
+ART_Y0, ART_Y1 = 2024, 2184
+ART_HALF_W = 84
+
+MATCH_MIN = 0.6        # これ未満の一致度は「不明」(空スロットや配られる途中のアニメーション)
+SHIFTS = [(dx, dy) for dx in (-4, -2, 0, 2, 4) for dy in (-2, 0, 2)]   # フレーム座標でのずらし幅
+READY_SATURATION = 40  # 絵の平均彩度がこれ以上なら出せる状態
+
+
+def _signature(rgb):
+    """明るさだけの小さな画像にして正規化する (白黒表示や明るさの違いを吸収する)。"""
+    gray = Image.fromarray(rgb).convert("L").resize((21, 20), Image.BILINEAR)
+    v = np.asarray(gray, dtype=np.float32).ravel()
+    v -= v.mean()
+    return v / (np.linalg.norm(v) + 1e-6)
+
+
+def _load_templates():
+    folder = Path(__file__).parent / "templates"
+    return {p.stem: _signature(np.asarray(Image.open(p).convert("RGB")))
+            for p in sorted(folder.glob("*.png"))}
+
+
+_TEMPLATES = _load_templates()
+
+
+def slot_art(frame, slot, dx=0, dy=0):
+    cx = round(CARD_XS[slot] * SCALE) + dx
+    hw = round(ART_HALF_W * SCALE)
+    return frame[round(ART_Y0 * SCALE) + dy:round(ART_Y1 * SCALE) + dy, cx - hw:cx + hw]
+
+
+def read_slot(frame, slot):
+    """(カード名, 出せるか) を返す。見分けられなければ (None, False)。"""
+    # スロットごとに絵の位置が数ピクセルずれる。細い線の絵 (矢の雨など) はそれだけで
+    # 一致度が落ちるので、少しずつずらした中で一番合うものを採る
+    score, name, art = -1.0, None, None
+    for dx, dy in SHIFTS:
+        a = slot_art(frame, slot, dx, dy)
+        sig = _signature(a)
+        for n, t in _TEMPLATES.items():
+            sc = float(sig @ t)
+            if sc > score:
+                score, name, art = sc, n, a
+    if score < MATCH_MIN:
+        return None, False
+    a = art.astype(int)
+    saturation = (a.max(axis=2) - a.min(axis=2)).mean()
+    return name, bool(saturation >= READY_SATURATION)
+
+
+def read_hand(frame):
+    """4 スロットぶんの [(カード名, 出せるか), ...]。"""
+    return [read_slot(frame, s) for s in range(4)]

@@ -22,8 +22,9 @@ python3 -m venv .venv
 |---|---|
 | `crbot/controller.py` | 手札スロットとアリーナのタイル座標、カード配置 (`play_card`) |
 | `crbot/capture.py` | scrcpy の映像ストリームから最新フレームを取得 |
-| `crbot/state.py` | フレームから状態を読む (今はエリクサーのみ) |
-| `crbot/bot.py` | 固定ルールのボット (エリクサー 7 以上で手札を順番に左右へ出す) |
+| `crbot/state.py` | フレームからエリクサーを読む |
+| `crbot/cards.py` | 手札 4 スロットのカード名と、出せる状態かを読む (`templates/` の画像と照合) |
+| `crbot/bot.py` | 固定ルールのボット (エリクサー 7 以上でユニットを左レーンへ、呪文は溢れそうなときだけ敵タワーへ) |
 | `crbot/watch.py` | fps とエリクサーの読み取り値を表示する確認用ツール |
 
 タイルは `(col, row)` で指定する。col は 0〜17 (左→右)、row は 0〜31 (敵陣奥→自陣奥)。川は row 15〜16。
