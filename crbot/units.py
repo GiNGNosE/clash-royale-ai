@@ -28,7 +28,7 @@ FEET_DY = 75           # 四角の下端から、ユニットの足元までの�
 # 種類の判定: 四角の真下を切り出し、色の分布を見本 (templates/units.npz) と比べる
 CROP_W, CROP_H = 96, 104
 KNN = 5                # 近い見本をこの数だけ見て多数決
-UNKNOWN_DIST = 0.05    # 一番近い見本でもこれより遠ければ "unknown"
+UNKNOWN_DIST = 0.035   # 一番近い見本でもこれより遠ければ "unknown"
 
 
 def _masks(img):
@@ -86,20 +86,37 @@ def unit_crop(full_frame, x, y):
     return full_frame[y0:y0 + CROP_H, x0:x0 + CROP_W]
 
 
+CUE_WEIGHT = 0.6       # 色の分布に対して、下の「目印の色」の割合をどれだけ重く見るか
+
+
 def color_signature(crop):
-    """芝の緑を除いた画素の色の分布 (RGB を各 4 段階に分けた 64 区分の割合)。"""
+    """ユニットの見た目を表す数値の並び。
+
+    前半 64 個: 芝の緑を除いた画素の色の分布 (RGB を各 4 段階に分けた区分の割合)。
+    後半 4 個: 中央付近にある「目印の色」の割合 (アーチャーの髪のピンク、鎧の暗い鉄色、
+               ガーゴイルなどの青、ナイトのひげや小屋のわらの黄色)。色の分布だけだと混ざる種類を分ける。
+    """
     a = crop.reshape(-1, 3).astype(np.int16)
     r, g, b = a[:, 0], a[:, 1], a[:, 2]
     grass = (g > r + 15) & (g > b + 40) & (g > 120)
     q = a[~grass] // 64
     hist = np.bincount(q[:, 0] * 16 + q[:, 1] * 4 + q[:, 2], minlength=64).astype(np.float32)
-    return hist / (hist.sum() + 1e-6)
+    hist /= hist.sum() + 1e-6
+    c = crop[10:80, 18:78].reshape(-1, 3).astype(np.int16)
+    r, g, b = c[:, 0], c[:, 1], c[:, 2]
+    cues = np.array([
+        ((r > 170) & (b > 110) & (g < 130) & (r - g > 60)).mean(),
+        ((r < 95) & (g < 105) & (b < 125) & (np.abs(r - b) < 45)).mean(),
+        ((b > 150) & (r < 140) & (g < 190) & (b - r > 40)).mean(),
+        ((r > 190) & (g > 150) & (b < 110)).mean(),
+    ], dtype=np.float32)
+    return np.concatenate([hist, CUE_WEIGHT * cues])
 
 
 def _load_prototypes():
     path = Path(__file__).parent / "templates" / "units.npz"
     if not path.exists():
-        return np.zeros((0, 64), np.float32), np.array([], dtype=str)
+        return np.zeros((0, 68), np.float32), np.array([], dtype=str)
     data = np.load(path)
     return data["features"], data["labels"]
 

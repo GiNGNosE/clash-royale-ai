@@ -25,6 +25,22 @@ DECK = {
 # コストは今のゲーム画面の値 (公開データは古く、ゴブリンの小屋が 5 のまま)
 COSTS = {"goblin_hut": 4, "archers": 3, "spear_goblins": 2, "goblins": 2,
          "fireball": 4, "mini_pekka": 4, "musketeer": 4, "giant": 5}
+# 見分けられる敵ユニットの種類 → (データ上のキャラ名, そのカードのコスト, 1 枚で出る体数)。
+# 相手のレベルは分からないので、レアリティごとの 3 段階目のレベルの値を目安にする
+ENEMIES = {
+    "goblin": ("Goblin", 2, 4),
+    "giant": ("Giant", 5, 1),
+    "minions": ("Minion", 3, 3),
+    "knight": ("Knight", 3, 1),
+    "archers": ("Archer", 3, 2),
+    "mini_pekka": ("MiniPekka", 4, 1),
+}
+ENEMY_LEVEL_INDEX = 2
+# 種類を見分けられない敵と、建物 (小屋) に仮定する値
+ENEMY_DEFAULTS = {
+    "unknown": {"threat": 2.0, "hp": 600, "speed": 1.0, "flying": False, "buildings_only": False},
+    "goblin_hut": {"threat": 0.0, "hp": 800, "speed": 0.0, "flying": False, "buildings_only": False},
+}
 FIRST_LEVEL = {"Common": 1, "Rare": 3, "Epic": 6, "Legendary": 9}   # レアリティごとの最初の表示レベル
 
 
@@ -70,6 +86,20 @@ def main():
         }
     path = Path(__file__).parent.parent / "crbot" / "carddata.json"
     path.write_text(json.dumps(out, indent=2) + "\n")
+    print(f"wrote {path}")
+
+    enemies = dict(ENEMY_DEFAULTS)
+    for key, (name, cost, count) in ENEMIES.items():
+        c = chars[name]
+        enemies[key] = {
+            "threat": round(cost / count, 2),          # 1 体あたりエリクサー何個ぶんか
+            "hp": c["hitpoints_per_level"][ENEMY_LEVEL_INDEX],
+            "speed": c["speed"] / 60,
+            "flying": c["flying_height"] > 0,
+            "buildings_only": bool(c["target_only_buildings"]),
+        }
+    path = Path(__file__).parent.parent / "crbot" / "enemydata.json"
+    path.write_text(json.dumps(enemies, indent=2) + "\n")
     print(f"wrote {path}")
 
 

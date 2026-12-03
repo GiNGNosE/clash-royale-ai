@@ -75,13 +75,17 @@ MEET_ROWS = (17, 22)          # 補助がこの row の間に来たら、前に�
 LEAK_ELIXIR = 10
 DEFEND_COOLDOWN = 1.5         # 同じレーンに守りを出してから、次を出すまでの秒数 (出した結果が画面に出るのを待つ)
 
-# 敵ユニットの脅威の目安 (おおよそエリクサー何個ぶんの攻めか)。経験則なので、後で対戦結果や
-# 人の評価から調整する対象。種類を見分けられない敵は中くらいに見ておく
-ENEMY_THREAT = {"goblin": 0.7, "giant": 5.0, "goblin_hut": 0.0, "unknown": 2.0}
-# 敵ユニットの体力の目安。相性 (倒しきるまでの時間) と、呪文で倒せるかの判定に使う
-ENEMY_HP = {"goblin": 100, "giant": 2000, "goblin_hut": 800, "unknown": 600}
-# 速度をまだ測れていない敵 (出たばかり) に仮定する速さ (タイル / 秒)。自陣へ向かってまっすぐ進むとみなす
-ENEMY_SPEED = {"goblin": 2.0, "giant": 0.75, "goblin_hut": 0.0, "unknown": 1.0}
+# 敵ユニットの種類ごとの値 (enemydata.json、tools/build_carddata.py が公開データから作る)。
+# threat: 1 体あたりエリクサー何個ぶんか (カードのコスト ÷ 体数)、hp、speed (タイル / 秒)、
+# flying (飛行)、buildings_only (建物しか狙わない盾役)。見分けられない敵は "unknown" の値を使う
+ENEMY = json.loads((_HERE / "enemydata.json").read_text())
+ENEMY_THREAT = {k: v["threat"] for k, v in ENEMY.items()}
+ENEMY_HP = {k: v["hp"] for k, v in ENEMY.items()}
+ENEMY_SPEED = {k: v["speed"] for k, v in ENEMY.items()}
+ENEMY_TANKS = {k for k, v in ENEMY.items() if v["buildings_only"]}
+ENEMY_FLYING = {k for k, v in ENEMY.items() if v["flying"]}
+DEFEND_MIN_THREAT = 2.0       # 脅威の合計がこれ未満ならタワーに任せて何も出さない (初期値。結果から学ぶ)
+WEAK_TOWER_HP = 500           # 守るタワーの HP がこれ未満なら、小さな脅威でも守る
 STOP_ROW = 24.0               # 敵がこの row あたりでこちらのタワーを殴り始めて止まる
 SPELL_SPEED = {"fireball": 10.0, "arrows": 18.3}    # 呪文が飛ぶ速さ (タイル / 秒)
 SPELL_FROM = (8.5, 29.0)      # 呪文が飛んでくる元 (自分のキングタワー)
@@ -90,8 +94,6 @@ DEPLOY_DELAY = 1.3            # 決めてからユニットが動き出すまで
 FINISHER_MIN_HP = 10          # 呪文で仕留めにいくタワーの残り HP の下限 (これ未満は読み違いを疑う)
 TOWER_BUSY_SEC = 4.0          # タワーがこの秒数以内に HP を減らしていたら、誰かが殴っている最中とみなす
 ENEMY_TANKS = {"giant"}       # 盾役として前を歩く敵 (建物しか狙わないので、こちらのユニットは殴られない)
-DEFEND_MIN_THREAT = 2.0       # 脅威の合計がこれ未満ならタワーに任せて何も出さない
-WEAK_TOWER_HP = 500           # 守るタワーの HP がこれ未満なら、小さな脅威でも守る
 INCOMING_ROW = 8              # 敵がこの row より手前 (こちら寄り) にいたら「向かってきている」とみなす
 OFFENSE = {"support_tank", "tank_in_front", "bridge_push", "tank_push", "avoid_leak"}
 # 守りの「足りているか」の目安。経験則なので、後で対戦結果や人の評価から調整する対象
@@ -149,9 +151,12 @@ def kill_time(name, targets):
     """カード name が敵 targets (find_units の要素) を全部倒しきるまでのおおよその秒数。小さいほど相性が良い。
 
     1 体ずつ「倒すのに必要な攻撃回数 x 攻撃間隔」を足し、体数ぶんで割る。
+    飛んでいる敵に攻撃できないカードは、倒せない (無限大) とする。
     群れには手数の多いカード、体力の高い相手には一撃の重いカードが自然に選ばれる。
     """
     c = CARDS[name]
+    if not c["hits_air"] and any(u["type"] in ENEMY_FLYING for u in targets):
+        return float("inf")          # 飛んでいる敵には攻撃が届かない
     hits = sum(math.ceil(ENEMY_HP.get(u["type"], 600) / c["damage"]) for u in targets)
     return hits * c["hit_speed"] / c["count"]
 
@@ -419,7 +424,9 @@ def defend(ctx):
                          f"(着弾時の予測位置を狙う)",
                          [(arrows[0][0], "arrows", _centroid([lead(u, "arrows") for u in swarm]))])
         else:
-            troops = [(s, n) for s, n in ctx.ready("troop") if not CARDS[n]["buildings_only"]]
+            # 相手に攻撃が届くカードだけを候補にする (飛んでいる敵に地上専用のカードは出さない)
+            troops = [(s, n) for s, n in ctx.ready("troop")
+                      if not CARDS[n]["buildings_only"] and kill_time(n, targets) != float("inf")]
             if not troops:
                 continue
             affordable = [sn for sn in troops if CARDS[sn[1]]["cost"] <= budget]

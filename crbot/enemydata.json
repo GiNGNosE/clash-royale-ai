@@ -1,0 +1,58 @@
+{
+  "unknown": {
+    "threat": 2.0,
+    "hp": 600,
+    "speed": 1.0,
+    "flying": false,
+    "buildings_only": false
+  },
+  "goblin_hut": {
+    "threat": 0.0,
+    "hp": 800,
+    "speed": 0.0,
+    "flying": false,
+    "buildings_only": false
+  },
+  "goblin": {
+    "threat": 0.5,
+    "hp": 95,
+    "speed": 2.0,
+    "flying": false,
+    "buildings_only": false
+  },
+  "giant": {
+    "threat": 5.0,
+    "hp": 2335,
+    "speed": 0.75,
+    "flying": false,
+    "buildings_only": true
+  },
+  "minions": {
+    "threat": 1.0,
+    "hp": 108,
+    "speed": 1.5,
+    "flying": true,
+    "buildings_only": false
+  },
+  "knight": {
+    "threat": 3.0,
+    "hp": 834,
+    "speed": 1.0,
+    "flying": false,
+    "buildings_only": false
+  },
+  "archers": {
+    "threat": 1.5,
+    "hp": 143,
+    "speed": 1.0,
+    "flying": false,
+    "buildings_only": false
+  },
+  "mini_pekka": {
+    "threat": 4.0,
+    "hp": 776,
+    "speed": 1.5,
+    "flying": false,
+    "buildings_only": false
+  }
+}
