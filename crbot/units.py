@@ -73,6 +73,11 @@ def pixel_to_tile(x, y):
     return min(max(col, 0), COLS - 1), min(max(row, 0), ROWS - 1)
 
 
+def pixel_to_pos(x, y):
+    """実画面座標を、小数つきのタイル座標 (col, row) に直す。タイル (c, r) の中心は (c + 0.5, r + 0.5)。"""
+    return (x - ARENA_LEFT) / TILE_W, (y - RIVER_Y) / TILE_H + ROWS / 2
+
+
 def unit_crop(full_frame, x, y):
     """レベル表示の中心 (x, y) の真下、ユニット本体が写る範囲を切り出す。画面からはみ出すなら None。"""
     x0, y0 = x - CROP_W // 2, y + 12
@@ -117,7 +122,8 @@ def classify(crop):
 def find_units(full_frame):
     """ユニットの一覧を返す。各要素は
     {"side": "enemy" か "own", "type": 種類の名前 (敵のみ判定、自分は "unknown"),
-     "x", "y": レベル表示の中心 (実画面座標), "tile": [col, row] (足元の推定)}。
+     "x", "y": レベル表示の中心 (実画面座標), "tile": [col, row] (足元の推定),
+     "pos": [col, row] (足元の推定、小数つき)}。
     """
     red, blue, white = _masks(full_frame[ARENA_Y0:ARENA_Y1])
     units = []
@@ -125,6 +131,42 @@ def find_units(full_frame):
         for x, y, _ in _find_boxes(color, white):
             cx, cy = x + BOX_W // 2, y + BOX_H // 2 + ARENA_Y0
             kind = classify(unit_crop(full_frame, cx, cy)) if side == "enemy" else "unknown"
+            feet_y = cy + BOX_H // 2 + FEET_DY
+            pos = pixel_to_pos(cx, feet_y)
             units.append({"side": side, "type": kind, "x": cx, "y": cy,
-                          "tile": list(pixel_to_tile(cx, cy + BOX_H // 2 + FEET_DY))})
+                          "tile": list(pixel_to_tile(cx, feet_y)),
+                          "pos": [round(pos[0], 2), round(pos[1], 2)]})
     return units
+
+
+class EnemyTracker:
+    """敵ユニットの速度を測る。少し前のフレームで一番近くにいた同じ種類の敵を「同じ個体」とみなし、
+    その間に動いた距離から速度 (タイル / 秒) を出して、各ユニットに "vel": [dcol, drow] を付ける。
+    対応する個体が見つからない (出たばかり) ときは "vel" を付けない。
+    """
+
+    WINDOW = 0.5        # この秒数だけ前の位置と比べる
+    MAX_SPEED = 3.5     # これより速い対応は別の個体とみなす (タイル / 秒)
+
+    def __init__(self):
+        self._history = []      # [(時刻, [(種類, col, row), ...]), ...]
+
+    def update(self, now, enemies):
+        past = None
+        for t, snapshot in self._history:
+            if now - t >= self.WINDOW:
+                past = (t, snapshot)        # WINDOW 以上前のうち一番新しいもの
+        if past:
+            t, snapshot = past
+            dt = now - t
+            for u in enemies:
+                same = [(c, r) for kind, c, r in snapshot if kind == u["type"]]
+                if not same:
+                    continue
+                c, r = min(same, key=lambda p: (p[0] - u["pos"][0]) ** 2 + (p[1] - u["pos"][1]) ** 2)
+                vel = ((u["pos"][0] - c) / dt, (u["pos"][1] - r) / dt)
+                if (vel[0] ** 2 + vel[1] ** 2) ** 0.5 <= self.MAX_SPEED:
+                    u["vel"] = [round(vel[0], 2), round(vel[1], 2)]
+        self._history.append((now, [(u["type"], u["pos"][0], u["pos"][1]) for u in enemies]))
+        self._history = [(t, s) for t, s in self._history if now - t <= 2 * self.WINDOW + 0.5]
+        return enemies

@@ -1,7 +1,8 @@
-"""対戦の外の画面を見分けて、訓練キャンプの対戦を始める。
+"""対戦の外の画面を見分けて、対戦を始める。既定は訓練キャンプ。
 
 画面ごとに決まった場所の絵 (templates/screens/) と見比べ、一致したときだけタップする。
-どの画面か分からないときは何も押さない。メイン画面の「バトル開始」(実戦) は決して押さない。
+どの画面か分からないときは何も押さない。
+メイン画面の「バトル開始」(実プレイヤーとのランク戦) を押すのは、ranked=True を明示したときだけ。
 """
 import time
 from pathlib import Path
@@ -27,6 +28,7 @@ SCREENS = {
     "menu": (("menu_training",), (646, 714)),
     "training_dialog": (("dialog_text", "dialog_ok"), (736, 1364)),
 }
+BATTLE_BUTTON = (540, 1915)    # メイン画面の「バトル開始」(ランク戦)。ranked=True のときだけ押す
 MAX_DIFF = 14.0    # 絵の平均の色差がこれ未満なら一致
 
 # 結果画面の王冠 3 つの位置 (フレーム座標)。取った王冠は金色、取れなかった所はクッションで金色が無い
@@ -58,8 +60,12 @@ def identify(frame):
     return None
 
 
-def start_training(cap, ctl, timeout=90.0, log=None):
-    """今の画面から訓練対戦を始める。対戦画面になったら True、時間切れなら False。"""
+def start_battle(cap, ctl, ranked=False, timeout=120.0, log=None):
+    """今の画面から対戦を始める。対戦画面になったら True、時間切れなら False。
+
+    ranked=False: メニューから訓練キャンプを始める。
+    ranked=True:  メイン画面の「バトル開始」を押して、実プレイヤーとのランク戦を始める。
+    """
     end = time.time() + timeout
     while time.time() < end:
         screen = identify(cap.frame)
@@ -70,9 +76,18 @@ def start_training(cap, ctl, timeout=90.0, log=None):
             continue
         if log:
             log(f"画面: {screen}")
+        if screen == "main" and ranked:
+            ctl.tap(*BATTLE_BUTTON)
+            time.sleep(3.0)        # 対戦相手を探す画面に切り替わるのを待つ
+            continue
         ctl.tap(*SCREENS[screen][1])
-        time.sleep(1.5)        # 画面が切り替わるのを待ってから見直す
+        time.sleep(1.5)            # 画面が切り替わるのを待ってから見直す
     return False
+
+
+def start_training(cap, ctl, timeout=90.0, log=None):
+    """今の画面から訓練対戦を始める。対戦画面になったら True、時間切れなら False。"""
+    return start_battle(cap, ctl, ranked=False, timeout=timeout, log=log)
 
 
 def _is_gold(frame, x, y):

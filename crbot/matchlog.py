@@ -3,8 +3,11 @@
     {"t": 12.5, "type": "state",  "elixir": 7, "hand": [["giant", true], ...], "towers": {...},
                                   "units": [{"side": "enemy", "type": "goblin", "x": 234, "y": 644,
                                              "tile": [3, 9]}, ...]}
-    {"t": 12.6, "type": "action", "card": "giant", "slot": 1, "tile": [3, 17],
-                                  "elixir_before": 7, "elixir_after": 2, "ok": true}
+    {"t": 12.6, "type": "decision", "tactic": "tank_push", "reason": "エリクサー 8。...",
+                                  "plays": [["giant", [5, 30]]],
+                                  "candidates": [{"tactic": "tank_push", "score": 0.6, "reason": "..."}, ...]}
+    {"t": 12.6, "type": "action", "card": "giant", "slot": 1, "tile": [5, 30], "tactic": "tank_push",
+                                  "elixir_before": 8, "elixir_after": 3, "ok": true}
     {"t": 181.0, "type": "end",   "towers": {...}, "damage_dealt": 357, "damage_taken": 3065,
                                   "crowns": [0, 3]}
 
@@ -41,8 +44,15 @@ class MatchLog:
         self._last = dict(towers)
         self._write("state", elixir=elixir, hand=hand, towers=towers, units=units or [])
 
-    def action(self, card, slot, tile, elixir_before, elixir_after, ok):
-        self._write("action", card=card, slot=slot, tile=list(tile),
+    def decision(self, chosen, candidates):
+        """採用した案と、そのとき出ていた全案 (tactics.Proposal) を記録する。"""
+        self._write("decision", tactic=chosen.tactic, reason=chosen.reason,
+                    plays=[[name, list(tile)] for _, name, tile in chosen.plays],
+                    candidates=[{"tactic": p.tactic, "score": round(p.score, 3), "reason": p.reason}
+                                for p in candidates])
+
+    def action(self, card, slot, tile, elixir_before, elixir_after, ok, tactic=None):
+        self._write("action", card=card, slot=slot, tile=list(tile), tactic=tactic,
                     elixir_before=elixir_before, elixir_after=elixir_after, ok=ok)
 
     def damage(self, side):

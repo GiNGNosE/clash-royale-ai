@@ -1,0 +1,100 @@
+{
+  "knight": {
+    "type": "troop",
+    "cost": 3,
+    "count": 1,
+    "hp": 759,
+    "damage": 86,
+    "hit_speed": 1.2,
+    "dps": 71.7,
+    "range": 1.2,
+    "speed": 1.0,
+    "flying": false,
+    "hits_air": false,
+    "buildings_only": false
+  },
+  "archers": {
+    "type": "troop",
+    "cost": 3,
+    "count": 2,
+    "hp": 143,
+    "damage": 50,
+    "hit_speed": 0.9,
+    "dps": 111.1,
+    "range": 5.0,
+    "speed": 1.0,
+    "flying": false,
+    "hits_air": true,
+    "buildings_only": false
+  },
+  "minions": {
+    "type": "troop",
+    "cost": 3,
+    "count": 3,
+    "hp": 90,
+    "damage": 46,
+    "hit_speed": 1.0,
+    "dps": 138.0,
+    "range": 1.6,
+    "speed": 1.5,
+    "flying": true,
+    "hits_air": true,
+    "buildings_only": false
+  },
+  "giant": {
+    "type": "troop",
+    "cost": 5,
+    "count": 1,
+    "hp": 1930,
+    "damage": 120,
+    "hit_speed": 1.5,
+    "dps": 80.0,
+    "range": 1.2,
+    "speed": 0.75,
+    "flying": false,
+    "hits_air": false,
+    "buildings_only": true
+  },
+  "mini_pekka": {
+    "type": "troop",
+    "cost": 4,
+    "count": 1,
+    "hp": 706,
+    "damage": 374,
+    "hit_speed": 1.6,
+    "dps": 233.8,
+    "range": 0.8,
+    "speed": 1.5,
+    "flying": false,
+    "hits_air": false,
+    "buildings_only": false
+  },
+  "musketeer": {
+    "type": "troop",
+    "cost": 4,
+    "count": 1,
+    "hp": 340,
+    "damage": 103,
+    "hit_speed": 1.0,
+    "dps": 103.0,
+    "range": 6.0,
+    "speed": 1.0,
+    "flying": false,
+    "hits_air": true,
+    "buildings_only": false
+  },
+  "fireball": {
+    "type": "spell",
+    "cost": 4,
+    "damage": 325,
+    "tower_damage": 98,
+    "radius": 2.5
+  },
+  "arrows": {
+    "type": "spell",
+    "cost": 3,
+    "damage": 144,
+    "tower_damage": 43,
+    "radius": 1.4
+  }
+}

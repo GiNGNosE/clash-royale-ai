@@ -1,30 +1,25 @@
-"""固定ルールのボット: エリクサーが貯まったら、手札を見て決まった場所へ出す。
+"""戦術ベースのボット。毎回、戦術の一覧 (tactics.py) から点数が一番高い案を選んで実行する。
 
     .venv/bin/python -m crbot.bot
 
-対戦画面になるまで待ち、対戦が終わったら止まる。敵の位置は見ていない。
-対戦中の状態 (エリクサー、手札、タワー HP、ユニットの位置) と出したカードを logs/ に記録する。
-- ユニットは左レーンに出す (ジャイアントは橋の手前、それ以外はその後ろ)
-- 呪文はエリクサーが溢れそうなときだけ、敵の左プリンセスタワーに撃つ
+対戦画面になるまで待ち、対戦が終わったら止まる。
+対戦中の状態 (エリクサー、手札、タワー HP、ユニットの位置)、選んだ戦術とその理由、
+出したカードを logs/ に記録する。
 """
 import time
 
 from .capture import Capture
-from .cards import SPELLS, read_hand
+from .cards import read_hand
 from .controller import Controller
 from .matchlog import MatchLog
 from .menu import wait_result
 from .state import read_elixir
+from . import tactics
 from .towers import TowerTracker
-from .units import find_units
+from .units import EnemyTracker, find_units
 
-PLAY_AT = 7                       # このエリクサー以上でユニットを 1 枚出す
-SPELL_AT = 9                      # 出せるユニットがなく、これ以上貯まったら呪文を撃つ
-TANK_SPOT = (3, 17)               # ジャイアント: 左の橋の手前
-TROOP_SPOT = (3, 21)              # その他のユニット: その後ろ
-SPELL_SPOT = (3, 7)               # 呪文: 敵の左プリンセスタワー
 BATTLE_END_SEC = 4.0              # これだけ対戦画面が見えなければ終了とみなす
-CONFIRM_SEC = 1.0                 # 出した後、エリクサーが減るのを待つ時間
+CONFIRM_SEC = 0.5                 # 出した後、エリクサーが減るのを待つ時間
 LOG_EVERY_SEC = 0.5               # 状態をログに書く間隔
 
 
@@ -37,18 +32,16 @@ def wait_battle(cap, timeout=120.0):
     return False
 
 
-def choose(hand, elixir):
-    """出すカードを (スロット, カード名, タイル) で返す。出すものがなければ None。"""
-    ready = [(slot, name) for slot, (name, ok) in enumerate(hand) if name and ok]
-    troops = [(s, n) for s, n in ready if n not in SPELLS]
-    if troops and elixir >= PLAY_AT:
-        slot, name = troops[0]
-        return slot, name, TANK_SPOT if name == "giant" else TROOP_SPOT
-    spells = [(s, n) for s, n in ready if n in SPELLS]
-    if spells and elixir >= SPELL_AT:
-        slot, name = spells[0]
-        return slot, name, SPELL_SPOT
-    return None
+def _wait_elixir_drop(cap, before, timeout):
+    """エリクサーが before より減るまで待って、今の値を返す。"""
+    after = before
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        after = read_elixir(cap.frame)
+        if after is not None and after < before:
+            break
+        time.sleep(0.02)
+    return after
 
 
 def run(cap, ctl, log=print, match_log=None):
@@ -56,7 +49,12 @@ def run(cap, ctl, log=print, match_log=None):
     played = failed = 0
     last_seen = start = time.time()
     towers = TowerTracker()
+    own = tactics.OwnUnits()
+    enemy_tracker = EnemyTracker()
+    last_defend = {}
+    tower_hit = {}
     next_log = 0.0
+    loops, loop_time = 0, 0.0
     while True:
         elixir = read_elixir(cap.frame)
         now = time.time()
@@ -67,37 +65,54 @@ def run(cap, ctl, log=print, match_log=None):
             continue
         last_seen = now
         hand = read_hand(cap.frame)
-        if match_log and now >= next_log:
+        full = cap.full_frame()
+        units = find_units(full)
+        enemy_tracker.update(now, [u for u in units if u["side"] == "enemy"])
+        if now >= next_log:
             next_log = now + LOG_EVERY_SEC
             # 続く 2 フレームで読んで、同じ値なら採用される (TowerTracker)。
             # 間隔を空けると、連続してダメージを受けている間ずっと値が合わず更新が遅れる
-            towers.update(cap.full_frame())
+            towers.update(full)
             seen = cap.count
             while cap.count == seen and time.time() - now < 0.2:
                 time.sleep(0.005)
-            full = cap.full_frame()
-            match_log.state(elixir, hand, towers.update(full), find_units(full))
-        choice = choose(hand, elixir) if elixir >= PLAY_AT else None
+            before_hp = dict(towers.hp)
+            towers.update(cap.full_frame())
+            for name, hp in towers.hp.items():
+                if hp is not None and before_hp[name] is not None and hp < before_hp[name]:
+                    tower_hit[name] = now
+            if match_log:
+                match_log.state(elixir, hand, dict(towers.hp), units)
+
+        ctx = tactics.Context(now=now, elixir=elixir, hand=hand, towers=dict(towers.hp),
+                              enemies=[u for u in units if u["side"] == "enemy"], own=own,
+                      last_defend=last_defend, tower_hit=tower_hit)
+        choice, candidates = tactics.decide(ctx)
+        loops, loop_time = loops + 1, loop_time + (time.time() - now)
         if choice is None:
-            time.sleep(0.03)
+            time.sleep(0.01)
             continue
 
-        slot, name, (col, row) = choice
-        ctl.play_card(slot, col, row)
-        # 減ったことを確認する (呪文を自陣に撃った場合なども減るので「出せた」扱い)
-        after = elixir
-        deadline = time.time() + CONFIRM_SEC
-        while time.time() < deadline:
-            after = read_elixir(cap.frame)
-            if after is not None and after < elixir:
-                break
-            time.sleep(0.02)
-        ok = after is not None and after < elixir
-        played, failed = played + ok, failed + (not ok)
+        log(f"{now - start:5.1f}s  [{choice.tactic}] {choice.reason}")
         if match_log:
-            match_log.action(name, slot, (col, row), elixir, after, ok)
-        log(f"{now - start:5.1f}s  {name} (slot {slot}) -> ({col},{row})  elixir {elixir} -> {after}"
-            f"{'' if ok else '  (出せなかった)'}")
+            match_log.decision(choice, candidates)
+        for i, (slot, name, (col, row)) in enumerate(choice.plays):
+            before = read_elixir(cap.frame) or elixir
+            ctl.play_card(slot, col, row)
+            # 続けて出すカードがあるときは長く待たない (呪文 2 枚の着弾をそろえるため)
+            after = _wait_elixir_drop(cap, before, 0.3 if i + 1 < len(choice.plays) else CONFIRM_SEC)
+            ok = after is not None and after < before
+            played, failed = played + ok, failed + (not ok)
+            if ok:
+                own.add(name, col, row, time.time())
+                for lane in choice.lanes or ((tactics.lane_of(col),) if choice.tactic == "defend" else ()):
+                    last_defend[lane] = time.time()
+            if match_log:
+                match_log.action(name, slot, (col, row), before, after, ok, tactic=choice.tactic)
+            log(f"         {name} -> ({col},{row})  elixir {before} -> {after}{'' if ok else '  (出せなかった)'}")
+        time.sleep(0.15)        # 手札の入れ替わりが画面に出るまで待つ
+    if loops:
+        log(f"判断 1 周の平均 {loop_time / loops * 1000:.0f} ms ({loops} 周)")
     return played, failed
 
 

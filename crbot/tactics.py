@@ -1,0 +1,571 @@
+"""戦術の一覧。毎回、使える戦術がそれぞれ「こう出したい」という案 (Proposal) を出し、
+点数が一番高い案を実行する。案には理由の文が付くので、ログを見れば何をしようとしたか分かる。
+
+役割 (タンク、補助) はカードごとに固定しない。カード性能表 (carddata.json) の数値から、
+「A は B の盾になれるか」をその都度計算する。ジャイアントが手札になければナイトが盾になる。
+
+点数 = 戦術ごとの重み (WEIGHTS) x 状況による係数。重みは crbot/weights.json があればそれで上書きする
+(後で対戦結果や人の評価から調整するための入口)。
+"""
+import json
+import math
+from dataclasses import dataclass, field
+from pathlib import Path
+
+_HERE = Path(__file__).parent
+CARDS = json.loads((_HERE / "carddata.json").read_text())
+
+WEIGHTS = {
+    "spell_finisher": 5.0,   # 呪文で届くタワーを仕留める
+    "defend": 1.0,           # 自陣に入ってきた敵を止める
+    "spell_value": 0.9,      # 呪文のコスト以上の敵をまとめて消せるときに撃つ
+    "support_tank": 0.8,     # 前にいる盾役の後ろに補助を付ける
+    "tank_in_front": 0.8,    # 橋に近づいた補助の前に盾役を置く
+    "bridge_push": 0.7,      # 橋前から盾役と補助を続けて出す
+    "tank_push": 0.6,        # 盾役を後ろから出して攻めを始める
+    "avoid_leak": 0.3,       # エリクサーが溢れる前に何か出す
+}
+_weights_file = _HERE / "weights.json"
+if _weights_file.exists():
+    WEIGHTS.update(json.loads(_weights_file.read_text()))
+
+LANE_COL = {"left": 3, "right": 14}
+PRINCESS_TILE = {"left": (3, 7), "right": (14, 7)}     # 敵プリンセスタワー (呪文の狙い)
+KING_TILE = (8, 3)                                      # 敵キングタワー
+RIVER_ROW = 16                # これ以上の row は自陣側
+BACK_ROW = 30                 # キングタワーの横 (後ろから出して時間を稼ぐ場所)
+ENEMY_TOWER_ROW = 9           # ユニットが敵プリンセスタワーを殴り始めるあたり
+
+TANK_RATIO = 2.0              # A の体力が B の 2 倍以上なら、A は B の盾になれる
+OFFENSE_TANK_FIT = 0.8        # 攻めの盾役にするのは、デッキのユニットのこの割合以上の盾になれるカードだけ
+                              # (ジャイアントは 1.0。ナイトは 0.6 なので攻めの盾にはせず、守りに取っておく)
+SUPPORT_MIN = 100             # 攻めの補助にするのは、補助としての価値がこれ以上のカードだけ
+                              # (ナイトは 72 で対象外。火力の出る遠距離・飛行・高火力の近接が対象)
+CATCHUP = 0.5                 # 速い補助が盾役に追い付いてよい地点。0.5 = 敵タワーまでの道のりの半分
+                              # (1.0 にするとタワーに着くまで追い付かない = かなり後ろに置く)
+SUPPORT_TANK_MIN_ROW = 14     # 盾役がこの row より先 (敵陣の奥) まで進んでいたら、補助は出さない
+                              # (今から出しても追い付かず、補助だけが橋前に 1 体で立つことになる)
+CLEAR_RADIUS = 5.0            # 攻めのユニットを置く場所から、この距離以内に敵がいたら置かない
+ENGAGE_ROW = 20               # 守りを出すのは、敵の先頭がこの row まで来てから (タワーの射程に入る)
+DEFEND_ROW = 22               # 近接の守りを置く一番前の row (タワーのすぐ前で、タワーと一緒に戦わせる)
+PUSH_ELIXIR = 8               # 攻めを始めるエリクサー (盾の後に補助を出す余裕を残す)
+SPELL_MIN_RATIO = 0.8         # 呪文で消せる敵の脅威が、呪文のコストのこの割合以上なら撃つ
+TOWER_BONUS = 0.5             # 呪文の範囲に敵タワーも入るときに足す価値 (エリクサー換算)
+BRIDGE_ROW = 17               # 自陣で一番前に置ける row
+MEET_ROWS = (17, 22)          # 補助がこの row の間に来たら、前に盾役を置く
+LEAK_ELIXIR = 10
+DEFEND_COOLDOWN = 4.0         # 同じレーンに守りを出してから、次を出すまでの秒数
+
+# 敵ユニットの脅威の目安 (おおよそエリクサー何個ぶんの攻めか)。経験則なので、後で対戦結果や
+# 人の評価から調整する対象。種類を見分けられない敵は中くらいに見ておく
+ENEMY_THREAT = {"goblin": 0.7, "giant": 5.0, "goblin_hut": 0.0, "unknown": 2.0}
+# 敵ユニットの体力の目安。相性 (倒しきるまでの時間) と、呪文で倒せるかの判定に使う
+ENEMY_HP = {"goblin": 100, "giant": 2000, "goblin_hut": 800, "unknown": 600}
+# 速度をまだ測れていない敵 (出たばかり) に仮定する速さ (タイル / 秒)。自陣へ向かってまっすぐ進むとみなす
+ENEMY_SPEED = {"goblin": 2.0, "giant": 0.75, "goblin_hut": 0.0, "unknown": 1.0}
+STOP_ROW = 24.0               # 敵がこの row あたりでこちらのタワーを殴り始めて止まる
+SPELL_SPEED = {"fireball": 10.0, "arrows": 18.3}    # 呪文が飛ぶ速さ (タイル / 秒)
+SPELL_FROM = (8.5, 29.0)      # 呪文が飛んでくる元 (自分のキングタワー)
+CAST_DELAY = 0.35             # 決めてから呪文が飛び始めるまで (入力の遅れ)
+DEPLOY_DELAY = 1.3            # 決めてからユニットが動き出すまで (入力の遅れ + 出現時間 1 秒)
+TOWER_BUSY_SEC = 4.0          # タワーがこの秒数以内に HP を減らしていたら、誰かが殴っている最中とみなす
+ENEMY_TANKS = {"giant"}       # 盾役として前を歩く敵 (建物しか狙わないので、こちらのユニットは殴られない)
+DEFEND_MIN_THREAT = 2.0       # 脅威の合計がこれ未満ならタワーに任せて何も出さない
+WEAK_TOWER_HP = 500           # 守るタワーの HP がこれ未満なら、小さな脅威でも守る
+INCOMING_ROW = 8              # 敵がこの row より手前 (こちら寄り) にいたら「向かってきている」とみなす
+OFFENSE = {"support_tank", "tank_in_front", "bridge_push", "tank_push", "avoid_leak"}
+RANGED_MIN = 3.0              # 射程がこれ以上のユニットは「遠距離」として、敵から離して置く
+RANGE_MARGIN = 1.0            # 射程ぎりぎりではなく、これだけ内側に置く (敵が動いても届くように)
+HOME = (8.5, 27.0)            # 自分のキングタワーの前。遠距離はここへ向かう方向に下げて置く
+SWARM_SIZE = 3                # これ以上固まっていたら群れとみなして範囲呪文を考える
+LINGER_SEC = 10.0             # 敵タワーに着いた後、ユニットが生きているとみなす秒数
+
+
+def lane_of(col):
+    return "left" if col < 9 else "right"
+
+
+def is_troop(name):
+    return CARDS[name]["type"] == "troop"
+
+
+def can_tank(a, b):
+    """カード a はカード b の盾になれるか (a の体力が b の 1 体ぶんの TANK_RATIO 倍以上)。"""
+    return is_troop(a) and is_troop(b) and a != b and CARDS[a]["hp"] >= TANK_RATIO * CARDS[b]["hp"]
+
+
+def tank_fit(name):
+    """デッキのほかのユニットのうち、name が盾になれる割合 (0〜1)。"""
+    others = [o for o in CARDS if is_troop(o) and o != name]
+    return sum(can_tank(name, o) for o in others) / len(others)
+
+
+def support_value(name):
+    """後ろから火力を出す役としての価値。遠距離と飛行は盾の後ろで殴られにくいので高く見る。"""
+    c = CARDS[name]
+    safe = c["range"] >= 3 or c["flying"]
+    return c["dps"] * (1.3 if safe else 1.0)
+
+
+def kill_time(name, targets):
+    """カード name が敵 targets (find_units の要素) を全部倒しきるまでのおおよその秒数。小さいほど相性が良い。
+
+    1 体ずつ「倒すのに必要な攻撃回数 x 攻撃間隔」を足し、体数ぶんで割る。
+    群れには手数の多いカード、体力の高い相手には一撃の重いカードが自然に選ばれる。
+    """
+    c = CARDS[name]
+    hits = sum(math.ceil(ENEMY_HP.get(u["type"], 600) / c["damage"]) for u in targets)
+    return hits * c["hit_speed"] / c["count"]
+
+
+def predict(u, dt):
+    """敵ユニット u の dt 秒後の位置 (col, row) を予測する。
+
+    測った速度があればそれを使い、なければ種類ごとの速さで自陣へまっすぐ進むとみなす。
+    こちらのタワーの前 (STOP_ROW) で止まる。
+    """
+    col, row = u.get("pos") or (u["tile"][0] + 0.5, u["tile"][1] + 0.5)
+    vc, vr = u.get("vel") or (0.0, ENEMY_SPEED.get(u["type"], 1.0))
+    new_row = row + vr * dt
+    if vr > 0:
+        new_row = min(new_row, max(row, STOP_ROW))
+    return min(max(col + vc * dt, 0.0), 17.99), min(max(new_row, 0.0), 31.99)
+
+
+def spell_flight(name, col, row):
+    """呪文 name を (col, row) に撃つと決めてから着弾するまでの秒数。"""
+    dist = ((col - SPELL_FROM[0]) ** 2 + (row - SPELL_FROM[1]) ** 2) ** 0.5
+    return CAST_DELAY + dist / SPELL_SPEED[name]
+
+
+def lead(u, name):
+    """呪文 name が着弾する時点の、敵 u の予測位置。"""
+    col, row = u.get("pos") or (u["tile"][0] + 0.5, u["tile"][1] + 0.5)
+    return predict(u, spell_flight(name, *predict(u, spell_flight(name, col, row))))
+
+
+class OwnUnits:
+    """自分が出したユニットの記録。無傷の間は画面から位置が読めないので、
+    出した場所と移動速度から今いるあたりを推定する (生死は時間で見切る粗い推定)。
+    """
+
+    def __init__(self):
+        self._units = []     # (カード名, col, row, 出した時刻)
+
+    def add(self, name, col, row, now):
+        if is_troop(name):
+            self._units.append((name, col, row, now))
+
+    def active(self, now):
+        """今も場にいると推定されるユニット: [(カード名, レーン, 推定 row), ...]"""
+        out = []
+        for name, col, row, t in self._units:
+            speed = CARDS[name]["speed"]
+            travel = max(0.0, row - ENEMY_TOWER_ROW) / speed
+            age = now - t - 1.0                      # 出してから動き出すまで約 1 秒
+            if age > travel + LINGER_SEC:
+                continue
+            out.append((name, lane_of(col), max(ENEMY_TOWER_ROW, row - speed * max(0.0, age))))
+        return out
+
+    def last_in_lane(self, lane, now):
+        times = [now - t for _, col, _, t in self._units if lane_of(col) == lane]
+        return min(times) if times else None
+
+
+@dataclass
+class Context:
+    now: float
+    elixir: int
+    hand: list              # [(カード名 or None, 出せるか), ...] スロット順
+    towers: dict            # {"enemy_left": HP, ...}  None は不明 / キング無傷
+    enemies: list           # units.find_units() のうち敵のもの
+    own: OwnUnits
+    last_defend: dict = field(default_factory=dict)    # レーン → 最後に守りを出した時刻
+    tower_hit: dict = field(default_factory=dict)      # タワー名 → 最後に HP が減った時刻
+    held: tuple = None                                 # 守り用に取っておくカード (名前, コスト, 理由)
+
+    def ready(self, kind=None):
+        """今出せるカード: [(スロット, カード名), ...]。kind は "troop" か "spell"。"""
+        return [(s, n) for s, (n, ok) in enumerate(self.hand)
+                if n and ok and CARDS[n]["cost"] <= self.elixir
+                and (kind is None or CARDS[n]["type"] == kind)]
+
+    def ready_offense(self, kind=None):
+        """攻めに使ってよいカード。守り用に取っておくカードと、そのぶんのエリクサーは除く。"""
+        if not self.held:
+            return self.ready(kind)
+        name, cost, _ = self.held
+        return [(s, n) for s, n in self.ready(kind) if n != name and CARDS[n]["cost"] <= self.elixir - cost]
+
+    def push_lane(self):
+        """攻めるレーン: 残っている敵プリンセスタワーのうち HP が低い方 (同じなら左)。"""
+        hp = {lane: self.towers.get(f"enemy_{lane}") for lane in ("left", "right")}
+        alive = {lane: v for lane, v in hp.items() if v is None or v > 0}
+        if not alive:
+            return "left"
+        return min(alive, key=lambda lane: (alive[lane] if alive[lane] is not None else 10**6,
+                                            lane != "left"))
+
+
+@dataclass
+class Proposal:
+    tactic: str
+    score: float
+    reason: str
+    plays: list             # [(スロット, カード名, (col, row)), ...] この順に出す
+    lanes: tuple = ()       # この案が面倒を見るレーン (守りの出し過ぎを防ぐための記録用)
+
+
+def spell_finisher(ctx):
+    spells = sorted(ctx.ready("spell"), key=lambda sn: sn[1] != "fireball")   # ファイアボールが先 (着弾が遅い)
+    targets = [("enemy_king", KING_TILE)] + [(f"enemy_{lane}", PRINCESS_TILE[lane])
+                                             for lane in ("left", "right")]
+    for name, tile in targets:
+        hp = ctx.towers.get(name)
+        if not hp:
+            continue
+        if ctx.now - ctx.tower_hit.get(name, -99) < TOWER_BUSY_SEC:
+            continue                 # 今ユニットが殴っている。そのまま倒れるなら呪文は無駄になるので待つ
+        chosen, damage, cost = [], 0, 0
+        for slot, spell in spells:
+            if damage >= hp or cost + CARDS[spell]["cost"] > ctx.elixir:
+                continue
+            chosen.append((slot, spell, tile))
+            damage += CARDS[spell]["tower_damage"]
+            cost += CARDS[spell]["cost"]
+        if chosen and damage >= hp:
+            return Proposal("spell_finisher", WEIGHTS["spell_finisher"],
+                            f"{name} の残り HP {hp} は呪文の合計ダメージ {damage} 以下で、今は誰も殴っていない。"
+                            f"{' → '.join(s for _, s, _ in chosen)} の順に撃って仕留める", chosen)
+    return None
+
+
+def ranged_tile(name, target_col, target_row):
+    """遠距離ユニット name を、相手 (target) に射程が届く範囲でできるだけ自陣の奥・中央寄りに置く場所。
+
+    相手から自分のキングタワー前へ向かう線の上で、射程 - RANGE_MARGIN だけ離れた点を選ぶ。
+    こうすると相手の近接攻撃が届きにくく、タワーの射程の中で一緒に撃てる。
+    """
+    reach = CARDS[name]["range"] - RANGE_MARGIN
+    dx, dy = HOME[0] - target_col, HOME[1] - target_row
+    dist = (dx * dx + dy * dy) ** 0.5
+    if dist <= reach:                     # 相手がもうキングタワーの目の前。その場 (HOME) に置く
+        col, row = HOME
+    else:
+        col, row = target_col + dx / dist * reach, target_row + dy / dist * reach
+    return min(max(round(col), 0), 17), min(max(round(row), DEFEND_ROW), 31)
+
+
+def _centroid(points):
+    return (min(max(int(sum(p[0] for p in points) / len(points)), 0), 17),
+            min(max(int(sum(p[1] for p in points) / len(points)), 0), 31))
+
+
+def _lane_threats(ctx, lane):
+    return [u for u in ctx.enemies if u["tile"][1] >= RIVER_ROW and lane_of(u["tile"][0]) == lane
+            and u["type"] != "goblin_hut"]
+
+
+def defend_center(ctx):
+    """両方のレーンから敵が来ているとき、遠距離ユニットを中央に置いて両側に届かせる。"""
+    left, right = _lane_threats(ctx, "left"), _lane_threats(ctx, "right")
+    if not left or not right:
+        return None
+    if any(ctx.now - ctx.last_defend.get(lane, -99) < DEFEND_COOLDOWN for lane in ("left", "right")):
+        return None
+    threats = left + right
+    threat = sum(ENEMY_THREAT.get(u["type"], 2.0) for u in threats)
+    if threat < DEFEND_MIN_THREAT or max(predict(u, DEPLOY_DELAY)[1] for u in threats) < ENGAGE_ROW:
+        return None
+    ranged = [(s, n) for s, n in ctx.ready("troop") if CARDS[n]["range"] >= RANGED_MIN]
+    if not ranged:
+        return None
+    slot, name = max(ranged, key=lambda sn: CARDS[sn[1]]["dps"])
+    reach = CARDS[name]["range"] - RANGE_MARGIN
+    # 中央の列で、両側の先頭の敵に届く row を選ぶ (届かなければ、より近い方に合わせる)
+    fronts = [max(side, key=lambda u: u["tile"][1])["tile"] for side in (left, right)]
+    col = 8 if sum(f[0] for f in fronts) / 2 < 8.5 else 9
+    row = min(max(round(sum(f[1] for f in fronts) / 2) + 2, DEFEND_ROW), 27)
+    covered = sum(((f[0] - col) ** 2 + (f[1] - row) ** 2) ** 0.5 <= reach + RANGE_MARGIN for f in fronts)
+    urgency = 0.6 + 0.2 * threat
+    return Proposal("defend", WEIGHTS["defend"] * urgency * (1.2 if covered == 2 else 0.9),
+                    f"左右両方のレーンから敵が来ている (脅威 {threat:.1f})。射程 {CARDS[name]['range']:.0f} の {name} を"
+                    f"中央 ({col},{row}) に置いて{'両側' if covered == 2 else '近い側'}に届かせる",
+                    [(slot, name, (col, row))], lanes=("left", "right"))
+
+
+def defend(ctx):
+    best = None
+    for lane in ("left", "right"):
+        threats = _lane_threats(ctx, lane)
+        if not threats:
+            continue
+        if ctx.now - ctx.last_defend.get(lane, -99) < DEFEND_COOLDOWN:
+            continue
+        threat = sum(ENEMY_THREAT.get(u["type"], 2.0) for u in threats)
+        tower_hp = ctx.towers.get(f"own_{lane}")
+        weak_tower = tower_hp is not None and 0 < tower_hp < WEAK_TOWER_HP
+        if threat < DEFEND_MIN_THREAT and not weak_tower:
+            continue                 # この程度ならタワーが処理する。エリクサーを使わない
+        kinds = sorted({u["type"] for u in threats})
+        front_row = max(u["tile"][1] for u in threats)
+        # ユニットが動き出す頃 (DEPLOY_DELAY 秒後) に、先頭がタワーの射程に入っているかで判断する。
+        # 足の速い敵ほど早めに出すことになる
+        if max(predict(u, DEPLOY_DELAY)[1] for u in threats) < ENGAGE_ROW:
+            continue                 # まだ遠い。タワーの射程に入るまで引きつける
+        urgency = 0.6 + 0.2 * threat + 0.05 * (front_row - RIVER_ROW)
+
+        # 盾役 + 補助で来ているときは、補助から処理する。盾役 (ジャイアント) はこちらのユニットを
+        # 殴らないので後回しでよく、後ろの火力を先に消せば盾役はタワーで削れる
+        tanks = [u for u in threats if u["type"] in ENEMY_TANKS]
+        supports = [u for u in threats if u["type"] not in ENEMY_TANKS]
+        if tanks and supports:
+            targets, aim = supports, f"盾役 ({tanks[0]['type']}) の後ろにいる補助 {len(supports)} 体から処理する"
+        else:
+            targets, aim = threats, f"敵 {len(threats)} 体 ({', '.join(kinds)}) を止める"
+        # ユニットが動き出す頃 (DEPLOY_DELAY 秒後) に相手がいる位置を基準に置く
+        ahead = [predict(u, DEPLOY_DELAY) for u in targets]
+        cx = int(sum(p[0] for p in ahead) / len(ahead))
+        cy = int(sum(p[1] for p in ahead) / len(ahead))
+        # 狙う相手の脅威に見合わない高いカードは使わない
+        budget = sum(ENEMY_THREAT.get(u["type"], 2.0) for u in targets) + 1
+
+        arrows = [(s, n) for s, n in ctx.ready("spell") if n == "arrows"]
+        swarm = [u for u in targets if u["type"] == "goblin"]
+        if arrows and len(swarm) >= SWARM_SIZE:
+            p = Proposal("defend", WEIGHTS["defend"] * urgency * 1.2,
+                         f"{lane} レーンの自陣に脅威 {threat:.1f}。{aim}。固まっているので矢の雨でまとめて消す "
+                         f"(着弾時の予測位置を狙う)",
+                         [(arrows[0][0], "arrows", _centroid([lead(u, "arrows") for u in swarm]))])
+        else:
+            troops = [(s, n) for s, n in ctx.ready("troop") if not CARDS[n]["buildings_only"]]
+            if not troops:
+                continue
+            affordable = [sn for sn in troops if CARDS[sn[1]]["cost"] <= budget]
+            pool = affordable or [min(troops, key=lambda sn: CARDS[sn[1]]["cost"])]
+            slot, name = min(pool, key=lambda sn: kill_time(sn[1], targets))
+            secs = kill_time(name, targets)
+            if CARDS[name]["range"] >= RANGED_MIN:
+                tile = ranged_tile(name, cx, cy)
+                how = f"射程 {CARDS[name]['range']:.0f} が届く範囲で自陣の奥寄り {tile} に置いて撃たせる"
+            else:                              # 近接は狙う相手のすぐそば、タワー寄りに置く
+                tile = (cx, min(max(cy + 1, DEFEND_ROW), 31))
+                how = f"タワーの射程内 {tile} に置いて、タワーと一緒に戦わせる"
+            p = Proposal("defend", WEIGHTS["defend"] * urgency,
+                         f"{lane} レーンの自陣に脅威 {threat:.1f}"
+                         f"{' (タワーの HP が ' + str(tower_hp) + ' と低い)' if weak_tower else ''}。{aim}。"
+                         f"予算 {budget:.1f} エリクサー以内で、この相手を一番速く倒せる {name} (約 {secs:.0f} 秒) を{how}",
+                         [(slot, name, tile)])
+        p.lanes = (lane,)
+        if best is None or p.score > best.score:
+            best = p
+    return best
+
+
+def enemy_near(ctx, col, row):
+    """置こうとしている場所 (col, row) の近くに敵がいるか (敵の目の前に出さないための確認)。"""
+    return any(((u["tile"][0] - col) ** 2 + (u["tile"][1] - row) ** 2) ** 0.5 <= CLEAR_RADIUS
+               for u in ctx.enemies if u["type"] != "goblin_hut")
+
+
+def support_row(tank, tank_row, support):
+    """補助を置く row。盾役より速い補助は、道のりの CATCHUP 地点まで追い付かない距離だけ後ろに置く。
+    それだけ後ろに下がれない (自陣の端を超える) なら None を返す: まだ出さずに待つ。
+    """
+    v_tank, v_sup = CARDS[tank]["speed"], CARDS[support]["speed"]
+    time_to_tower = max(0.0, tank_row - ENEMY_TOWER_ROW) / v_tank
+    gap = 1 + max(0.0, v_sup - v_tank) * time_to_tower * CATCHUP   # 追い付くまでに詰まる距離 + 余裕
+    row = tank_row + gap
+    if row > BACK_ROW + 1:
+        return None
+    return min(max(round(row), BRIDGE_ROW), BACK_ROW)
+
+
+def support_tank(ctx):
+    best = None
+    active = ctx.own.active(ctx.now)
+    for tank, lane, row in active:
+        if row < SUPPORT_TANK_MIN_ROW:
+            continue                         # 盾役はもう敵陣の奥。今から補助を出しても合流できない
+        for slot, name in ctx.ready_offense("troop"):
+            if not can_tank(tank, name) or support_value(name) < SUPPORT_MIN:
+                continue
+            if any(n == name and ln == lane for n, ln, _ in active):
+                continue                     # 同じ補助はもう付いている
+            behind = support_row(tank, row, name)
+            if behind is None:
+                continue                     # 今出すと盾役を追い越す。盾役が進むのを待つ
+            if enemy_near(ctx, LANE_COL[lane], behind):
+                continue                     # 置き場所の近くに敵がいる。攻めの補助としては出さない
+            score = WEIGHTS["support_tank"] * (support_value(name) / 100)
+            if best is None or score > best.score:
+                speed = ("盾役より速いので追い越さない距離を空けて" if CARDS[name]["speed"] > CARDS[tank]["speed"]
+                         else "すぐ後ろの")
+                best = Proposal("support_tank", score,
+                                f"{lane} レーンで {tank} (体力 {CARDS[tank]['hp']}) が前を進んでいる (row {row:.0f} 付近)。"
+                                f"{name} (体力 {CARDS[name]['hp']}) は {tank} を盾にできる。{speed} row {behind} に付ける",
+                                [(slot, name, (LANE_COL[lane], behind))])
+    return best
+
+
+def tank_push(ctx):
+    """攻め向きの盾役 (体力が飛び抜けて高いカード) を後ろから出して、攻めを始める。"""
+    if ctx.elixir < PUSH_ELIXIR:
+        return None
+    tanks = [(s, n) for s, n in ctx.ready_offense("troop") if tank_fit(n) >= OFFENSE_TANK_FIT]
+    if not tanks:
+        return None
+    slot, name = max(tanks, key=lambda sn: CARDS[sn[1]]["hp"])
+    lane = ctx.push_lane()
+    if any(n == name and ln == lane for n, ln, _ in ctx.own.active(ctx.now)):
+        return None                          # 同じ盾役がもうそのレーンにいる
+    col = LANE_COL[lane] + (2 if lane == "left" else -2)
+    return Proposal("tank_push", WEIGHTS["tank_push"] * tank_fit(name),
+                    f"エリクサー {ctx.elixir}。{name} (体力 {CARDS[name]['hp']}) はデッキのほぼ全ユニットの盾になれる。"
+                    f"{lane} レーンの後ろから出して、補助を出すエリクサーが貯まる時間を作る",
+                    [(slot, name, (col, BACK_ROW))])
+
+
+def bridge_push(ctx):
+    """橋前から盾役と補助を続けて出す。両方ぶんのエリクサーがあるときだけ。"""
+    if ctx.elixir < PUSH_ELIXIR:
+        return None
+    troops = ctx.ready_offense("troop")
+    lane = ctx.push_lane()
+    best = None
+    for t_slot, tank in troops:
+        for s_slot, sup in troops:
+            reserved = ctx.held[1] if ctx.held else 0
+            if not can_tank(tank, sup) or CARDS[tank]["cost"] + CARDS[sup]["cost"] > ctx.elixir - reserved:
+                continue
+            if tank_fit(tank) < OFFENSE_TANK_FIT or support_value(sup) < SUPPORT_MIN:
+                continue
+            row = support_row(tank, BRIDGE_ROW, sup)
+            if row is None or enemy_near(ctx, LANE_COL[lane], row) or enemy_near(ctx, LANE_COL[lane], BRIDGE_ROW):
+                continue
+            value = CARDS[tank]["hp"] / 1000 + support_value(sup) / 100
+            if best is None or value > best[0]:
+                best = (value, t_slot, tank, s_slot, sup, row)
+    if best is None:
+        return None
+    value, t_slot, tank, s_slot, sup, row = best
+    return Proposal("bridge_push", WEIGHTS["bridge_push"] * value / 3,
+                    f"エリクサー {ctx.elixir} で {tank} と {sup} を両方出せる。{lane} レーンの橋前に {tank} を盾として置き、"
+                    f"{sup} を追い越さない距離の row {row} に続けて出す",
+                    [(t_slot, tank, (LANE_COL[lane], BRIDGE_ROW)), (s_slot, sup, (LANE_COL[lane], row))])
+
+
+def tank_in_front(ctx):
+    """後ろから歩いてきた補助が橋に近づいたら、その前に盾役を置いて形を作る。"""
+    best = None
+    active = ctx.own.active(ctx.now)
+    for sup, lane, row in active:
+        if not MEET_ROWS[0] <= row <= MEET_ROWS[1]:
+            continue
+        if any(can_tank(other, sup) and ln == lane and r <= row for other, ln, r in active):
+            continue                         # もう前に盾役がいる
+        for slot, tank in ctx.ready_offense("troop"):
+            if not can_tank(tank, sup) or tank_fit(tank) < OFFENSE_TANK_FIT:
+                continue
+            front = max(BRIDGE_ROW, round(row) - 2)
+            score = WEIGHTS["tank_in_front"] * CARDS[tank]["hp"] / 1000
+            if best is None or score > best.score:
+                best = Proposal("tank_in_front", score,
+                                f"{lane} レーンで {sup} が橋の手前 (row {row:.0f} 付近) まで来た。"
+                                f"その前の row {front} に {tank} (体力 {CARDS[tank]['hp']}) を置いて盾にする",
+                                [(slot, tank, (LANE_COL[lane], front))])
+    return best
+
+
+def spell_value(ctx):
+    """呪文 1 枚で、コストに見合う数の敵を消せるときに撃つ (倒しきれる敵だけを数える)。
+    敵は動いているので、着弾する時点の予測位置で範囲に入るかを判定し、そこを狙う。
+    """
+    best = None
+    enemies = [u for u in ctx.enemies if u["type"] != "goblin_hut"]
+    for slot, name in ctx.ready("spell"):
+        spell = CARDS[name]
+        future = [(u, lead(u, name)) for u in enemies]
+        for _, (col, row) in future:
+            inside = [(u, p) for u, p in future
+                      if ((p[0] - col) ** 2 + (p[1] - row) ** 2) ** 0.5 <= spell["radius"] - 0.5]
+            killed = [(u, p) for u, p in inside if ENEMY_HP.get(u["type"], 600) <= spell["damage"]]
+            if not killed:
+                continue
+            value = sum(ENEMY_THREAT.get(u["type"], 2.0) for u, _ in killed)
+            aim = _centroid([p for _, p in killed])
+            tower = next((lane for lane, (tc, tr) in PRINCESS_TILE.items()
+                          if ((tc - aim[0]) ** 2 + (tr - aim[1]) ** 2) ** 0.5 <= spell["radius"]
+                          and (ctx.towers.get(f"enemy_{lane}") or 0) > 0), None)
+            if tower:
+                value += TOWER_BONUS
+            if value < spell["cost"] * SPELL_MIN_RATIO:
+                continue
+            score = WEIGHTS["spell_value"] * value / spell["cost"]
+            if best is None or score > best.score:
+                best = Proposal("spell_value", score,
+                                f"{name} (コスト {spell['cost']}) が着弾する頃、範囲に倒しきれる敵が {len(killed)} 体入る "
+                                f"(脅威の合計 {value:.1f}{'、敵タワーにも当たる' if tower else ''})。予測位置 {aim} を狙って撃つ",
+                                [(slot, name, aim)])
+    return best
+
+
+def avoid_leak(ctx):
+    if ctx.elixir < LEAK_ELIXIR:
+        return None
+    lane = ctx.push_lane()
+    troops = ctx.ready_offense("troop")
+    if troops:
+        slot, name = min(troops, key=lambda sn: CARDS[sn[1]]["cost"])
+        return Proposal("avoid_leak", WEIGHTS["avoid_leak"],
+                        f"エリクサーが満タン。溢れさせないよう、一番安い {name} を {lane} レーンの後ろに出す",
+                        [(slot, name, (LANE_COL[lane], BACK_ROW - 4))])
+    spells = ctx.ready_offense("spell")
+    if spells:
+        slot, name = max(spells, key=lambda sn: CARDS[sn[1]]["tower_damage"])
+        return Proposal("avoid_leak", WEIGHTS["avoid_leak"],
+                        f"エリクサーが満タンで出せるユニットがない。{name} を {lane} の敵タワーに撃つ",
+                        [(slot, name, PRINCESS_TILE[lane])])
+    return None
+
+
+TACTICS = [spell_finisher, defend_center, defend, spell_value, support_tank, tank_in_front,
+           bridge_push, tank_push, avoid_leak]
+
+
+def reserve(ctx):
+    """向かってきている敵に備えて取っておくカード (名前, コスト, 理由)。備える相手がいなければ None。
+
+    まだ守りを出す距離ではないが、こちらへ歩いてきている敵がいるとき、その相手を一番速く倒せる
+    手札のカードを攻めに使わないようにする。
+    """
+    incoming = [u for u in ctx.enemies if u["tile"][1] >= INCOMING_ROW and u["type"] != "goblin_hut"]
+    threat = sum(ENEMY_THREAT.get(u["type"], 2.0) for u in incoming)
+    if threat < DEFEND_MIN_THREAT:
+        return None
+    troops = [n for n, _ in ctx.hand if n and is_troop(n) and not CARDS[n]["buildings_only"]]
+    if not troops:
+        return None
+    tanks = [u for u in incoming if u["type"] in ENEMY_TANKS]
+    targets = [u for u in incoming if u["type"] not in ENEMY_TANKS] if tanks and len(tanks) < len(incoming) else incoming
+    name = min(troops, key=lambda n: kill_time(n, targets))
+    kinds = ", ".join(sorted({u["type"] for u in incoming}))
+    return name, CARDS[name]["cost"], f"敵 ({kinds}、脅威 {threat:.1f}) が向かってきているので {name} を守り用に取っておく"
+
+
+def decide(ctx):
+    """全戦術の案を集めて (採用する案 or None, 全案の一覧) を返す。"""
+    ctx.held = held = reserve(ctx)
+    proposals = [p for p in (t(ctx) for t in TACTICS) if p is not None]
+    if held:
+        name, cost, why = held
+        kept = []
+        for p in proposals:
+            spend = sum(CARDS[n]["cost"] for _, n, _ in p.plays)
+            if p.tactic in OFFENSE and (any(n == name for _, n, _ in p.plays) or ctx.elixir - spend < cost):
+                continue             # 攻めに使うと守りのカードかエリクサーが足りなくなる
+            kept.append(p)
+        proposals = kept
+    proposals.sort(key=lambda p: -p.score)
+    return (proposals[0] if proposals else None), proposals
