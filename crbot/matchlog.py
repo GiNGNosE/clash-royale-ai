@@ -11,6 +11,10 @@
     {"t": 181.0, "type": "end",   "towers": {...}, "damage_dealt": 357, "damage_taken": 3065,
                                   "crowns": [0, 3]}
 
+    {"t": 40.2, "type": "spell_outcome", "card": "fireball", "aim": [3, 14], "predicted_value": 2.8,
+                                  "killed": 3, "killed_threat": 2.1, "tower_damage": 0, ...,
+                                  "learned": {"lead_scale": 1.04, "value_ratio": 0.95, ...}}
+
 crowns は結果画面から読んだ [自分の王冠数, 相手の王冠数]。読めなければ null。
 
 t は対戦開始からの秒数。towers の値は HP で、None はキングタワーが無傷 (数字が出ていない) の意味。
@@ -54,6 +58,10 @@ class MatchLog:
     def action(self, card, slot, tile, elixir_before, elixir_after, ok, tactic=None):
         self._write("action", card=card, slot=slot, tile=list(tile), tactic=tactic,
                     elixir_before=elixir_before, elixir_after=elixir_after, ok=ok)
+
+    def spell_outcome(self, outcome, learned):
+        """呪文の結果 (見込みと実績) と、それで更新した学習値を記録する。"""
+        self._write("spell_outcome", **outcome, learned=learned)
 
     def damage(self, side):
         """side ("enemy" か "own") のタワーが失った HP の合計。

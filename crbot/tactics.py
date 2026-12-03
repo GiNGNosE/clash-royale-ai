@@ -12,8 +12,11 @@ import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import learning
+
 _HERE = Path(__file__).parent
 CARDS = json.loads((_HERE / "carddata.json").read_text())
+LEARNED = learning.load()         # 対戦結果から直した数字 (試合ごとに読み直される)
 
 WEIGHTS = {
     "spell_finisher": 5.0,   # 呪文で届くタワーを仕留める
@@ -174,9 +177,13 @@ def spell_flight(name, col, row):
 
 
 def lead(u, name):
-    """呪文 name が着弾する時点の、敵 u の予測位置。"""
+    """呪文 name が着弾する時点の、敵 u の予測位置。
+
+    先読みする秒数には、これまでの結果から学んだ倍率 (learning の lead_scale) を掛ける。
+    """
     col, row = u.get("pos") or (u["tile"][0] + 0.5, u["tile"][1] + 0.5)
-    return predict(u, spell_flight(name, *predict(u, spell_flight(name, col, row))))
+    scale = learning.spell(name, LEARNED)["lead_scale"]
+    return predict(u, scale * spell_flight(name, *predict(u, scale * spell_flight(name, col, row))))
 
 
 class OwnUnits:
@@ -265,6 +272,7 @@ class Proposal:
     reason: str
     plays: list             # [(スロット, カード名, (col, row)), ...] この順に出す
     lanes: tuple = ()       # この案が面倒を見るレーン (守りの出し過ぎを防ぐための記録用)
+    info: dict = field(default_factory=dict)   # 結果と見比べるための見込み (呪文の価値、狙った敵の位置など)
 
 
 def spell_finisher(ctx):
@@ -627,14 +635,19 @@ def spell_value(ctx):
                           and (ctx.towers.get(f"enemy_{lane}") or 0) > 0), None)
             if tower:
                 value += TOWER_BONUS
-            if value < spell["cost"] * SPELL_MIN_RATIO:
+            # これまでの実績で割り引く: 見込みの何割しか倒せていないかを掛けてから、撃つかどうか決める
+            expected = value * learning.spell(name, LEARNED)["value_ratio"]
+            if expected < spell["cost"] * SPELL_MIN_RATIO:
                 continue
-            score = WEIGHTS["spell_value"] * value / spell["cost"]
+            score = WEIGHTS["spell_value"] * expected / spell["cost"]
             if best is None or score > best.score:
+                now_rows = [(u.get("pos") or (0, u["tile"][1] + 0.5))[1] for u, _ in killed]
                 best = Proposal("spell_value", score,
                                 f"{name} (コスト {spell['cost']}) が着弾する頃、範囲に倒しきれる敵が {len(killed)} 体入る "
-                                f"(脅威の合計 {value:.1f}{'、敵タワーにも当たる' if tower else ''})。予測位置 {aim} を狙って撃つ",
-                                [(slot, name, aim)])
+                                f"(脅威の合計 {value:.1f}{'、敵タワーにも当たる' if tower else ''}、"
+                                f"これまでの実績で割り引いた見込み {expected:.1f})。予測位置 {aim} を狙って撃つ",
+                                [(slot, name, aim)],
+                                info={"value": round(value, 2), "cast_row": round(sum(now_rows) / len(now_rows), 2)})
     return best
 
 
