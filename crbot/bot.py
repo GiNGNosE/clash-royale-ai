@@ -3,7 +3,7 @@
     .venv/bin/python -m crbot.bot
 
 対戦画面になるまで待ち、対戦が終わったら止まる。敵の位置は見ていない。
-対戦中の状態 (エリクサー、手札、タワー HP) と出したカードを logs/ に記録する。
+対戦中の状態 (エリクサー、手札、タワー HP、ユニットの位置) と出したカードを logs/ に記録する。
 - ユニットは左レーンに出す (ジャイアントは橋の手前、それ以外はその後ろ)
 - 呪文はエリクサーが溢れそうなときだけ、敵の左プリンセスタワーに撃つ
 """
@@ -16,6 +16,7 @@ from .matchlog import MatchLog
 from .menu import wait_result
 from .state import read_elixir
 from .towers import TowerTracker
+from .units import find_units
 
 PLAY_AT = 7                       # このエリクサー以上でユニットを 1 枚出す
 SPELL_AT = 9                      # 出せるユニットがなく、これ以上貯まったら呪文を撃つ
@@ -74,7 +75,8 @@ def run(cap, ctl, log=print, match_log=None):
             seen = cap.count
             while cap.count == seen and time.time() - now < 0.2:
                 time.sleep(0.005)
-            match_log.state(elixir, hand, towers.update(cap.full_frame()))
+            full = cap.full_frame()
+            match_log.state(elixir, hand, towers.update(full), find_units(full))
         choice = choose(hand, elixir) if elixir >= PLAY_AT else None
         if choice is None:
             time.sleep(0.03)

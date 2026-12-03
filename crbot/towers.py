@@ -23,6 +23,8 @@ GLYPH_H = (20, 40)           # 1 文字の高さの範囲 (px)
 GLYPH_W = (5, 32)            # 1 文字の幅の範囲 (px)
 SIG_SIZE = 14                # 照合用に縮めるサイズ
 MATCH_MIN = 0.75             # これ未満の一致度の文字があれば、その数字は読めなかった扱いにする
+STRAY_MIN_PIXELS = 60        # 数字の横にある「数字でない明るいかたまり」とみなす最小の画素数
+STRAY_MAX_GAP = 14           # 数字の列からこの距離以内にあれば、数字とつながっているとみなす (px)
 
 
 def _components(mask):
@@ -60,25 +62,31 @@ def find_glyphs(region):
     数字同士がくっついていて切り出せないときは None を返す。
     """
     mask = region.min(axis=2) > LIGHT_MIN
-    tall = [c for c in _components(mask) if GLYPH_H[0] <= c[3] - c[1] <= GLYPH_H[1]]
-    comps = [c for c in tall if GLYPH_W[0] <= c[2] - c[0] <= GLYPH_W[1]]
+    every = _components(mask)
+    comps = [c for c in every
+             if GLYPH_H[0] <= c[3] - c[1] <= GLYPH_H[1] and GLYPH_W[0] <= c[2] - c[0] <= GLYPH_W[1]]
     if not comps:
         return []
     # 同じ高さに並んでいるものを 1 行とみなし、文字数が一番多い行を採る
-    def same_row(c, ref):
-        return abs(c[1] - ref[1]) <= 5 and abs(c[3] - ref[3]) <= 5
-
     best = []
     for ref in comps:
-        row = [c for c in comps if same_row(c, ref)]
+        row = [c for c in comps if abs(c[1] - ref[1]) <= 5 and abs(c[3] - ref[3]) <= 5]
         if len(row) > len(best):
             best = row
-    # 同じ行に幅の広すぎるかたまりがあれば、数字同士がくっついている。
-    # 残りだけ読むと桁の欠けた数字になるので、読めなかった扱いにする
-    if any(same_row(c, best[0]) and c[2] - c[0] > GLYPH_W[1] for c in tall):
-        return None
     best.sort(key=lambda c: c[0])
-    return [mask[y0:y1, x0:x1] for x0, y0, x1, y1, _ in best]
+    # 数字の列のすぐ横に、数字として切り出せなかった明るいかたまりがあれば読めない扱いにする。
+    # 数字同士がくっついたときや、攻撃を受けて白く光った HP バーが数字とつながったときに起きる。
+    # 残りだけ読むと桁の欠けた数字になってしまう
+    x0, x1 = best[0][0], best[-1][2]
+    y0, y1 = min(c[1] for c in best), max(c[3] for c in best)
+    for c in every:
+        if c in best or c[4] < STRAY_MIN_PIXELS:
+            continue
+        overlap = min(c[3], y1) - max(c[1], y0)
+        gap = max(c[0] - x1, x0 - c[2])
+        if overlap >= (y1 - y0) / 2 and gap <= STRAY_MAX_GAP:
+            return None
+    return [mask[cy0:cy1, cx0:cx1] for cx0, cy0, cx1, cy1, _ in best]
 
 
 def glyph_signature(glyph):
@@ -138,7 +146,7 @@ class TowerTracker:
     - 同じ値が 2 回続けて読めたら採用する (1 回だけの読み違いを捨てる)
     - HP は増えないので、今より大きい値は基本的に採用しない。ただし同じ値が何度も続けて
       読めたら、こちらが低く読み違えていたとみなして直す
-    - プリンセスタワーの数字が続けて消えたら破壊 (0) とみなす
+    - プリンセスタワーの数字が続けて消えたら破壊 (0) とみなし、以後は 0 のまま変えない
     - キングタワーは無傷の間は数字が出ないので、一度も読めていなければ None のまま
     """
 
@@ -153,6 +161,8 @@ class TowerTracker:
 
     def update(self, full_frame):
         for name, value in read_towers(full_frame).items():
+            if self.hp[name] == 0:          # 破壊済み。跡地に立ったユニットのレベル表示を読んでしまうので無視
+                continue
             if value == UNREADABLE:         # 数字はある。今回は読めなかっただけなので何も変えない
                 self._pending[name] = None
                 continue

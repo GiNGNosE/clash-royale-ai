@@ -25,6 +25,7 @@ python3 -m venv .venv
 | `crbot/state.py` | フレームからエリクサーを読む |
 | `crbot/cards.py` | 手札 4 スロットのカード名と、出せる状態かを読む (`templates/` の画像と照合) |
 | `crbot/towers.py` | タワー 6 本の HP を画面の数字から読む (`templates/digits/` の数字画像と照合) |
+| `crbot/units.py` | アリーナ上のユニットを頭上のレベル表示から見つける (敵は常時、自分はダメージを受けてから)。敵は種類も判定 |
 | `crbot/matchlog.py` | 対戦ログ。状態と出したカードを `logs/日時.jsonl` に書く |
 | `crbot/menu.py` | 対戦外の画面を見分けて訓練対戦を始める。結果画面から王冠数を読む |
 | `crbot/farm.py` | 訓練対戦を自動で繰り返してログを貯める |

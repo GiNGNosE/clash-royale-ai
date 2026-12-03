@@ -1,6 +1,8 @@
 """対戦ログ: 1 試合を 1 つの JSONL ファイル (logs/日時.jsonl) に書く。1 行が 1 件の記録。
 
-    {"t": 12.5, "type": "state",  "elixir": 7, "hand": [["giant", true], ...], "towers": {...}}
+    {"t": 12.5, "type": "state",  "elixir": 7, "hand": [["giant", true], ...], "towers": {...},
+                                  "units": [{"side": "enemy", "type": "goblin", "x": 234, "y": 644,
+                                             "tile": [3, 9]}, ...]}
     {"t": 12.6, "type": "action", "card": "giant", "slot": 1, "tile": [3, 17],
                                   "elixir_before": 7, "elixir_after": 2, "ok": true}
     {"t": 181.0, "type": "end",   "towers": {...}, "damage_dealt": 357, "damage_taken": 3065,
@@ -32,12 +34,12 @@ class MatchLog:
         self._file.write(json.dumps(record, ensure_ascii=False) + "\n")
         self._file.flush()
 
-    def state(self, elixir, hand, towers):
+    def state(self, elixir, hand, towers, units=None):
         for name, hp in towers.items():
             if hp is not None:
                 self._first.setdefault(name, hp)
         self._last = dict(towers)
-        self._write("state", elixir=elixir, hand=hand, towers=towers)
+        self._write("state", elixir=elixir, hand=hand, towers=towers, units=units or [])
 
     def action(self, card, slot, tile, elixir_before, elixir_after, ok):
         self._write("action", card=card, slot=slot, tile=list(tile),

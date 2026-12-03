@@ -39,6 +39,7 @@ class Capture:
         self.frame_time = 0.0      # 受け取った時刻 (time.perf_counter)
         self.count = 0
         self._stop = False
+        self._lock = threading.Lock()   # フレームの変換は同時に呼ぶと落ちるので 1 つずつ行う
 
         subprocess.run([ADB, "push", SERVER_JAR, DEVICE_JAR], capture_output=True, check=True)
         subprocess.run([ADB, "forward", f"tcp:{PORT}", "localabstract:scrcpy"],
@@ -89,8 +90,9 @@ class Capture:
                     config = data
                     continue
                 for f in codec.decode(av.Packet(config + data)):
-                    self.frame = f.to_ndarray(width=FRAME_W, height=FRAME_H, format="rgb24")
-                    self._raw = f
+                    with self._lock:
+                        self.frame = f.to_ndarray(width=FRAME_W, height=FRAME_H, format="rgb24")
+                        self._raw = f
                     self.frame_time = time.perf_counter()
                     self.count += 1
                 config = b""
@@ -99,7 +101,8 @@ class Capture:
 
     def full_frame(self):
         """最新フレームを実画面の解像度 (SCREEN_H, SCREEN_W, 3) で返す。"""
-        return self._raw.to_ndarray(width=SCREEN_W, height=SCREEN_H, format="rgb24")
+        with self._lock:
+            return self._raw.to_ndarray(width=SCREEN_W, height=SCREEN_H, format="rgb24")
 
     def wait_frame(self, timeout=10.0):
         """最初のフレームが届くまで待って返す。"""
