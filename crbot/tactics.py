@@ -43,6 +43,9 @@ SUPPORT_MIN = 90              # 攻めの補助にするのは、補助として
                               # (ナイトは 72 で対象外。火力の出る遠距離・飛行・高火力の近接が対象)
 CATCHUP = 0.5                 # 速い補助が盾役に追い付いてよい地点。0.5 = 敵タワーまでの道のりの半分
                               # (1.0 にするとタワーに着くまで追い付かない = かなり後ろに置く)
+TIGHT_GAP = 1.0               # 盾役と近接ユニット (ゴブリンなど) の間隔。密着しているほど強い
+LOOSE_GAP = 3.0               # 盾役と遠距離ユニットの間隔。離しておくと一緒に巻き込まれにくい
+FORM_EARLY_ELIXIR = 9         # エリクサーがここまで貯まったら、直前まで待たずに盾役を前に置く
 SUPPORT_AT_ROW = 20           # 後ろから出した盾役がこの row (橋の手前) まで来てから補助を付ける。
                               # それまでは出さずにエリクサーを貯める (早く出すと補助だけ先に処理されやすい)
 SUPPORT_EARLY_ELIXIR = 9      # ただしエリクサーがここまで貯まったら、溢れる前に付け始める
@@ -381,13 +384,19 @@ def enemy_near(ctx, col, row):
                for u in ctx.enemies if u["type"] != "goblin_hut")
 
 
+def formation_gap(follower):
+    """盾役と、その後ろに付くユニット follower の間に空けるマス数。近接は密着、遠距離は離す。"""
+    return LOOSE_GAP if CARDS[follower]["range"] >= RANGED_MIN else TIGHT_GAP
+
+
 def support_row(tank, tank_row, support):
     """補助を置く row。盾役より速い補助は、道のりの CATCHUP 地点まで追い付かない距離だけ後ろに置く。
     それだけ後ろに下がれない (自陣の端を超える) なら None を返す: まだ出さずに待つ。
     """
     v_tank, v_sup = CARDS[tank]["speed"], CARDS[support]["speed"]
     time_to_tower = max(0.0, tank_row - ENEMY_TOWER_ROW) / v_tank
-    gap = 1 + max(0.0, v_sup - v_tank) * time_to_tower * CATCHUP   # 追い付くまでに詰まる距離 + 余裕
+    # 追い付くまでに詰まる距離 + 並んだときに空けたい間隔 (近接は密着、遠距離は離す)
+    gap = formation_gap(support) + max(0.0, v_sup - v_tank) * time_to_tower * CATCHUP
     row = tank_row + gap
     if row > BACK_ROW + 1:
         return None
@@ -492,8 +501,10 @@ def bridge_push(ctx):
 def tank_in_front(ctx):
     """自陣に味方ユニットが溜まっているとき、その先頭の前に盾になれるカードを置く。
 
-    盾役は攻め専用のカード (ジャイアント) に限らない。溜まっているユニットの盾になれれば、
-    ナイトでも前に置く。後ろに置くと、せっかく溜まった火力が先に殴られてしまう。
+    - 盾役は攻め専用のカード (ジャイアント) に限らない。溜まっているユニットの盾になれれば、ナイトでも前に置く
+    - 置くのはできるだけ直前: 先頭の味方が橋に着く頃に、ちょうど前に並ぶタイミングで出す。
+      足の速い味方ほど早く橋に着くので、そのぶん早く出すことになる。遅い味方なら待ってエリクサーを貯める
+    - 間隔は後ろのユニットで変える: 近接 (ゴブリンなど) は密着、遠距離は離す
     """
     best = None
     active = ctx.own.active(ctx.now)
@@ -502,6 +513,12 @@ def tank_in_front(ctx):
         if not group:
             continue
         front_name, front_row = min(group, key=lambda nr: nr[1])       # 一番前にいる味方
+        gap = formation_gap(front_name)
+        # 盾役が動き出す頃 (DEPLOY_DELAY 秒後) に先頭がいる位置の、gap マス前に置く
+        meet_row = front_row - CARDS[front_name]["speed"] * DEPLOY_DELAY - gap
+        if meet_row > BRIDGE_ROW + 1 and ctx.elixir < FORM_EARLY_ELIXIR:
+            continue                         # まだ橋まで距離がある。直前まで待つ
+        row = max(BRIDGE_ROW, round(meet_row))
         for slot, tank in ctx.ready_offense("troop"):
             covered = [n for n, _ in group if can_tank(tank, n)]
             if not covered:
@@ -509,15 +526,15 @@ def tank_in_front(ctx):
             if any(can_tank(n, tank) or CARDS[n]["hp"] >= CARDS[tank]["hp"] for n, _ in group
                    if abs(_r(group, n) - front_row) < 1.5):
                 continue                     # 先頭がすでに同等以上に硬い。前に足す必要はない
-            row = max(BRIDGE_ROW, round(front_row) - 2)
             if enemy_near(ctx, LANE_COL[lane], row) and row > BRIDGE_ROW + 2:
                 continue                     # 置き場所に敵が来ている。それは守りの判断に任せる
             score = WEIGHTS["tank_in_front"] * CARDS[tank]["hp"] / 1000 * (1 + 0.3 * (len(covered) - 1))
             if best is None or score > best.score:
+                kind = "遠距離なので間隔を空けて" if gap == LOOSE_GAP else "近接なので密着させて"
                 best = Proposal("tank_in_front", score,
-                                f"{lane} レーンの自陣に味方が {len(group)} 体ぶん溜まっている (先頭は {front_name}、row {front_row:.0f} 付近)。"
-                                f"{tank} (体力 {CARDS[tank]['hp']}) は {', '.join(sorted(set(covered)))} の盾になれるので、"
-                                f"後ろではなく先頭の前 (row {row}) に置く",
+                                f"{lane} レーンで味方 {len(group)} 体ぶん (先頭は {front_name}、row {front_row:.0f} 付近) が"
+                                f"橋に着く頃。{tank} (体力 {CARDS[tank]['hp']}) は {', '.join(sorted(set(covered)))} の盾になれる。"
+                                f"{kind}、先頭の {gap:.0f} マス前 (row {row}) に置く",
                                 [(slot, tank, (LANE_COL[lane], row))])
     return best
 
