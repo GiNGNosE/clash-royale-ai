@@ -1,0 +1,100 @@
+"""対戦の外の画面を見分けて、訓練キャンプの対戦を始める。
+
+画面ごとに決まった場所の絵 (templates/screens/) と見比べ、一致したときだけタップする。
+どの画面か分からないときは何も押さない。メイン画面の「バトル開始」(実戦) は決して押さない。
+"""
+import time
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from .state import read_elixir
+
+# 見分けに使う絵: 名前 → フレーム座標 (半分の解像度) の範囲 x0, y0, x1, y1
+PATCHES = {
+    "result_ok": (205, 972, 335, 1025),        # 対戦結果の OK ボタン
+    "main_battle": (190, 920, 355, 995),       # メイン画面の「バトル開始」
+    "main_menu_button": (468, 125, 518, 175),  # メイン画面右上の ≡
+    "menu_training": (220, 338, 430, 386),     # メニュー内の「訓練キャンプ」
+    "dialog_text": (150, 568, 390, 590),       # 「訓練対戦を始めますか?」
+    "dialog_ok": (310, 660, 428, 708),         # そのダイアログの OK
+}
+# 画面 → (その画面と判定するのに必要な絵, タップする実画面座標)
+SCREENS = {
+    "result": (("result_ok",), (540, 1990)),
+    "main": (("main_battle", "main_menu_button"), (984, 300)),        # ≡ を押す
+    "menu": (("menu_training",), (646, 714)),
+    "training_dialog": (("dialog_text", "dialog_ok"), (736, 1364)),
+}
+MAX_DIFF = 14.0    # 絵の平均の色差がこれ未満なら一致
+
+# 結果画面の王冠 3 つの位置 (フレーム座標)。取った王冠は金色、取れなかった所はクッションで金色が無い
+ENEMY_CROWNS = ((143, 297), (267, 287), (392, 297))    # 上段: 相手が取った王冠
+OWN_CROWNS = ((143, 592), (267, 582), (392, 592))      # 下段: 自分が取った王冠
+
+
+def _load():
+    folder = Path(__file__).parent / "templates" / "screens"
+    return {n: np.asarray(Image.open(folder / f"{n}.png").convert("RGB"), dtype=np.int16)
+            for n in PATCHES}
+
+
+_TEMPLATES = _load()
+
+
+def _matches(frame, name):
+    x0, y0, x1, y1 = PATCHES[name]
+    return float(np.abs(frame[y0:y1, x0:x1].astype(np.int16) - _TEMPLATES[name]).mean()) < MAX_DIFF
+
+
+def identify(frame):
+    """画面の名前を返す: "battle" / "result" / "main" / "menu" / "training_dialog"。不明なら None。"""
+    if read_elixir(frame) is not None:
+        return "battle"
+    for screen, (patches, _) in SCREENS.items():
+        if all(_matches(frame, p) for p in patches):
+            return screen
+    return None
+
+
+def start_training(cap, ctl, timeout=90.0, log=None):
+    """今の画面から訓練対戦を始める。対戦画面になったら True、時間切れなら False。"""
+    end = time.time() + timeout
+    while time.time() < end:
+        screen = identify(cap.frame)
+        if screen == "battle":
+            return True
+        if screen is None:
+            time.sleep(0.2)
+            continue
+        if log:
+            log(f"画面: {screen}")
+        ctl.tap(*SCREENS[screen][1])
+        time.sleep(1.5)        # 画面が切り替わるのを待ってから見直す
+    return False
+
+
+def _is_gold(frame, x, y):
+    r, g, b = frame[y - 4:y + 5, x - 4:x + 5].reshape(-1, 3).mean(axis=0)
+    return bool(r > 200 and 110 < g < 200 and b < 120)
+
+
+def read_result(frame):
+    """結果画面から (自分の王冠数, 相手の王冠数) を読む。結果画面でなければ None。"""
+    if identify(frame) != "result":
+        return None
+    return (sum(_is_gold(frame, x, y) for x, y in OWN_CROWNS),
+            sum(_is_gold(frame, x, y) for x, y in ENEMY_CROWNS))
+
+
+def wait_result(cap, timeout=20.0):
+    """結果画面が出るまで待って (自分の王冠数, 相手の王冠数) を返す。出なければ None。"""
+    end = time.time() + timeout
+    while time.time() < end:
+        result = read_result(cap.frame)
+        if result is not None:
+            time.sleep(0.5)                 # 表示が落ち着いてから読み直す
+            return read_result(cap.frame) or result
+        time.sleep(0.2)
+    return None

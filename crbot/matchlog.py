@@ -3,7 +3,10 @@
     {"t": 12.5, "type": "state",  "elixir": 7, "hand": [["giant", true], ...], "towers": {...}}
     {"t": 12.6, "type": "action", "card": "giant", "slot": 1, "tile": [3, 17],
                                   "elixir_before": 7, "elixir_after": 2, "ok": true}
-    {"t": 181.0, "type": "end",   "towers": {...}, "damage_dealt": 357, "damage_taken": 3065}
+    {"t": 181.0, "type": "end",   "towers": {...}, "damage_dealt": 357, "damage_taken": 3065,
+                                  "crowns": [0, 3]}
+
+crowns は結果画面から読んだ [自分の王冠数, 相手の王冠数]。読めなければ null。
 
 t は対戦開始からの秒数。towers の値は HP で、None はキングタワーが無傷 (数字が出ていない) の意味。
 """
@@ -49,7 +52,7 @@ class MatchLog:
         return sum(first - self._last[name] for name, first in self._first.items()
                    if name.startswith(side) and self._last.get(name) is not None)
 
-    def end(self):
+    def end(self, crowns=None):
         self._write("end", towers=self._last, damage_dealt=self.damage("enemy"),
-                    damage_taken=self.damage("own"))
+                    damage_taken=self.damage("own"), crowns=list(crowns) if crowns else None)
         self._file.close()

@@ -51,8 +51,14 @@ def _components(mask):
     return out
 
 
+UNREADABLE = -1     # 数字は出ているが読めない (数字同士がくっついている)
+
+
 def find_glyphs(region):
-    """範囲の画像から、横一列に並んだ数字らしいかたまりを左から順に返す。各要素は 2 値画像。"""
+    """範囲の画像から、横一列に並んだ数字らしいかたまりを左から順に返す。各要素は 2 値画像。
+
+    数字同士がくっついていて切り出せないときは None を返す。
+    """
     mask = region.min(axis=2) > LIGHT_MIN
     tall = [c for c in _components(mask) if GLYPH_H[0] <= c[3] - c[1] <= GLYPH_H[1]]
     comps = [c for c in tall if GLYPH_W[0] <= c[2] - c[0] <= GLYPH_W[1]]
@@ -70,7 +76,7 @@ def find_glyphs(region):
     # 同じ行に幅の広すぎるかたまりがあれば、数字同士がくっついている。
     # 残りだけ読むと桁の欠けた数字になるので、読めなかった扱いにする
     if any(same_row(c, best[0]) and c[2] - c[0] > GLYPH_W[1] for c in tall):
-        return []
+        return None
     best.sort(key=lambda c: c[0])
     return [mask[y0:y1, x0:x1] for x0, y0, x1, y1, _ in best]
 
@@ -101,8 +107,10 @@ _TEMPLATES = _load_templates()
 
 
 def read_number(region):
-    """範囲の画像から数字を読む。数字が出ていない、または読めない文字があれば None。"""
+    """範囲の画像から数字を読む。数字が出ていなければ None、出ているが読めなければ UNREADABLE。"""
     glyphs = find_glyphs(region)
+    if glyphs is None:
+        return UNREADABLE
     if not glyphs or len(glyphs) > 4:
         return None
     digits = ""
@@ -119,7 +127,7 @@ def read_towers(full_frame):
     """6 本のタワーの HP を {名前: 数値 or None} で返す。
 
     None の意味: プリンセスタワーなら破壊済み (数字が消える)、キングタワーなら無傷 (数字が出ない)。
-    ただし数字を読み損ねたときも None になる。
+    数字は出ているが読めなかったときは UNREADABLE (-1)。
     """
     return {name: read_number(full_frame[y0:y1, x0:x1]) for name, (x0, y0, x1, y1) in REGIONS.items()}
 
@@ -134,7 +142,7 @@ class TowerTracker:
     - キングタワーは無傷の間は数字が出ないので、一度も読めていなければ None のまま
     """
 
-    MISSING_LIMIT = 3
+    MISSING_LIMIT = 4
     CORRECT_AFTER = 4      # 今より大きい値がこの回数続けて読めたら採用する
 
     def __init__(self):
@@ -145,6 +153,9 @@ class TowerTracker:
 
     def update(self, full_frame):
         for name, value in read_towers(full_frame).items():
+            if value == UNREADABLE:         # 数字はある。今回は読めなかっただけなので何も変えない
+                self._pending[name] = None
+                continue
             if value is None:
                 self._missing[name] += 1
                 self._pending[name] = None

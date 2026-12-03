@@ -13,6 +13,7 @@ from .capture import Capture
 from .cards import SPELLS, read_hand
 from .controller import Controller
 from .matchlog import MatchLog
+from .menu import wait_result
 from .state import read_elixir
 from .towers import TowerTracker
 
@@ -67,6 +68,12 @@ def run(cap, ctl, log=print, match_log=None):
         hand = read_hand(cap.frame)
         if match_log and now >= next_log:
             next_log = now + LOG_EVERY_SEC
+            # 続く 2 フレームで読んで、同じ値なら採用される (TowerTracker)。
+            # 間隔を空けると、連続してダメージを受けている間ずっと値が合わず更新が遅れる
+            towers.update(cap.full_frame())
+            seen = cap.count
+            while cap.count == seen and time.time() - now < 0.2:
+                time.sleep(0.005)
             match_log.state(elixir, hand, towers.update(cap.full_frame()))
         choice = choose(hand, elixir) if elixir >= PLAY_AT else None
         if choice is None:
@@ -101,7 +108,9 @@ def main():
         print("対戦開始")
         match_log = MatchLog()
         played, failed = run(cap, ctl, match_log=match_log)
-        match_log.end()
+        crowns = wait_result(cap)
+        match_log.end(crowns)
+        print(f"王冠 (自分, 相手): {crowns}")
         print(f"対戦終了: {played} 枚出した / {failed} 回出せなかった")
         print(f"与えたダメージ {match_log.damage('enemy')} / 受けたダメージ {match_log.damage('own')}")
         print(f"ログ: {match_log.path}")

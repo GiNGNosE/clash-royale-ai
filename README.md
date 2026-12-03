@@ -26,6 +26,8 @@ python3 -m venv .venv
 | `crbot/cards.py` | 手札 4 スロットのカード名と、出せる状態かを読む (`templates/` の画像と照合) |
 | `crbot/towers.py` | タワー 6 本の HP を画面の数字から読む (`templates/digits/` の数字画像と照合) |
 | `crbot/matchlog.py` | 対戦ログ。状態と出したカードを `logs/日時.jsonl` に書く |
+| `crbot/menu.py` | 対戦外の画面を見分けて訓練対戦を始める。結果画面から王冠数を読む |
+| `crbot/farm.py` | 訓練対戦を自動で繰り返してログを貯める |
 | `crbot/bot.py` | 固定ルールのボット (エリクサー 7 以上でユニットを左レーンへ、呪文は溢れそうなときだけ敵タワーへ) |
 | `crbot/watch.py` | fps とエリクサーの読み取り値を表示する確認用ツール |
 
@@ -39,6 +41,9 @@ python3 -m crbot.controller 0 3 17
 
 # 固定ルールのボットを 1 試合動かす (対戦画面になるまで待つ)
 .venv/bin/python -m crbot.bot
+
+# 訓練対戦を 10 試合、自動で繰り返してログを貯める
+.venv/bin/python -m crbot.farm 10
 
 # 10 秒間、fps とエリクサーを表示する
 .venv/bin/python -m crbot.watch 10
