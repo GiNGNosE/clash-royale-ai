@@ -572,6 +572,17 @@ TACTICS = [spell_finisher, defend_center, defend, spell_value, support_tank, tan
            bridge_push, tank_push, avoid_leak]
 
 
+def free_tile(col, row):
+    """ユニットを置けない場所 (自分のタワーの上) を避けた tile を返す。"""
+    if 24 <= row <= 26 and 2 <= col <= 4:
+        return 5, row                # 左プリンセスタワーの上 → タワーの内側の横
+    if 24 <= row <= 26 and 13 <= col <= 15:
+        return 12, row               # 右プリンセスタワーの上
+    if 27 <= row <= 30 and 7 <= col <= 10:
+        return col, 26               # キングタワーの上 → その前
+    return col, row
+
+
 def reserve(ctx):
     """向かってきている敵に備えて取っておくカード (名前, コスト, 理由)。備える相手がいなければ None。
 
@@ -605,5 +616,7 @@ def decide(ctx):
                 continue             # 攻めに使うと守りのカードかエリクサーが足りなくなる
             kept.append(p)
         proposals = kept
+    for p in proposals:
+        p.plays = [(slot, name, free_tile(*tile) if is_troop(name) else tile) for slot, name, tile in p.plays]
     proposals.sort(key=lambda p: -p.score)
     return (proposals[0] if proposals else None), proposals
