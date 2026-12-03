@@ -28,7 +28,7 @@ SCREENS = {
     "menu": (("menu_training",), (646, 714)),
     "training_dialog": (("dialog_text", "dialog_ok"), (736, 1364)),
 }
-# ランク戦に勝った後の宝箱の画面。背景がオレンジ一色なので四隅の色で見分け、タップして開け進める
+# ランク戦に勝った後の宝箱の画面。背景が 1 色なので四隅で見分け、タップして開け進める (ranked のときだけ)
 REWARD_POINTS = ((40, 150), (500, 150), (40, 1100), (500, 1100))   # フレーム座標
 REWARD_TAP = (540, 1120)
 BATTLE_BUTTON = (540, 1915)    # メイン画面の「バトル開始」(ランク戦)。ranked=True のときだけ押す
@@ -54,22 +54,28 @@ def _matches(frame, name):
 
 
 def _is_reward(frame):
-    for x, y in REWARD_POINTS:
-        r, g, b = frame[y - 10:y + 10, x - 10:x + 10].reshape(-1, 3).mean(axis=0)
-        if not (r > 150 and 80 < g < 190 and b < 90 and r > g + 30):
-            return False
-    return True
+    """宝箱を開ける一連の画面か。背景が 1 色で塗られているので、四隅が「むらのない同じ色」かで見分ける。
+    宝箱の等級で背景色が変わる (オレンジ、紫など) ので、色そのものは見ない。
+    """
+    patches = [frame[y - 10:y + 10, x - 10:x + 10].reshape(-1, 3).astype(np.float32)
+               for x, y in REWARD_POINTS]
+    if any(p.std(axis=0).mean() > 14 for p in patches):
+        return False                                   # むらがある (絵や模様が写っている)
+    tl, tr, bl, br = (p.mean(axis=0) for p in patches)
+    if np.abs(tl - tr).mean() > 14 or np.abs(bl - br).mean() > 20:
+        return False                                   # 左右で色が違う
+    return bool(tl.max() - tl.min() > 50)              # 白・黒・灰色の画面 (読み込み中など) は除く
 
 
 def identify(frame):
     """画面の名前を返す: "battle" / "result" / "main" / "menu" / "training_dialog" / "reward"。不明なら None。"""
     if read_elixir(frame) is not None:
         return "battle"
-    if _is_reward(frame):
-        return "reward"
     for screen, (patches, _) in SCREENS.items():
         if all(_matches(frame, p) for p in patches):
             return screen
+    if _is_reward(frame):
+        return "reward"
     return None
 
 
@@ -80,18 +86,21 @@ def start_battle(cap, ctl, ranked=False, timeout=120.0, log=None):
     ranked=True:  メイン画面の「バトル開始」を押して、実プレイヤーとのランク戦を始める。
     """
     end = time.time() + timeout
+    shown = None
     while time.time() < end:
         screen = identify(cap.frame)
         if screen == "battle":
             return True
-        if screen is None:
+        if screen is None or (screen == "reward" and not ranked):
             time.sleep(0.2)
             continue
-        if log:
+        if log and screen != shown:
             log(f"画面: {screen}")
+            shown = screen
         if screen == "reward":
             ctl.tap(*REWARD_TAP)       # 宝箱を開ける / 次の中身へ進む
-            time.sleep(0.8)
+            time.sleep(0.6)
+            end = max(end, time.time() + 60)    # 開け進めている間は時間切れにしない
             continue
         if screen == "main" and ranked:
             ctl.tap(*BATTLE_BUTTON)
