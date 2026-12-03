@@ -7,6 +7,7 @@ from .capture import SCALE
 ELIXIR_X0 = 296      # 目盛り 0 の左端
 ELIXIR_X1 = 1040     # 目盛り 10 の右端
 PANEL_POINT = (1060, 2292)   # バーの右外側。対戦中はここが手札パネルの青になる
+DROP_POINT = (254, 2300)     # バーの左にある、エリクサーのしずくのアイコン。対戦中は常に紫
 ELIXIR_Y0, ELIXIR_Y1 = 2288, 2298   # バーの下半分の濃い紫 (上半分は光沢で白っぽく、その下には「最大:10」の文字)
 
 
@@ -21,6 +22,11 @@ def read_elixir(frame):
     px, py = round(PANEL_POINT[0] * SCALE), round(PANEL_POINT[1] * SCALE)
     pr, pg, pb = frame[py - 2:py + 3, px - 2:px + 3].reshape(-1, 3).mean(axis=0)
     if not (pb > 100 and pr < 70 and 40 < pg < 120):
+        return None
+    # しずくのアイコンが紫でなければ対戦画面ではない (青一色の宝箱画面などを空のバーと間違えない)
+    dx, dy = round(DROP_POINT[0] * SCALE), round(DROP_POINT[1] * SCALE)
+    dr, dg, db = frame[dy - 3:dy + 4, dx - 3:dx + 4].reshape(-1, 3).mean(axis=0)
+    if not (dr > 140 and db > 140 and dg < 120):
         return None
     x0, x1 = round(ELIXIR_X0 * SCALE), round(ELIXIR_X1 * SCALE)
     y0, y1 = round(ELIXIR_Y0 * SCALE), round(ELIXIR_Y1 * SCALE)
