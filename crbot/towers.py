@@ -152,6 +152,8 @@ class TowerTracker:
 
     MISSING_LIMIT = 4
     CORRECT_AFTER = 4      # 今より大きい値がこの回数続けて読めたら採用する
+    SMALL = 10             # これ未満の値は読み違いを疑う
+    SMALL_FROM = 400       # 直前の HP がこれ以下なら、小さな値も本物として受け入れる
 
     def __init__(self):
         self.hp = {name: None for name in REGIONS}
@@ -172,6 +174,10 @@ class TowerTracker:
                 if (self._missing[name] >= self.MISSING_LIMIT and self.hp[name]
                         and not name.endswith("king")):
                     self.hp[name] = 0
+                continue
+            # 1〜2 桁の小さな値は、タワーの近くに立ったユニットのレベル表示を読んだ可能性が高い。
+            # 直前の HP がそれに近い小ささでなければ捨てる (最初の読み取りが小さい場合も捨てる)
+            if value < self.SMALL and (self.hp[name] is None or self.hp[name] > self.SMALL_FROM):
                 continue
             self._missing[name] = 0
             self._repeat[name] = self._repeat[name] + 1 if value == self._pending[name] else 1

@@ -48,6 +48,8 @@ SUPPORT_TANK_MIN_ROW = 14     # 盾役がこの row より先 (敵陣の奥) ま
 CLEAR_RADIUS = 5.0            # 攻めのユニットを置く場所から、この距離以内に敵がいたら置かない
 ENGAGE_ROW = 20               # 守りを出すのは、敵の先頭がこの row まで来てから (タワーの射程に入る)
 DEFEND_ROW = 22               # 近接の守りを置く一番前の row (タワーのすぐ前で、タワーと一緒に戦わせる)
+QUIET_BACK_BONUS = 2.0        # 相手が仕掛けてきていないとき、後ろから出す攻めの点数に掛ける
+QUIET_BRIDGE_PENALTY = 0.5    # 同じく、橋前から急ぐ攻めの点数に掛ける
 PUSH_ELIXIR = 8               # 攻めを始めるエリクサー (盾の後に補助を出す余裕を残す)
 SPELL_MIN_RATIO = 0.8         # 呪文で消せる敵の脅威が、呪文のコストのこの割合以上なら撃つ
 TOWER_BONUS = 0.5             # 呪文の範囲に敵タワーも入るときに足す価値 (エリクサー換算)
@@ -68,6 +70,7 @@ SPELL_SPEED = {"fireball": 10.0, "arrows": 18.3}    # 呪文が飛ぶ速さ (タ
 SPELL_FROM = (8.5, 29.0)      # 呪文が飛んでくる元 (自分のキングタワー)
 CAST_DELAY = 0.35             # 決めてから呪文が飛び始めるまで (入力の遅れ)
 DEPLOY_DELAY = 1.3            # 決めてからユニットが動き出すまで (入力の遅れ + 出現時間 1 秒)
+FINISHER_MIN_HP = 10          # 呪文で仕留めにいくタワーの残り HP の下限 (これ未満は読み違いを疑う)
 TOWER_BUSY_SEC = 4.0          # タワーがこの秒数以内に HP を減らしていたら、誰かが殴っている最中とみなす
 ENEMY_TANKS = {"giant"}       # 盾役として前を歩く敵 (建物しか狙わないので、こちらのユニットは殴られない)
 DEFEND_MIN_THREAT = 2.0       # 脅威の合計がこれ未満ならタワーに任せて何も出さない
@@ -92,6 +95,11 @@ def is_troop(name):
 def can_tank(a, b):
     """カード a はカード b の盾になれるか (a の体力が b の 1 体ぶんの TANK_RATIO 倍以上)。"""
     return is_troop(a) and is_troop(b) and a != b and CARDS[a]["hp"] >= TANK_RATIO * CARDS[b]["hp"]
+
+
+def board_quiet(ctx):
+    """相手が何も仕掛けてきていないか (こちらへ向かっている敵ユニットがいない)。"""
+    return not any(u["tile"][1] >= INCOMING_ROW and u["type"] != "goblin_hut" for u in ctx.enemies)
 
 
 def tank_fit(name):
@@ -223,8 +231,8 @@ def spell_finisher(ctx):
                                              for lane in ("left", "right")]
     for name, tile in targets:
         hp = ctx.towers.get(name)
-        if not hp:
-            continue
+        if not hp or hp < FINISHER_MIN_HP:
+            continue                 # 1 桁の値は、跡地に立ったユニットのレベル表示の読み違いのことが多い
         if ctx.now - ctx.tower_hit.get(name, -99) < TOWER_BUSY_SEC:
             continue                 # 今ユニットが殴っている。そのまま倒れるなら呪文は無駄になるので待つ
         chosen, damage, cost = [], 0, 0
@@ -387,7 +395,22 @@ def support_tank(ctx):
     active = ctx.own.active(ctx.now)
     for tank, lane, row in active:
         if row < SUPPORT_TANK_MIN_ROW:
-            continue                         # 盾役はもう敵陣の奥。今から補助を出しても合流できない
+            # 盾役はもう敵陣の奥。途中から出しても着くのが遅くなるだけなので、出すなら必ず一番前 (橋前) から。
+            # 出すのは、その先の敵タワーが今も殴られている (味方が生きて戦っている) ときだけ
+            if ctx.now - ctx.tower_hit.get(f"enemy_{lane}", -99) > TOWER_BUSY_SEC:
+                continue
+            if enemy_near(ctx, LANE_COL[lane], BRIDGE_ROW):
+                continue
+            for slot, name in ctx.ready_offense("troop"):
+                if not can_tank(tank, name) or support_value(name) < SUPPORT_MIN:
+                    continue
+                score = WEIGHTS["support_tank"] * (support_value(name) / 100) * CARDS[name]["speed"]
+                if best is None or score > best.score:
+                    best = Proposal("support_tank", score,
+                                    f"{lane} レーンで味方が敵タワーを殴っている最中。{name} を加勢に出す。"
+                                    f"途中から出すと着くのが遅れるので、一番前の橋前 (row {BRIDGE_ROW}) から出す",
+                                    [(slot, name, (LANE_COL[lane], BRIDGE_ROW))])
+            continue
         for slot, name in ctx.ready_offense("troop"):
             if not can_tank(tank, name) or support_value(name) < SUPPORT_MIN:
                 continue
@@ -421,9 +444,11 @@ def tank_push(ctx):
     if any(n == name and ln == lane for n, ln, _ in ctx.own.active(ctx.now)):
         return None                          # 同じ盾役がもうそのレーンにいる
     col = LANE_COL[lane] + (2 if lane == "left" else -2)
-    return Proposal("tank_push", WEIGHTS["tank_push"] * tank_fit(name),
+    quiet = board_quiet(ctx)
+    return Proposal("tank_push", WEIGHTS["tank_push"] * tank_fit(name) * (QUIET_BACK_BONUS if quiet else 1.0),
                     f"エリクサー {ctx.elixir}。{name} (体力 {CARDS[name]['hp']}) はデッキのほぼ全ユニットの盾になれる。"
-                    f"{lane} レーンの後ろから出して、補助を出すエリクサーが貯まる時間を作る",
+                    f"{'相手が仕掛けてきていないので、' if quiet else ''}{lane} レーンの後ろから出して、"
+                    f"橋に着くまでに補助を出すエリクサーを貯める",
                     [(slot, name, (col, BACK_ROW))])
 
 
@@ -450,6 +475,8 @@ def bridge_push(ctx):
     if best is None:
         return None
     value, t_slot, tank, s_slot, sup, row = best
+    if board_quiet(ctx):
+        value *= QUIET_BRIDGE_PENALTY    # 相手が動いていないなら急がず、後ろからゆっくり組む方がよい
     return Proposal("bridge_push", WEIGHTS["bridge_push"] * value / 3,
                     f"エリクサー {ctx.elixir} で {tank} と {sup} を両方出せる。{lane} レーンの橋前に {tank} を盾として置き、"
                     f"{sup} を追い越さない距離の row {row} に続けて出す",
@@ -516,6 +543,16 @@ def avoid_leak(ctx):
         return None
     lane = ctx.push_lane()
     troops = ctx.ready_offense("troop")
+    if troops and board_quiet(ctx):
+        # 相手が何もしてこないなら、遅いユニットを一番後ろから出す。
+        # 橋に着くまで時間がかかるぶん、その間にエリクサーが貯まって攻めが厚くなる
+        slot, name = min(troops, key=lambda sn: (CARDS[sn[1]]["speed"], -CARDS[sn[1]]["hp"]))
+        col = LANE_COL[lane] + (2 if lane == "left" else -2)
+        return Proposal("avoid_leak", WEIGHTS["avoid_leak"],
+                        f"エリクサーが満タンで、相手は仕掛けてきていない。一番遅い {name} "
+                        f"(速さ {CARDS[name]['speed']:.2f} タイル/秒) を {lane} レーンの一番後ろから出して、"
+                        f"橋に着くまでにエリクサーを貯める",
+                        [(slot, name, (col, BACK_ROW))])
     if troops:
         slot, name = min(troops, key=lambda sn: CARDS[sn[1]]["cost"])
         return Proposal("avoid_leak", WEIGHTS["avoid_leak"],
