@@ -3,6 +3,7 @@
     .venv/bin/python -m crbot.bot
 
 対戦画面になるまで待ち、対戦が終わったら止まる。敵の位置は見ていない。
+対戦中の状態 (エリクサー、手札、タワー HP) と出したカードを logs/ に記録する。
 - ユニットは左レーンに出す (ジャイアントは橋の手前、それ以外はその後ろ)
 - 呪文はエリクサーが溢れそうなときだけ、敵の左プリンセスタワーに撃つ
 """
@@ -11,7 +12,9 @@ import time
 from .capture import Capture
 from .cards import SPELLS, read_hand
 from .controller import Controller
+from .matchlog import MatchLog
 from .state import read_elixir
+from .towers import TowerTracker
 
 PLAY_AT = 7                       # このエリクサー以上でユニットを 1 枚出す
 SPELL_AT = 9                      # 出せるユニットがなく、これ以上貯まったら呪文を撃つ
@@ -20,6 +23,7 @@ TROOP_SPOT = (3, 21)              # その他のユニット: その後ろ
 SPELL_SPOT = (3, 7)               # 呪文: 敵の左プリンセスタワー
 BATTLE_END_SEC = 4.0              # これだけ対戦画面が見えなければ終了とみなす
 CONFIRM_SEC = 1.0                 # 出した後、エリクサーが減るのを待つ時間
+LOG_EVERY_SEC = 0.5               # 状態をログに書く間隔
 
 
 def wait_battle(cap, timeout=120.0):
@@ -45,10 +49,12 @@ def choose(hand, elixir):
     return None
 
 
-def run(cap, ctl, log=print):
+def run(cap, ctl, log=print, match_log=None):
     """1 試合ぶん回す。出した回数と、出せなかった回数を返す。"""
     played = failed = 0
     last_seen = start = time.time()
+    towers = TowerTracker()
+    next_log = 0.0
     while True:
         elixir = read_elixir(cap.frame)
         now = time.time()
@@ -58,7 +64,11 @@ def run(cap, ctl, log=print):
             time.sleep(0.05)
             continue
         last_seen = now
-        choice = choose(read_hand(cap.frame), elixir) if elixir >= PLAY_AT else None
+        hand = read_hand(cap.frame)
+        if match_log and now >= next_log:
+            next_log = now + LOG_EVERY_SEC
+            match_log.state(elixir, hand, towers.update(cap.full_frame()))
+        choice = choose(hand, elixir) if elixir >= PLAY_AT else None
         if choice is None:
             time.sleep(0.03)
             continue
@@ -75,6 +85,8 @@ def run(cap, ctl, log=print):
             time.sleep(0.02)
         ok = after is not None and after < elixir
         played, failed = played + ok, failed + (not ok)
+        if match_log:
+            match_log.action(name, slot, (col, row), elixir, after, ok)
         log(f"{now - start:5.1f}s  {name} (slot {slot}) -> ({col},{row})  elixir {elixir} -> {after}"
             f"{'' if ok else '  (出せなかった)'}")
     return played, failed
@@ -87,8 +99,12 @@ def main():
         if not wait_battle(cap):
             raise SystemExit("対戦が始まりませんでした")
         print("対戦開始")
-        played, failed = run(cap, ctl)
+        match_log = MatchLog()
+        played, failed = run(cap, ctl, match_log=match_log)
+        match_log.end()
         print(f"対戦終了: {played} 枚出した / {failed} 回出せなかった")
+        print(f"与えたダメージ {match_log.damage('enemy')} / 受けたダメージ {match_log.damage('own')}")
+        print(f"ログ: {match_log.path}")
 
 
 if __name__ == "__main__":

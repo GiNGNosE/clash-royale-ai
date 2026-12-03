@@ -1,0 +1,149 @@
+"""タワーの HP を、タワーの横に出る数字から読む。実画面の解像度のフレーム (cap.full_frame()) を渡す。
+
+数字は明るい色の文字なので、明るい画素のかたまりを 1 文字ずつ切り出し、
+templates/digits/ の数字画像と照合する。
+"""
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+# 数字が出る範囲 (実画面座標 x0, y0, x1, y1)。アリーナや画面の揺れで数字の位置が少し動くので広めに取る
+REGIONS = {
+    "enemy_left": (160, 360, 330, 430),
+    "enemy_right": (796, 360, 966, 430),
+    "enemy_king": (430, 110, 690, 180),
+    "own_left": (160, 1420, 330, 1480),
+    "own_right": (796, 1420, 966, 1480),
+    "own_king": (430, 1715, 690, 1775),
+}
+
+LIGHT_MIN = 140              # RGB の最小値がこれより大きい画素を「文字の色」とみなす
+GLYPH_H = (20, 40)           # 1 文字の高さの範囲 (px)
+GLYPH_W = (5, 32)            # 1 文字の幅の範囲 (px)
+SIG_SIZE = 14                # 照合用に縮めるサイズ
+MATCH_MIN = 0.75             # これ未満の一致度の文字があれば、その数字は読めなかった扱いにする
+
+
+def _components(mask):
+    """True の画素のかたまりを (x0, y0, x1, y1, 画素数) の一覧で返す (8 近傍)。"""
+    h, w = mask.shape
+    seen = np.zeros_like(mask)
+    out = []
+    for sy, sx in zip(*np.nonzero(mask)):
+        if seen[sy, sx]:
+            continue
+        stack = [(sy, sx)]
+        seen[sy, sx] = True
+        x0 = x1 = sx
+        y0 = y1 = sy
+        n = 0
+        while stack:
+            y, x = stack.pop()
+            n += 1
+            x0, x1, y0, y1 = min(x0, x), max(x1, x), min(y0, y), max(y1, y)
+            for ny in (y - 1, y, y + 1):
+                for nx in (x - 1, x, x + 1):
+                    if 0 <= ny < h and 0 <= nx < w and mask[ny, nx] and not seen[ny, nx]:
+                        seen[ny, nx] = True
+                        stack.append((ny, nx))
+        out.append((x0, y0, x1 + 1, y1 + 1, n))
+    return out
+
+
+def find_glyphs(region):
+    """範囲の画像から、横一列に並んだ数字らしいかたまりを左から順に返す。各要素は 2 値画像。"""
+    mask = region.min(axis=2) > LIGHT_MIN
+    comps = [c for c in _components(mask)
+             if GLYPH_H[0] <= c[3] - c[1] <= GLYPH_H[1] and GLYPH_W[0] <= c[2] - c[0] <= GLYPH_W[1]]
+    if not comps:
+        return []
+    # 同じ高さに並んでいるものを 1 行とみなし、文字数が一番多い行を採る
+    best = []
+    for ref in comps:
+        row = [c for c in comps if abs(c[1] - ref[1]) <= 5 and abs(c[3] - ref[3]) <= 5]
+        if len(row) > len(best):
+            best = row
+    best.sort(key=lambda c: c[0])
+    return [mask[y0:y1, x0:x1] for x0, y0, x1, y1, _ in best]
+
+
+def glyph_signature(glyph):
+    """文字の 2 値画像を、縦横比を保ったまま SIG_SIZE 四方に収めて正規化する。"""
+    h, w = glyph.shape
+    nw = max(1, min(SIG_SIZE, round(w * SIG_SIZE / h)))
+    img = Image.fromarray((glyph * 255).astype(np.uint8)).resize((nw, SIG_SIZE), Image.BILINEAR)
+    canvas = np.zeros((SIG_SIZE, SIG_SIZE), np.float32)
+    x = (SIG_SIZE - nw) // 2
+    canvas[:, x:x + nw] = np.asarray(img, np.float32)
+    v = canvas.ravel()
+    v -= v.mean()
+    return v / (np.linalg.norm(v) + 1e-6)
+
+
+def _load_templates():
+    folder = Path(__file__).parent / "templates" / "digits"
+    out = []
+    for p in sorted(folder.glob("*.png")):
+        glyph = np.asarray(Image.open(p).convert("L")) > 127
+        out.append((p.stem.split("_")[0], glyph_signature(glyph)))
+    return out
+
+
+_TEMPLATES = _load_templates()
+
+
+def read_number(region):
+    """範囲の画像から数字を読む。数字が出ていない、または読めない文字があれば None。"""
+    glyphs = find_glyphs(region)
+    if not glyphs or len(glyphs) > 4:
+        return None
+    digits = ""
+    for g in glyphs:
+        sig = glyph_signature(g)
+        score, digit = max((float(sig @ t), d) for d, t in _TEMPLATES)
+        if score < MATCH_MIN:
+            return None
+        digits += digit
+    return int(digits)
+
+
+def read_towers(full_frame):
+    """6 本のタワーの HP を {名前: 数値 or None} で返す。
+
+    None の意味: プリンセスタワーなら破壊済み (数字が消える)、キングタワーなら無傷 (数字が出ない)。
+    ただし数字を読み損ねたときも None になる。
+    """
+    return {name: read_number(full_frame[y0:y1, x0:x1]) for name, (x0, y0, x1, y1) in REGIONS.items()}
+
+
+class TowerTracker:
+    """読み取り値のぶれを均して、タワーごとの HP を持ち続ける。
+
+    - 同じ値が 2 回続けて読めたら採用する (1 回だけの読み違いを捨てる)
+    - HP は増えないので、今より大きい値は採用しない
+    - プリンセスタワーの数字が続けて消えたら破壊 (0) とみなす
+    - キングタワーは無傷の間は数字が出ないので、一度も読めていなければ None のまま
+    """
+
+    MISSING_LIMIT = 3
+
+    def __init__(self):
+        self.hp = {name: None for name in REGIONS}
+        self._pending = dict(self.hp)
+        self._missing = {name: 0 for name in REGIONS}
+
+    def update(self, full_frame):
+        for name, value in read_towers(full_frame).items():
+            if value is None:
+                self._missing[name] += 1
+                self._pending[name] = None
+                if (self._missing[name] >= self.MISSING_LIMIT and self.hp[name]
+                        and not name.endswith("king")):
+                    self.hp[name] = 0
+                continue
+            self._missing[name] = 0
+            if value == self._pending[name] and (self.hp[name] is None or value <= self.hp[name]):
+                self.hp[name] = value
+            self._pending[name] = value
+        return dict(self.hp)

@@ -1,7 +1,8 @@
 """scrcpy の映像ストリーム (H.264) から最新フレームを取り続ける。
 
 端末で scrcpy-server を起動 → adb forward → PyAV で 1 パケットずつデコード → numpy 配列。
-フレームは FRAME_W x FRAME_H (既定は実画面の半分) の RGB。
+frame は FRAME_W x FRAME_H (実画面の半分) の RGB。小さい数字を読むときは full_frame() で
+実画面と同じ解像度の絵を取る。
 画面が変化しない間は端末が新しいフレームを送らないので、frame は最後の絵のまま残る。
 """
 import shutil
@@ -33,7 +34,8 @@ def _scrcpy_version():
 
 class Capture:
     def __init__(self, max_fps=30, bit_rate=8_000_000):
-        self.frame = None          # 最新フレーム (H, W, 3) uint8 RGB
+        self.frame = None          # 最新フレーム (H, W, 3) uint8 RGB、半分の解像度
+        self._raw = None           # 最新フレーム (デコードしたまま、実画面の解像度)
         self.frame_time = 0.0      # 受け取った時刻 (time.perf_counter)
         self.count = 0
         self._stop = False
@@ -46,7 +48,7 @@ class Capture:
              "com.genymobile.scrcpy.Server", _scrcpy_version(),
              "tunnel_forward=true", "audio=false", "control=false",
              "send_dummy_byte=false", "send_device_meta=false", "send_codec_meta=false",
-             f"max_size={max(FRAME_W, FRAME_H)}", f"max_fps={max_fps}",
+             f"max_size={max(SCREEN_W, SCREEN_H)}", f"max_fps={max_fps}",
              f"video_bit_rate={bit_rate}"],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
@@ -88,11 +90,16 @@ class Capture:
                     continue
                 for f in codec.decode(av.Packet(config + data)):
                     self.frame = f.to_ndarray(width=FRAME_W, height=FRAME_H, format="rgb24")
+                    self._raw = f
                     self.frame_time = time.perf_counter()
                     self.count += 1
                 config = b""
         except (ConnectionError, OSError):
             pass
+
+    def full_frame(self):
+        """最新フレームを実画面の解像度 (SCREEN_H, SCREEN_W, 3) で返す。"""
+        return self._raw.to_ndarray(width=SCREEN_W, height=SCREEN_H, format="rgb24")
 
     def wait_frame(self, timeout=10.0):
         """最初のフレームが届くまで待って返す。"""

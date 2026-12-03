@@ -24,6 +24,8 @@ python3 -m venv .venv
 | `crbot/capture.py` | scrcpy の映像ストリームから最新フレームを取得 |
 | `crbot/state.py` | フレームからエリクサーを読む |
 | `crbot/cards.py` | 手札 4 スロットのカード名と、出せる状態かを読む (`templates/` の画像と照合) |
+| `crbot/towers.py` | タワー 6 本の HP を画面の数字から読む (`templates/digits/` の数字画像と照合) |
+| `crbot/matchlog.py` | 対戦ログ。状態と出したカードを `logs/日時.jsonl` に書く |
 | `crbot/bot.py` | 固定ルールのボット (エリクサー 7 以上でユニットを左レーンへ、呪文は溢れそうなときだけ敵タワーへ) |
 | `crbot/watch.py` | fps とエリクサーの読み取り値を表示する確認用ツール |
 
