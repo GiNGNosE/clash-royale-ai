@@ -46,8 +46,9 @@ CATCHUP = 0.5                 # 速い補助が盾役に追い付いてよい地
 SUPPORT_TANK_MIN_ROW = 14     # 盾役がこの row より先 (敵陣の奥) まで進んでいたら、補助は出さない
                               # (今から出しても追い付かず、補助だけが橋前に 1 体で立つことになる)
 CLEAR_RADIUS = 5.0            # 攻めのユニットを置く場所から、この距離以内に敵がいたら置かない
-ENGAGE_ROW = 20               # 守りを出すのは、敵の先頭がこの row まで来てから (タワーの射程に入る)
-DEFEND_ROW = 22               # 近接の守りを置く一番前の row (タワーのすぐ前で、タワーと一緒に戦わせる)
+ENGAGE_ROW = 22               # 守りを出すのは、敵の先頭がこの row まで来てから (タワーのすぐ前まで引きつける)
+DEFEND_ROW = 23               # 近接の守りを置く一番前の row (タワーの目の前)
+RANGED_DEFEND_ROW = 25        # 遠距離の守りを置く一番前の row (タワーの横〜後ろ)
 QUIET_BACK_BONUS = 2.0        # 相手が仕掛けてきていないとき、後ろから出す攻めの点数に掛ける
 QUIET_BRIDGE_PENALTY = 0.5    # 同じく、橋前から急ぐ攻めの点数に掛ける
 PUSH_ELIXIR = 8               # 攻めを始めるエリクサー (盾の後に補助を出す余裕を残す)
@@ -262,7 +263,7 @@ def ranged_tile(name, target_col, target_row):
         col, row = HOME
     else:
         col, row = target_col + dx / dist * reach, target_row + dy / dist * reach
-    return min(max(round(col), 0), 17), min(max(round(row), DEFEND_ROW), 31)
+    return min(max(round(col), 0), 17), min(max(round(row), RANGED_DEFEND_ROW), 31)
 
 
 def _centroid(points):
@@ -294,7 +295,7 @@ def defend_center(ctx):
     # 中央の列で、両側の先頭の敵に届く row を選ぶ (届かなければ、より近い方に合わせる)
     fronts = [max(side, key=lambda u: u["tile"][1])["tile"] for side in (left, right)]
     col = 8 if sum(f[0] for f in fronts) / 2 < 8.5 else 9
-    row = min(max(round(sum(f[1] for f in fronts) / 2) + 2, DEFEND_ROW), 27)
+    row = min(max(round(sum(f[1] for f in fronts) / 2) + 2, RANGED_DEFEND_ROW), 27)
     covered = sum(((f[0] - col) ** 2 + (f[1] - row) ** 2) ** 0.5 <= reach + RANGE_MARGIN for f in fronts)
     urgency = 0.6 + 0.2 * threat
     return Proposal("defend", WEIGHTS["defend"] * urgency * (1.2 if covered == 2 else 0.9),
