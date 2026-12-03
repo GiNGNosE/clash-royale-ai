@@ -156,6 +156,14 @@ def kill_time(name, targets):
     return hits * c["hit_speed"] / c["count"]
 
 
+def main_type(units):
+    """units の中で、脅威の合計が一番大きい種類 (学習値をどの種類に付けるかを決める)。"""
+    totals = {}
+    for u in units:
+        totals[u["type"]] = totals.get(u["type"], 0) + ENEMY_THREAT.get(u["type"], 2.0)
+    return max(totals, key=totals.get) if totals else "unknown"
+
+
 def predict(u, dt):
     """敵ユニット u の dt 秒後の位置 (col, row) を予測する。
 
@@ -180,9 +188,10 @@ def lead(u, name):
     """呪文 name が着弾する時点の、敵 u の予測位置。
 
     先読みする秒数には、これまでの結果から学んだ倍率 (learning の lead_scale) を掛ける。
+    倍率は「呪文 x 敵の種類」ごとに別々に持つ。
     """
     col, row = u.get("pos") or (u["tile"][0] + 0.5, u["tile"][1] + 0.5)
-    scale = learning.spell(name, LEARNED)["lead_scale"]
+    scale = learning.spell(name, u["type"], LEARNED)["lead_scale"]     # 敵の種類ごとに学んだ倍率
     return predict(u, scale * spell_flight(name, *predict(u, scale * spell_flight(name, col, row))))
 
 
@@ -364,8 +373,9 @@ def defend(ctx):
         threat = sum(ENEMY_THREAT.get(u["type"], 2.0) for u in threats)
         tower_hp = ctx.towers.get(f"own_{lane}")
         weak_tower = tower_hp is not None and 0 < tower_hp < WEAK_TOWER_HP
-        if threat < DEFEND_MIN_THREAT and not weak_tower:
-            continue                 # この程度ならタワーが処理する。エリクサーを使わない
+        learned = learning.defense(main_type(threats), LEARNED)     # 来た敵の主な種類ごとに学んだ基準
+        if threat < learned["min_threat"] and not weak_tower:
+            continue                 # この程度ならタワーが処理する。エリクサーを使わない (下限は結果から学ぶ)
         kinds = sorted({u["type"] for u in threats})
         front_row = max(u["tile"][1] for u in threats)
         # ユニットが動き出す頃 (DEPLOY_DELAY 秒後) に、先頭がタワーの射程に入っているかで判断する。
@@ -380,7 +390,8 @@ def defend(ctx):
         # 今ある守り (タワー + すでに出したユニット) で足りるなら、これ以上は出さない
         enemy_hp = sum(ENEMY_HP.get(u["type"], 600) for u in threats)
         have = sum(CARDS[n]["dps"] for n in ctx.own.defending(lane, ctx.now))
-        accept = ACCEPT_CLEAR_SEC / (2 if weak_tower else 1)
+        # 「何秒で倒しきれれば足りるか」は、防衛の結果から学んだ値を使う
+        accept = learned["accept_clear_sec"] / (2 if weak_tower else 1)
         clear_now = enemy_hp / (TOWER_DPS + have)
         if have and clear_now <= accept:
             continue                 # 出してある守りで約 clear_now 秒で倒しきれる。足りている
@@ -635,8 +646,9 @@ def spell_value(ctx):
                           and (ctx.towers.get(f"enemy_{lane}") or 0) > 0), None)
             if tower:
                 value += TOWER_BONUS
-            # これまでの実績で割り引く: 見込みの何割しか倒せていないかを掛けてから、撃つかどうか決める
-            expected = value * learning.spell(name, LEARNED)["value_ratio"]
+            # これまでの実績で割り引く: 敵の種類ごとに、見込みの何割を実際に倒せているかを掛ける
+            expected = sum(ENEMY_THREAT.get(u["type"], 2.0) * learning.spell(name, u["type"], LEARNED)["value_ratio"]
+                           for u, _ in killed) + (TOWER_BONUS if tower else 0)
             if expected < spell["cost"] * SPELL_MIN_RATIO:
                 continue
             score = WEIGHTS["spell_value"] * expected / spell["cost"]
@@ -647,7 +659,8 @@ def spell_value(ctx):
                                 f"(脅威の合計 {value:.1f}{'、敵タワーにも当たる' if tower else ''}、"
                                 f"これまでの実績で割り引いた見込み {expected:.1f})。予測位置 {aim} を狙って撃つ",
                                 [(slot, name, aim)],
-                                info={"value": round(value, 2), "cast_row": round(sum(now_rows) / len(now_rows), 2)})
+                                info={"value": round(value, 2), "cast_row": round(sum(now_rows) / len(now_rows), 2),
+                                      "target_type": main_type([u for u, _ in killed])})
     return best
 
 

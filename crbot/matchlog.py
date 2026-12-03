@@ -11,7 +11,8 @@
     {"t": 181.0, "type": "end",   "towers": {...}, "damage_dealt": 357, "damage_taken": 3065,
                                   "crowns": [0, 3]}
 
-    {"t": 40.2, "type": "spell_outcome", "card": "fireball", "aim": [3, 14], "predicted_value": 2.8,
+    {"t": 40.2, "type": "spell_outcome", "card": "fireball", "target_type": "goblin", "aim": [3, 14],
+                                  "predicted_value": 2.8,
                                   "killed": 3, "killed_threat": 2.1, "tower_damage": 0, ...,
                                   "learned": {"lead_scale": 1.04, "value_ratio": 0.95, ...}}
 
@@ -62,6 +63,11 @@ class MatchLog:
     def spell_outcome(self, outcome, learned):
         """呪文の結果 (見込みと実績) と、それで更新した学習値を記録する。"""
         self._write("spell_outcome", **outcome, learned=learned)
+
+    def defense_outcome(self, outcome, learned):
+        """防衛 1 回の結果 (攻めの大きさ、使ったエリクサー、受けたダメージ) と、更新した学習値を記録する。"""
+        self._write("defense_outcome", **outcome,
+                    learned={k: learned[k] for k in ("accept_clear_sec", "min_threat")})
 
     def damage(self, side):
         """side ("enemy" か "own") のタワーが失った HP の合計。

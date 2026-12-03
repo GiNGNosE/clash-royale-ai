@@ -25,6 +25,8 @@ CONFIRM_SEC = 0.5                 # 出した後、エリクサーが減るの�
 LOG_EVERY_SEC = 0.5               # 状態をログに書く間隔
 SPELL_BEFORE_SEC = 0.15           # 着弾のこれだけ前に「着弾直前の敵」を記録する
 SPELL_AFTER_SEC = 1.2             # 着弾のこれだけ後に「着弾後の敵」を見て、消えた敵を数える
+DEFENSE_QUIET_SEC = 2.5           # レーンの自陣から敵がこの秒数いなくなったら、防衛 1 回が終わったとみなす
+DEFENSE_MAX_SEC = 30.0            # 防衛 1 回の最長。これを超えたら区切る
 SAME_UNIT_DIST = 1.5              # 着弾前後で、同じ種類の敵がこの距離以内にいれば同じ個体 (生き残った) とみなす
 # 環境変数 CRBOT_FRAMES にフォルダを指定すると、対戦中の画面を FRAME_EVERY_SEC ごとに JPEG で保存する
 # (敵ユニットの見本を増やしたり、後から試合を見返したりするため)
@@ -80,6 +82,9 @@ def _spell_outcome(p, after, towers_now):
             tower_damage += max(0, before_hp - now_hp)
     return {
         "card": p["card"], "aim": list(p["aim"]), "tactic": p["tactic"],
+        "target_type": p["info"].get("target_type") or (max({b[0] for b in p["before"]},
+                                                             key=[b[0] for b in p["before"]].count)
+                                                         if p["before"] else "unknown"),
         "predicted_value": p["info"].get("value"),
         "targets_at_impact": len(p["before"]),
         "killed": len(killed),
@@ -89,6 +94,24 @@ def _spell_outcome(p, after, towers_now):
         "aim_row": p["aim"][1] + 0.5,
         "impact_row": round(sum(b[2] for b in p["before"]) / len(p["before"]), 2) if p["before"] else None,
     }
+
+
+def _lane_threats(enemies, lane):
+    """lane の自陣にいる敵。"""
+    return [u for u in enemies if u["tile"][1] >= tactics.RIVER_ROW and tactics.lane_of(u["tile"][0]) == lane
+            and u["type"] != "goblin_hut"]
+
+
+def _defense_outcome(ep, towers_now, now):
+    """防衛 1 回ぶんの結果をまとめる。タワーのダメージは、そのレーンのタワー (倒されていればキング) の減り。"""
+    damage = 0
+    for name in (f"own_{ep['lane']}", "own_king"):
+        before, after = ep["towers"].get(name), towers_now.get(name)
+        if before and after is not None:
+            damage += max(0, before - after)
+    return {"lane": ep["lane"], "target_type": ep["target_type"], "threat": round(ep["threat"], 2),
+            "spent": ep["spent"], "cards": ep["cards"],
+            "tower_damage": damage, "duration": round(now - ep["start"], 1)}
 
 
 def run(cap, ctl, log=print, match_log=None):
@@ -104,6 +127,7 @@ def run(cap, ctl, log=print, match_log=None):
     loops, loop_time = 0, 0.0
     last_elixir = 0
     pending_spells = []      # 撃った呪文のうち、結果をまだ確かめていないもの
+    defenses = {}            # レーン → 進行中の防衛 (敵が自陣に入ってから消えるまで)
     frame_dir, next_frame = None, 0.0
     if FRAME_DIR:
         frame_dir = Path(FRAME_DIR) / time.strftime("%Y%m%d-%H%M%S")
@@ -129,6 +153,29 @@ def run(cap, ctl, log=print, match_log=None):
             from PIL import Image
             Image.fromarray(full).save(frame_dir / f"{now - start:06.1f}.jpg", quality=90)
         enemies = enemy_tracker.update(now, [u for u in units if u["side"] == "enemy"])
+        # 防衛の区切り: レーンの自陣に敵が入ったら始め、いなくなって少し経ったら結果をまとめる
+        for lane in ("left", "right"):
+            threats = _lane_threats(enemies, lane)
+            threat = sum(tactics.ENEMY_THREAT.get(u["type"], 2.0) for u in threats)
+            ep = defenses.get(lane)
+            if ep is None and threat > 0:
+                ep = defenses[lane] = {"lane": lane, "start": now, "seen": now, "threat": 0.0, "spent": 0,
+                                       "cards": [], "towers": dict(towers.hp), "target_type": "unknown"}
+            if ep is None:
+                continue
+            if threat > 0:
+                ep["seen"] = now
+                if threat >= ep["threat"]:          # 攻めが一番大きかった時点の、主な敵の種類を覚えておく
+                    ep["threat"], ep["target_type"] = threat, tactics.main_type(threats)
+            if now - ep["seen"] > DEFENSE_QUIET_SEC or now - ep["start"] > DEFENSE_MAX_SEC:
+                del defenses[lane]
+                outcome = _defense_outcome(ep, towers.hp, now)
+                learned = learning.update_defense(outcome)
+                if match_log:
+                    match_log.defense_outcome(outcome, learned)
+                log(f"         防衛の結果 ({lane}、主な敵 {outcome['target_type']}): 攻め {outcome['threat']}、使用 {outcome['spent']} "
+                    f"({', '.join(outcome['cards']) or 'なし'})、タワー被ダメージ {outcome['tower_damage']}。"
+                    f"倒しきる目安 {learned['accept_clear_sec']} 秒、任せる下限 {learned['min_threat']}")
         # 撃った呪文の結果を確かめる: 着弾直前にいた敵のうち、着弾後に消えたものを数える
         for p in list(pending_spells):
             if "before" not in p and now >= p["impact"] - SPELL_BEFORE_SEC:
@@ -183,6 +230,13 @@ def run(cap, ctl, log=print, match_log=None):
                     "radius": tactics.CARDS[name]["radius"], "towers": dict(towers.hp),
                     "impact": time.time() + tactics.spell_flight(name, col + 0.5, row + 0.5) - tactics.CAST_DELAY,
                 })
+            if ok and choice.tactic in ("defend", "pull_building"):
+                for lane in choice.lanes or (tactics.lane_of(col),):
+                    ep = defenses.setdefault(lane, {"lane": lane, "start": now, "seen": now, "threat": 0.0,
+                                                    "spent": 0, "cards": [], "towers": dict(towers.hp),
+                                                    "target_type": "unknown"})
+                    ep["spent"] += tactics.CARDS[name]["cost"]
+                    ep["cards"].append(name)
             if ok:
                 own.add(name, col, row, time.time())
                 for lane in choice.lanes or ((tactics.lane_of(col),) if choice.tactic == "defend" else ()):
