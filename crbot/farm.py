@@ -9,11 +9,14 @@
 """
 import importlib
 import sys
+import time
 import traceback
 
 from . import bot, cards, learning, matchlog, menu, state, tactics, towers, units
 from .capture import Capture
 from .controller import Controller
+
+MAX_CRASHES = 30      # 1 試合の中で、エラーから立ち直るのを試す回数
 
 # 読み直す順番: 他から使われるものを先に
 RELOAD = (state, cards, towers, units, learning, matchlog, menu, tactics, bot)
@@ -40,7 +43,18 @@ def main():
             if not menu.start_battle(cap, ctl, ranked=ranked, log=print):
                 raise SystemExit("対戦を始められませんでした (画面を見分けられません)")
             match_log = matchlog.MatchLog()
-            played, failed = bot.run(cap, ctl, log=lambda s: None, match_log=match_log)
+            played = failed = 0
+            for attempt in range(MAX_CRASHES):
+                try:
+                    p, f = bot.run(cap, ctl, log=lambda s: None, match_log=match_log)
+                    played, failed = played + p, failed + f
+                    break
+                except Exception:
+                    # 対戦中にコードの不具合で落ちても、試合を放り出さない: 読み直して同じ試合を続ける
+                    print(f"対戦中にエラー ({attempt + 1} 回目)。コードを読み直して続けます", flush=True)
+                    traceback.print_exc()
+                    time.sleep(1.0)
+                    reload_code()
             crowns = menu.wait_result(cap)
             match_log.end(crowns)
             rate = learning.update_exchange(match_log.damage("enemy"), match_log.spent)
