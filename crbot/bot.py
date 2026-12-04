@@ -18,7 +18,7 @@ from .menu import wait_result
 from .state import read_elixir
 from . import learning, tactics
 from .towers import TowerTracker
-from .units import EnemyTracker, find_units
+from .units import Background, EnemyTracker, find_units
 
 BATTLE_END_SEC = 4.0              # これだけ対戦画面が見えなければ終了とみなす
 CONFIRM_SEC = 0.5                 # 出した後、エリクサーが減るのを待つ時間
@@ -123,6 +123,7 @@ def run(cap, ctl, log=print, match_log=None):
     towers = TowerTracker()
     own = tactics.OwnUnits()
     enemy_tracker = EnemyTracker()
+    background, last_units = Background(), []     # アリーナの「何もいないときの絵」
     last_defend = {}
     tower_hit = {}
     next_log = 0.0
@@ -162,7 +163,8 @@ def run(cap, ctl, log=print, match_log=None):
         last_elixir = elixir
         last_seen = now
         full = cap.full_frame()
-        units = find_units(full)
+        background.update(now, full, last_units)
+        units = last_units = find_units(full, background)
         if frame_dir and now >= next_frame:
             next_frame = now + FRAME_EVERY_SEC
             from PIL import Image

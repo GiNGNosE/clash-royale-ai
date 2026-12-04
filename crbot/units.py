@@ -5,6 +5,7 @@
 - 自分のユニット: 青い四角が出るのはダメージを受けてから (無傷の間は出ない)
 """
 import json
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -29,7 +30,7 @@ FEET_DY = 75           # 四角の下端から、ユニットの足元までの�
 # 種類の判定: 四角の真下を切り出し、色の分布を見本 (templates/units.npz) と比べる
 CROP_W, CROP_H = 96, 104
 KNN = 5                # 近い見本をこの数だけ見て多数決
-UNKNOWN_DIST = 0.035   # 一番近い見本でもこれより遠ければ "unknown"
+UNKNOWN_DIST = 0.04    # 一番近い見本でもこれより遠ければ "unknown"
 
 
 def _masks(img):
@@ -88,36 +89,102 @@ def unit_crop(full_frame, x, y):
 
 
 CUE_WEIGHT = 0.6       # 色の分布に対して、下の「目印の色」の割合をどれだけ重く見るか
+SIZE_WEIGHT = 0.3      # 同じく、体の大きさ (背景と違う画素の割合) をどれだけ重く見るか
+FG_DIFF = 40           # 背景との色の差がこれを超えた画素を「ユニットの一部」とみなす
+BG_Y1 = 1960           # 背景を覚えておく範囲の下端 (実画面座標)。ユニットの切り出しが届く所まで
 
 
-def color_signature(crop):
-    """ユニットの見た目を表す数値の並び。
+class Background:
+    """アリーナの「何もいないときの絵」。カメラが動かないので、数秒おきの画面の中央値を取れば、
+    動いているユニットが消えて地面とタワーだけが残る。これを引くと、アリーナの地面の色 (芝、砂など) に
+    関係なく、ユニットの画素だけを取り出せる。
 
-    前半 64 個: 芝の緑を除いた画素の色の分布 (RGB を各 4 段階に分けた区分の割合)。
-    後半 4 個: 中央付近にある「目印の色」の割合 (アーチャーの髪のピンク、鎧の暗い鉄色、
-               ガーゴイルなどの青、ナイトのひげや小屋のわらの黄色)。色の分布だけだと混ざる種類を分ける。
+    レベル表示が見えているユニットの周りは、覚えてある背景を上書きしない
+    (建物やタワーを殴り続けるユニットのように、動かないものが背景に溶け込まないように)。
+    半分の解像度で持つ。
     """
-    a = crop.reshape(-1, 3).astype(np.int16)
-    r, g, b = a[:, 0], a[:, 1], a[:, 2]
-    grass = (g > r + 15) & (g > b + 40) & (g > 120)
-    q = a[~grass] // 64
+
+    EVERY = 2.0         # 画面を取っておく間隔 (秒)
+    KEEP = 7            # 中央値を取る枚数
+    MARGIN = 20         # ユニットの切り出し範囲に足す余白 (px)
+
+    def __init__(self):
+        self.image = None           # (高さ, 幅, 3) uint8、半分の解像度
+        self._snaps = []
+        self._next = 0.0
+        self._busy = False
+
+    def update(self, now, full_frame, units=()):
+        """now の画面を背景の材料に足す (EVERY 秒に 1 回だけ)。units は今見えているユニット。"""
+        if now < self._next or self._busy:
+            return
+        self._next = now + self.EVERY
+        snap = full_frame[ARENA_Y0:BG_Y1:2, ::2].copy()
+        if self.image is None:
+            self.image = snap
+        else:
+            for u in units:         # ユニットの周りは、今の背景のままにする
+                x0, x1 = (u["x"] - CROP_W // 2 - self.MARGIN) // 2, (u["x"] + CROP_W // 2 + self.MARGIN) // 2
+                y0, y1 = (u["y"] - BOX_H - ARENA_Y0) // 2, (u["y"] + 12 + CROP_H + self.MARGIN - ARENA_Y0) // 2
+                x0, y0 = max(x0, 0), max(y0, 0)
+                snap[y0:y1, x0:x1] = self.image[y0:y1, x0:x1]
+        self._snaps = (self._snaps + [snap])[-self.KEEP:]
+        if len(self._snaps) >= 3:
+            self._busy = True       # 中央値の計算は重いので、判断の周回を止めないよう別スレッドで行う
+            threading.Thread(target=self._median, args=(list(self._snaps),), daemon=True).start()
+
+    def _median(self, snaps):
+        try:
+            self.image = np.median(np.stack(snaps), axis=0).astype(np.uint8)
+        finally:
+            self._busy = False
+
+    def crop(self, x, y):
+        """レベル表示の中心 (x, y) のユニットの切り出し (unit_crop) と同じ範囲の背景。無ければ None。"""
+        if self.image is None:
+            return None
+        x0, y0 = (x - CROP_W // 2) // 2, (y + 12 - ARENA_Y0) // 2
+        part = self.image[y0:y0 + CROP_H // 2, x0:x0 + CROP_W // 2] if x0 >= 0 and y0 >= 0 else self.image[:0]
+        if part.shape[:2] != (CROP_H // 2, CROP_W // 2):
+            return None
+        return np.repeat(np.repeat(part, 2, axis=0), 2, axis=1)
+
+
+def color_signature(crop, bg):
+    """ユニットの見た目を表す数値の並び。crop はユニットの切り出し、bg は同じ範囲の背景。
+
+    まず背景と色が違う画素だけを残す (地面に落ちた影は、背景を暗くしただけの色なので除く)。
+    前半 64 個: 残った画素の色の分布 (RGB を各 4 段階に分けた区分の割合)。
+    次の 4 個: 中央付近にある「目印の色」の割合 (アーチャーの髪のピンク、鎧の暗い鉄色、
+               ガーゴイルなどの青、ナイトのひげや小屋のわらの黄色)。色の分布だけだと混ざる種類を分ける。
+    最後の 3 個: 体の大きさ (残った画素の割合。全体、中央の帯、上半分と下半分の差)。
+    """
+    c = crop.astype(np.int16)
+    b = bg.astype(np.int16)
+    fg = np.abs(c - b).max(axis=2) > FG_DIFF
+    csum, bsum = c.sum(axis=2), b.sum(axis=2)
+    ratio = (csum + 1) / (bsum + 1)
+    chroma = np.abs(c / (csum[..., None] + 1) - b / (bsum[..., None] + 1)).max(axis=2)
+    fg &= ~((ratio > 0.45) & (ratio < 1.0) & (chroma < 0.04))       # 影
+    q = c[fg] // 64
     hist = np.bincount(q[:, 0] * 16 + q[:, 1] * 4 + q[:, 2], minlength=64).astype(np.float32)
     hist /= hist.sum() + 1e-6
-    c = crop[10:80, 18:78].reshape(-1, 3).astype(np.int16)
-    r, g, b = c[:, 0], c[:, 1], c[:, 2]
+    cc, f2 = c[10:80, 18:78], fg[10:80, 18:78]
+    r, g, bl = cc[..., 0], cc[..., 1], cc[..., 2]
     cues = np.array([
-        ((r > 170) & (b > 110) & (g < 130) & (r - g > 60)).mean(),
-        ((r < 95) & (g < 105) & (b < 125) & (np.abs(r - b) < 45)).mean(),
-        ((b > 150) & (r < 140) & (g < 190) & (b - r > 40)).mean(),
-        ((r > 190) & (g > 150) & (b < 110)).mean(),
+        (f2 & (r > 170) & (bl > 110) & (g < 130) & (r - g > 60)).mean(),
+        (f2 & (r < 95) & (g < 105) & (bl < 125) & (np.abs(r - bl) < 45)).mean(),
+        (f2 & (bl > 150) & (r < 140) & (g < 190) & (bl - r > 40)).mean(),
+        (f2 & (r > 190) & (g > 150) & (bl < 110)).mean(),
     ], dtype=np.float32)
-    return np.concatenate([hist, CUE_WEIGHT * cues])
+    size = np.array([fg.mean(), fg[:, 28:68].mean(), fg[:52].mean() - fg[52:].mean()], dtype=np.float32)
+    return np.concatenate([hist, CUE_WEIGHT * cues, SIZE_WEIGHT * size])
 
 
 def _load_prototypes():
     path = Path(__file__).parent / "templates" / "units.npz"
     if not path.exists():
-        return np.zeros((0, 68), np.float32), np.array([], dtype=str)
+        return np.zeros((0, 71), np.float32), np.array([], dtype=str)
     data = np.load(path)
     return data["features"], data["labels"]
 
@@ -125,11 +192,11 @@ def _load_prototypes():
 _PROTO_F, _PROTO_L = _load_prototypes()
 
 
-def classify_scores(crop):
+def classify_scores(crop, bg):
     """見た目だけから、種類ごとの確からしさ {種類: 0-1} を返す (合計 1)。見本に近いものがなければ {"unknown": 1.0}。"""
-    if crop is None or len(_PROTO_F) == 0:
+    if crop is None or bg is None or len(_PROTO_F) == 0:
         return {"unknown": 1.0}
-    dist = ((_PROTO_F - color_signature(crop)) ** 2).sum(axis=1)
+    dist = ((_PROTO_F - color_signature(crop, bg)) ** 2).sum(axis=1)
     nearest = np.argsort(dist)[:KNN]
     if dist[nearest[0]] > UNKNOWN_DIST:
         return {"unknown": 1.0}
@@ -141,14 +208,14 @@ def classify_scores(crop):
     return {k: v / total for k, v in scores.items()}
 
 
-def classify(crop):
+def classify(crop, bg):
     """ユニットの種類の名前を返す (この 1 枚の見た目だけで決める)。見本に近いものがなければ "unknown"。"""
-    scores = classify_scores(crop)
+    scores = classify_scores(crop, bg)
     return max(scores, key=scores.get)
 
 
-def find_units(full_frame):
-    """ユニットの一覧を返す。各要素は
+def find_units(full_frame, background=None):
+    """ユニットの一覧を返す。background (Background) を渡すと敵の種類も判定する。各要素は
     {"side": "enemy" か "own", "type": 種類の名前 (敵のみ判定、自分は "unknown"),
      "x", "y": レベル表示の中心 (実画面座標), "tile": [col, row] (足元の推定),
      "pos": [col, row] (足元の推定、小数つき)}。
@@ -166,7 +233,8 @@ def find_units(full_frame):
                  "tile": list(pixel_to_tile(cx, feet_y)),
                  "pos": [round(pos[0], 2), round(pos[1], 2)]}
             if side == "enemy":
-                u["_scores"] = classify_scores(unit_crop(full_frame, cx, cy))
+                u["_scores"] = classify_scores(unit_crop(full_frame, cx, cy),
+                                               background.crop(cx, cy) if background else None)
                 u["type"] = max(u["_scores"], key=u["_scores"].get)
             units.append(u)
     return units

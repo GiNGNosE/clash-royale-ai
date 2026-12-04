@@ -41,11 +41,14 @@ ENEMIES = {
     "archers": ("Archer", 3, 2),
     "mini_pekka": ("MiniPekka", 4, 1),
     "skeleton": ("Skeleton", 1, 3),
+    "bomber": ("Bomber", 2, 1),
 }
 ENEMY_LEVEL_INDEX = 2
 # 種類を見分けられない敵と、建物 (小屋) に仮定する値
 ENEMY_DEFAULTS = {
     "unknown": {"threat": 2.0, "hp": 600, "speed": 1.0, "count": 1, "flying": False, "buildings_only": False},
+    "goblin_cage": {"threat": 0.0, "hp": 700, "speed": 0.0, "count": 1, "flying": False, "buildings_only": False},
+    "goblin_brute": {"threat": 2.0, "hp": 900, "speed": 1.0, "count": 1, "flying": False, "buildings_only": False},
     "tombstone": {"threat": 0.0, "hp": 500, "speed": 0.0, "count": 1, "flying": False, "buildings_only": False},
     "goblin_hut": {"threat": 0.0, "hp": 800, "speed": 0.0, "count": 1, "flying": False, "buildings_only": False},
 }
