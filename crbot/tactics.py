@@ -31,6 +31,7 @@ WEIGHTS = {
     "bridge_push": 0.7,      # 橋前から盾役と補助を続けて出す
     "tank_push": 0.6,        # 盾役を後ろから出して攻めを始める
     "build": 0.5,            # 余裕があるときに建物を置いておく
+    "cycle_hand": 0.35,      # 使い道の無いカードで手札が詰まっているとき、安いカードを出して回す
     "avoid_leak": 0.3,       # エリクサーが溢れる前に何か出す
 }
 _weights_file = _HERE / "weights.json"
@@ -113,6 +114,11 @@ HOME = (8.5, 27.0)            # 自分のキングタワーの前。遠距離は
 SWARM_SIZE = 3                # これ以上固まっていたら群れとみなして範囲呪文を考える
 QUIET_MAX_THREAT = 2.0        # 場の敵ユニットの脅威の合計がこれ未満なら「相手は仕掛けてきていない」
 SLOW_KILL_SEC = 25.0          # 敵を倒しきるのにこれより長くかかるカードは、守りの役に立たないとみなす
+MAX_BUILDINGS = 2             # 同時に置いておく自分の建物の上限
+BUILDING_GAP_SEC = 8.0        # 誘導の建物を続けて置くときの間隔 (秒)
+DEAD_HAND = 2                 # 手札のうち今は使い道の無いカードがこの枚数以上なら、安いカードを出して手札を回す
+HAND_CYCLE_ELIXIR = 7         # そのときに必要なエリクサー (回した後に、引いたカードを出せる余裕を残す)
+HAND_CYCLE_MAX_COST = 2       # 手札を回すだけのために出してよいカードのコスト
 CYCLE_MAX_COST = 3            # 手札を回すために出してよいカードのコストの上限
 FIGHT_RADIUS = 3.0            # ダメージを受けている味方からこの距離以内の敵を「その味方と戦っている敵」とみなす
 ASSIST_COOLDOWN = 2.5         # 同じレーンに援護を続けて出すときの間隔 (秒)
@@ -311,6 +317,15 @@ class OwnUnits:
     def building_alive(self, now):
         """自分の建物がまだ残っているとみなせるか (置いてから寿命の秒数以内)。"""
         return any(now - t < CARDS[n].get("lifetime", 30) for n, t in getattr(self, "_buildings", []))
+
+    def buildings_alive(self, now):
+        """まだ残っているとみなせる自分の建物の数。"""
+        return sum(now - t < CARDS[n].get("lifetime", 30) for n, t in getattr(self, "_buildings", []))
+
+    def last_building(self, now):
+        """最後に建物を置いてからの秒数 (置いていなければ None)。"""
+        times = [now - t for _, t in getattr(self, "_buildings", [])]
+        return min(times) if times else None
 
     def last_in_lane(self, lane, now):
         times = [now - t for _, col, _, t in self._units if lane_of(col) == lane]
@@ -762,8 +777,9 @@ def pull_building(ctx):
     敵はタワーへ向かう途中で建物の方へ曲がるので、両方のタワーの射程の中を長く歩かせられる。
     """
     buildings = ctx.ready("building")
-    if not buildings or ctx.own.building_alive(ctx.now):
-        return None
+    since = ctx.own.last_building(ctx.now)
+    if not buildings or ctx.own.buildings_alive(ctx.now) >= MAX_BUILDINGS or (since is not None and since < BUILDING_GAP_SEC):
+        return None                  # 建物は 2 つまで。置いたばかりなら、その建物が引き寄せている最中
     tanks = [u for u in ctx.enemies if u["type"] in ENEMY_TANKS and u["tile"][1] >= PULL_FROM_ROW]
     if not tanks:
         return None
@@ -781,13 +797,51 @@ def pull_building(ctx):
 def build(ctx):
     """相手が仕掛けてきておらずエリクサーに余裕があるとき、建物を中央寄りに置いておく。"""
     buildings = ctx.ready_offense("building")
-    if not buildings or ctx.elixir < BUILD_ELIXIR or ctx.own.building_alive(ctx.now) or not board_quiet(ctx):
+    if not buildings or ctx.elixir < BUILD_ELIXIR or not board_quiet(ctx):
+        return None
+    alive = ctx.own.buildings_alive(ctx.now)
+    # 1 つ目は余裕があれば置く。2 つ目は、エリクサーが満タンで手札に建物が残っているときだけ
+    # (建物が 2 枚あるデッキで、片方が手札に居座って回らなくなるのを防ぐ)
+    if alive >= MAX_BUILDINGS or (alive == 1 and ctx.elixir < LEAK_ELIXIR):
         return None
     lane = ctx.push_lane()
     slot, name = buildings[0]
     return Proposal("build", WEIGHTS["build"],
                     f"エリクサー {ctx.elixir} で相手は仕掛けてきていない。{name} を中央寄りの {PULL_TILE[lane]} に置いておく",
                     [(slot, name, PULL_TILE[lane])])
+
+
+def dead_cards(ctx):
+    """手札のうち、今は使い道の無いカード: 置ける上限まで建物を置いてある間の建物と、写す相手がいないミラー。"""
+    full = ctx.own.buildings_alive(ctx.now) >= 1
+    return [n for n, _ in ctx.hand if n and ((CARDS[n]["type"] == "building" and full) or CARDS[n]["type"] == "mirror")]
+
+
+def cycle_hand(ctx):
+    """手札が使い道の無いカードで詰まっているとき、安いカードを出して手札を回す。
+
+    4 枚のうち 2 枚以上が今は出せないカードだと、守りにも攻めにも選べるカードが足りなくなる。
+    安いユニットを、進んでいる味方がいればその後ろに、いなければ攻めるレーンの後ろに出して、次のカードを引く。
+    """
+    dead = dead_cards(ctx)
+    if len(dead) < DEAD_HAND or ctx.elixir < HAND_CYCLE_ELIXIR:
+        return None
+    cheap = [(s, n) for s, n in ctx.ready_offense("troop") if CARDS[n]["cost"] <= HAND_CYCLE_MAX_COST]
+    if not cheap:
+        return None
+    slot, name = min(cheap, key=lambda sn: CARDS[sn[1]]["cost"])
+    active = ctx.own.active(ctx.now)
+    behind = [(row, lane) for _, lane, row in active if row >= BRIDGE_ROW]
+    if behind:
+        row, lane = min(behind)
+        tile, where = (LANE_COL[lane], min(int(row) + 2, BACK_ROW)), f"{lane} レーンを進んでいる味方の後ろ"
+    else:
+        lane = ctx.push_lane()
+        tile, where = (LANE_COL[lane], RANGED_DEFEND_ROW), f"{lane} レーンのタワーの横"
+    return Proposal("cycle_hand", WEIGHTS["cycle_hand"],
+                    f"手札 4 枚のうち {len(dead)} 枚 ({', '.join(dead)}) が今は使い道が無い。一番安い {name} "
+                    f"(コスト {CARDS[name]['cost']}) を{where}に出して手札を回す",
+                    [(slot, name, tile)])
 
 
 def avoid_leak(ctx):
@@ -849,7 +903,13 @@ def assist(ctx):
         pool = [(s, n) for s, n in ctx.ready("troop") if n in names and CARDS[n]["cost"] <= threat + 1]
         if not pool:
             continue
-        slot, name = min(pool, key=lambda sn: (kill_time(sn[1], targets), CARDS[sn[1]]["cost"]))
+        # 足りる中で一番安いカードを選ぶ (足りるものが無ければ、一番速く倒せるカード)。
+        # 味方がタゲを取っている間は、体力の低い安いユニットでも殴られずに火力を出せる
+        enough = [sn for sn in pool if enemy_hp / (have + CARDS[sn[1]]["dps"]) <= accept]
+        if enough:
+            slot, name = min(enough, key=lambda sn: (CARDS[sn[1]]["cost"], kill_time(sn[1], targets)))
+        else:
+            slot, name = min(pool, key=lambda sn: (kill_time(sn[1], targets), CARDS[sn[1]]["cost"]))
         cx = int(sum(u["pos"][0] for u in targets) / len(targets))
         cy = int(sum(u["pos"][1] for u in targets) / len(targets))
         front = front_row(ctx, lane)
@@ -934,7 +994,7 @@ def counter_pressure(ctx):
 
 
 TACTICS = [spell_finisher, pull_building, defend_center, assist, defend, cycle, counter_pressure, spell_value, support_tank,
-           tank_in_front, build, bridge_push, tank_push, avoid_leak]
+           tank_in_front, build, bridge_push, tank_push, cycle_hand, avoid_leak]
 
 
 def free_tile(col, row):

@@ -25,7 +25,7 @@ ART_HALF_W = 84
 
 MATCH_MIN = 0.6        # これ未満の一致度は「不明」(空スロットや配られる途中のアニメーション)
 SHIFTS = [(dx, dy) for dx in (-4, -2, 0, 2, 4) for dy in (-2, 0, 2)]   # フレーム座標でのずらし幅
-READY_SATURATION = 40  # 絵の平均彩度がこれ以上なら出せる状態
+READY_SATURATION = 15  # 絵の平均彩度がこれ以上なら出せる状態 (灰色表示は 3 以下、色の薄いスケルトンでも 30 以上)
 
 
 def _columns(rgb):
