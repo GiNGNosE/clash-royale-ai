@@ -22,6 +22,8 @@ WEIGHTS = {
     "spell_finisher": 5.0,   # 呪文で届くタワーを仕留める
     "pull_building": 1.6,    # 建物しか狙わない敵 (ジャイアントなど) を、中央に置いた建物へ誘導する
     "defend": 1.0,           # 自陣に入ってきた敵を止める
+    "cycle": 1.0,            # 守れるカードが手札に無いとき、安いカードを出して次の守りのカードを引く
+    "counter_pressure": 0.9, # 守れるカードが手札に無いとき、逆サイドに攻めを仕掛ける
     "spell_value": 0.9,      # 呪文のコスト以上の敵をまとめて消せるときに撃つ
     "support_tank": 0.8,     # 前にいる盾役の後ろに補助を付ける
     "tank_in_front": 0.8,    # 橋に近づいた補助の前に盾役を置く
@@ -108,6 +110,10 @@ RANGED_MIN = 3.0              # 射程がこれ以上のユニットは「遠距
 RANGE_MARGIN = 1.0            # 射程ぎりぎりではなく、これだけ内側に置く (敵が動いても届くように)
 HOME = (8.5, 27.0)            # 自分のキングタワーの前。遠距離はここへ向かう方向に下げて置く
 SWARM_SIZE = 3                # これ以上固まっていたら群れとみなして範囲呪文を考える
+QUIET_MAX_THREAT = 2.0        # 場の敵ユニットの脅威の合計がこれ未満なら「相手は仕掛けてきていない」
+SLOW_KILL_SEC = 25.0          # 敵を倒しきるのにこれより長くかかるカードは、守りの役に立たないとみなす
+CYCLE_MAX_COST = 3            # 手札を回すために出してよいカードのコストの上限
+COUNTER_COOLDOWN = 4.0        # 逆サイドへの攻め・手札回しを続けて出すときの間隔 (秒)
 LINGER_SEC = 10.0             # 敵タワーに着いた後、ユニットが生きているとみなす秒数
 
 
@@ -124,9 +130,22 @@ def can_tank(a, b):
     return is_troop(a) and is_troop(b) and a != b and CARDS[a]["hp"] >= TANK_RATIO * CARDS[b]["hp"]
 
 
+def attackers(ctx):
+    """相手の攻め: 場に出ている敵ユニット (建物以外)。敵陣の奥に出たばかりのものも、いずれこちらへ来るので含める。"""
+    return [u for u in ctx.enemies if u["type"] not in ENEMY_BUILDINGS]
+
+
 def board_quiet(ctx):
-    """相手が何も仕掛けてきていないか (こちらへ向かっている敵ユニットがいない)。"""
-    return not any(u["tile"][1] >= INCOMING_ROW and u["type"] not in ENEMY_BUILDINGS for u in ctx.enemies)
+    """相手が何も仕掛けてきていないか。敵ユニットがどこかに出ていて、脅威の合計が守る下限以上なら、
+    まだ敵陣にいても「攻めが迫っている」とみなす (その間は、後ろからゆっくり出す展開はしない)。"""
+    return sum(ENEMY_THREAT.get(u["type"], 2.0) for u in attackers(ctx)) < QUIET_MAX_THREAT
+
+
+def effective_defenders(names, targets):
+    """カード名の一覧のうち、targets を守るのに役立つもの。攻撃が届き、こちらのユニットを相手にでき、
+    倒しきるまでが長すぎないカード。"""
+    return [n for n in names if n and is_troop(n) and not CARDS[n]["buildings_only"]
+            and kill_time(n, targets) <= SLOW_KILL_SEC]
 
 
 def tank_fit(name):
@@ -208,10 +227,32 @@ class OwnUnits:
 
     def __init__(self):
         self._units = []     # (カード名, col, row, 出した時刻)
+        self.deck = set()    # この試合で手札に見えたカード (8 枚そろえば、次に来るカードが分かる)
+        self.played = []     # 出したカードの名前、古い順 (同じカードは最後に出した 1 回だけ残す)
+        self.last_counter = -99.0   # 最後に逆サイドへの攻め・手札回しをした時刻
 
     def add(self, name, col, row, now):
+        self.played = [n for n in self.played if n != name] + [name]
         if is_troop(name):
             self._units.append((name, col, row, now))
+
+    def see_hand(self, hand):
+        self.deck.update(n for n, _ in hand if n)
+
+    def next_card(self, hand):
+        """次に手札へ来るカードの名前。分からなければ None。
+
+        出したカードは山の一番後ろに回るので、手札に無いカードのうち「一番昔に出したもの」が次に来る。
+        デッキ 8 枚が全部分かっていて、まだ出していないカードが多くて順番を決められないときは None。
+        """
+        names = [n for n, _ in hand if n]
+        if len(self.deck) != 8 or len(names) != 4:
+            return None
+        waiting = [n for n in self.deck if n not in names]
+        fresh = [n for n in waiting if n not in self.played]
+        if fresh:
+            return fresh[0] if len(fresh) == 1 else None
+        return min(waiting, key=self.played.index) if waiting else None
 
     def active(self, now):
         """今も場にいると推定されるユニット: [(カード名, レーン, 推定 row), ...]"""
@@ -276,6 +317,15 @@ class Context:
         alive = {lane: v for lane, v in hp.items() if v is None or v > 0}
         if not alive:
             return "left"
+        # 敵の攻めが片方のレーンに来ているなら、攻めるのは逆サイド (同じレーンに出すと、攻めのユニットが
+        # 相手の攻めとぶつかって守りに回るだけになる)
+        threat = {lane: sum(ENEMY_THREAT.get(u["type"], 2.0) for u in self.enemies
+                            if u["type"] not in ENEMY_BUILDINGS and lane_of(u["tile"][0]) == lane)
+                  for lane in ("left", "right")}
+        hot = max(threat, key=threat.get)
+        other = "right" if hot == "left" else "left"
+        if threat[hot] >= QUIET_MAX_THREAT and threat[other] < QUIET_MAX_THREAT and other in alive:
+            return other
         return min(alive, key=lambda lane: (alive[lane] if alive[lane] is not None else 10**6,
                                             lane != "left"))
 
@@ -547,6 +597,8 @@ def tank_push(ctx):
         return None                          # 同じ盾役がもうそのレーンにいる
     col = LANE_COL[lane] + (2 if lane == "left" else -2)
     quiet = board_quiet(ctx)
+    if not quiet:
+        return None                          # 敵の攻めが迫っているのに後ろからゆっくり出すのは無意味。守りを優先する
     return Proposal("tank_push", WEIGHTS["tank_push"] * tank_fit(name) * (QUIET_BACK_BONUS if quiet else 1.0),
                     f"エリクサー {ctx.elixir}。{name} (体力 {CARDS[name]['hp']}) はデッキのほぼ全ユニットの盾になれる。"
                     f"{'相手が仕掛けてきていないので、' if quiet else ''}ケツからの展開: {lane} レーンの一番後ろから出して、"
@@ -722,10 +774,14 @@ def avoid_leak(ctx):
                         f"橋に着くまでにエリクサーを貯める",
                         [(slot, name, (col, BACK_ROW))])
     if troops:
+        # 敵の攻めが迫っている: 後ろからは出さない。攻められているレーンのタワーの前に、一番安いカードを足す
+        hot = max(("left", "right"), key=lambda ln: sum(ENEMY_THREAT.get(u["type"], 2.0)
+                                                         for u in attackers(ctx) if lane_of(u["tile"][0]) == ln))
         slot, name = min(troops, key=lambda sn: CARDS[sn[1]]["cost"])
         return Proposal("avoid_leak", WEIGHTS["avoid_leak"],
-                        f"エリクサーが満タン。溢れさせないよう、一番安い {name} を {lane} レーンの後ろに出す",
-                        [(slot, name, (LANE_COL[lane], BACK_ROW - 4))])
+                        f"エリクサーが満タンで、敵の攻めが {hot} レーンに迫っている。溢れさせないよう、一番安い {name} を"
+                        f"そのレーンのタワーの前に出しておく (後ろからの展開はしない)",
+                        [(slot, name, (LANE_COL[hot] + (2 if hot == "left" else -2), DEFEND_ROW))])
     spells = ctx.ready_offense("spell")
     if spells:
         slot, name = max(spells, key=lambda sn: CARDS[sn[1]]["tower_damage"])
@@ -735,8 +791,71 @@ def avoid_leak(ctx):
     return None
 
 
-TACTICS = [spell_finisher, pull_building, defend_center, defend, spell_value, support_tank, tank_in_front, build,
-           bridge_push, tank_push, avoid_leak]
+def _cannot_defend(ctx):
+    """守れるカードが手札に無い攻めを受けているか。受けていれば (攻められているレーン, 敵の一覧, 脅威) を返す。"""
+    incoming = [u for u in attackers(ctx) if u["tile"][1] >= INCOMING_ROW]
+    if not incoming:
+        return None
+    by_lane = {ln: [u for u in incoming if lane_of(u["tile"][0]) == ln] for ln in ("left", "right")}
+    lane = max(by_lane, key=lambda ln: sum(ENEMY_THREAT.get(u["type"], 2.0) for u in by_lane[ln]))
+    threats = by_lane[lane]
+    threat = sum(ENEMY_THREAT.get(u["type"], 2.0) for u in threats)
+    if threat < learning.defense(main_type(threats), LEARNED)["min_threat"]:
+        return None                          # タワーに任せられる程度
+    if effective_defenders([n for n, _ in ctx.hand], threats):
+        return None                          # 守れるカードが手札にある (エリクサーが足りないだけなら貯まるのを待つ)
+    if ctx.now - ctx.own.last_counter < COUNTER_COOLDOWN:
+        return None
+    return lane, threats, threat
+
+
+def cycle(ctx):
+    """守れるカードが手札に無いとき、安いカードを出して手札を回し、次に来る守りのカードを引く。"""
+    found = _cannot_defend(ctx)
+    if not found:
+        return None
+    lane, threats, threat = found
+    coming = ctx.own.next_card(ctx.hand)
+    if not coming or not effective_defenders([coming], threats):
+        return None                          # 次のカードが分からない / 来ても守れない
+    cheap = [(s, n) for s, n in ctx.ready("troop") if CARDS[n]["cost"] <= CYCLE_MAX_COST
+             and ctx.elixir - CARDS[n]["cost"] >= CARDS[coming]["cost"] - 2]
+    if not cheap:
+        return None
+    slot, name = min(cheap, key=lambda sn: CARDS[sn[1]]["cost"])
+    kinds = ", ".join(sorted({u["type"] for u in threats}))
+    tile = (LANE_COL[lane] + (2 if lane == "left" else -2), DEFEND_ROW)
+    return Proposal("cycle", WEIGHTS["cycle"] * (0.6 + 0.2 * threat),
+                    f"{lane} レーンに敵 ({kinds}、脅威 {threat:.1f}) が来ているが、手札に守れるカードが無い。"
+                    f"次に来るカードは {coming} で、これなら守れる。一番安い {name} (コスト {CARDS[name]['cost']}) を"
+                    f"タワーの前に出して手札を回す",
+                    [(slot, name, tile)], lanes=(lane,))
+
+
+def counter_pressure(ctx):
+    """守れるカードが手札に無いとき、逆サイドに攻めを仕掛ける (相手に守りのエリクサーを使わせる)。"""
+    found = _cannot_defend(ctx)
+    if not found:
+        return None
+    lane, threats, threat = found
+    other = "right" if lane == "left" else "left"
+    troops = ctx.ready("troop")
+    if not troops:
+        return None
+    front = front_row(ctx, other)
+    if enemy_near(ctx, LANE_COL[other], front):
+        return None
+    # 盾役がいれば盾役、いなければ一番火力の高いカードを、逆サイドの最前線に出す
+    slot, name = max(troops, key=lambda sn: (is_soaker(sn[1]), CARDS[sn[1]]["dps"]))
+    kinds = ", ".join(sorted({u["type"] for u in threats}))
+    return Proposal("counter_pressure", WEIGHTS["counter_pressure"] * (0.6 + 0.2 * threat),
+                    f"{lane} レーンに敵 ({kinds}、脅威 {threat:.1f}) が来ているが、手札に守れるカードが無い。"
+                    f"後ろから出しても間に合わないので、逆の {other} レーンの最前線 (row {front}) に {name} を出して攻め返す",
+                    [(slot, name, (LANE_COL[other], front))])
+
+
+TACTICS = [spell_finisher, pull_building, defend_center, defend, cycle, counter_pressure, spell_value, support_tank,
+           tank_in_front, build, bridge_push, tank_push, avoid_leak]
 
 
 def free_tile(col, row):
@@ -772,6 +891,7 @@ def reserve(ctx):
 
 def decide(ctx):
     """全戦術の案を集めて (採用する案 or None, 全案の一覧) を返す。"""
+    ctx.own.see_hand(ctx.hand)
     ctx.held = held = reserve(ctx)
     proposals = [p for p in (t(ctx) for t in TACTICS) if p is not None]
     if held:
@@ -790,6 +910,8 @@ def decide(ctx):
         for _, name, _tile in proposals[0].plays:
             if CARDS[name]["type"] == "building":
                 ctx.own.note_building(name, ctx.now)
+    if proposals and proposals[0].tactic in ("cycle", "counter_pressure"):
+        ctx.own.last_counter = ctx.now
     if proposals and proposals[0].tactic == "defend":
         for _, name, (col, _row) in proposals[0].plays:
             if is_troop(name):
