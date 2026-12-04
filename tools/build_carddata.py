@@ -15,6 +15,8 @@ URL = "https://royaleapi.github.io/cr-api-data/json/cards_stats.json"
 # 今のデッキに入っていないカードも残しておく (デッキを入れ替えても、ここにあるカードならそのまま使える)。
 # 新しいカードを使うときは、ここと COSTS に足し、手札の絵を crbot/templates/<カード名>.png に置く
 DECK = {
+    "valkyrie": ("troop", "Valkyrie", 3, 1),
+    "goblin_cage": ("building", "GoblinCage", 3, 1),
     "knight": ("troop", "Knight", 3, 1),
     "minions": ("troop", "Minion", 3, 3),
     "arrows": ("spell", "ArrowsSpell", 3, 3),      # 矢の雨は 3 回に分けて降る
@@ -30,7 +32,8 @@ DECK = {
 # コストは今のゲーム画面の値 (公開データは古く、ゴブリンの小屋が 5 のまま)
 COSTS = {"goblin_hut": 4, "archers": 3, "spear_goblins": 2, "goblins": 2,
          "fireball": 4, "mini_pekka": 4, "musketeer": 4, "giant": 5,
-         "knight": 3, "minions": 3, "arrows": 3}
+         "knight": 3, "minions": 3, "arrows": 3,
+         "valkyrie": 4, "goblin_cage": 4}
 # 見分けられる敵ユニットの種類 → (データ上のキャラ名, そのカードのコスト, 1 枚で出る体数)。
 # 相手のレベルは分からないので、レアリティごとの 3 段階目のレベルの値を目安にする
 ENEMIES = {
@@ -95,6 +98,9 @@ def main():
             "hits_air": bool(c["attacks_air"]),
             "buildings_only": bool(c["target_only_buildings"]),
         }
+    # ミラーは「直前に出したカードを、コスト +1 でもう一度出す」カード。中身は対戦中に決まるので、
+    # ここでは名前だけ登録する (tactics.py が、直前のカードの写しとして扱う)
+    out["mirror"] = {"type": "mirror", "cost": 99}
     path = Path(__file__).parent.parent / "crbot" / "carddata.json"
     path.write_text(json.dumps(out, indent=2) + "\n")
     print(f"wrote {path}")

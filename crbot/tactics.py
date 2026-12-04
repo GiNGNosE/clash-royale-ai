@@ -124,6 +124,21 @@ def lane_of(col):
     return "left" if col < 9 else "right"
 
 
+def real_name(name):
+    """ミラーなら、いま写しているカードの名前。それ以外はそのまま。"""
+    return CARDS[name].get("mirror_of", name)
+
+
+def set_mirror(own):
+    """ミラーの中身を決める: 直前に出したカードの写しで、コストは +1 (まだ何も出していなければ使えない)。
+    こうしておくと、どの戦術も「手札にもう 1 枚ある、少し高いカード」としてミラーを普通に選べる。"""
+    if "mirror" not in CARDS:
+        return
+    last = own.last_played()
+    CARDS["mirror"] = ({**CARDS[last], "cost": CARDS[last]["cost"] + 1, "mirror_of": last} if last
+                       else {"type": "mirror", "cost": 99})
+
+
 def is_troop(name):
     return CARDS[name]["type"] == "troop"
 
@@ -244,8 +259,13 @@ class OwnUnits:
 
     def add(self, name, col, row, now):
         self.played = [n for n in self.played if n != name] + [name]
+        name = real_name(name)               # ミラーで出したなら、写した元のカードとして覚える
         if is_troop(name):
             self._units.append((name, col, row, now))
+
+    def last_played(self):
+        """直前に出したカード (ミラー自身は除く)。ミラーが写すのはこのカード。まだ何も出していなければ None。"""
+        return next((n for n in reversed(self.played) if n != "mirror"), None)
 
     def see_hand(self, hand):
         self.deck.update(n for n, _ in hand if n)
@@ -951,6 +971,7 @@ def reserve(ctx):
 def decide(ctx):
     """全戦術の案を集めて (採用する案 or None, 全案の一覧) を返す。"""
     ctx.own.see_hand(ctx.hand)
+    set_mirror(ctx.own)
     ctx.held = held = reserve(ctx)
     proposals = [p for p in (t(ctx) for t in TACTICS) if p is not None]
     if held:
@@ -968,12 +989,12 @@ def decide(ctx):
     if proposals:
         for _, name, _tile in proposals[0].plays:
             if CARDS[name]["type"] == "building":
-                ctx.own.note_building(name, ctx.now)
+                ctx.own.note_building(real_name(name), ctx.now)
     if proposals and proposals[0].tactic in ("cycle", "counter_pressure"):
         ctx.own.last_counter = ctx.now
     if proposals and proposals[0].tactic in ("defend", "assist"):
         for _, name, (col, _row) in proposals[0].plays:
             if is_troop(name):
                 for lane in proposals[0].lanes or (lane_of(col),):
-                    ctx.own.note_defense(lane, name, ctx.now)
+                    ctx.own.note_defense(lane, real_name(name), ctx.now)
     return (proposals[0] if proposals else None), proposals

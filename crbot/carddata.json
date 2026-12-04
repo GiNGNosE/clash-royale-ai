@@ -1,4 +1,24 @@
 {
+  "valkyrie": {
+    "type": "troop",
+    "cost": 4,
+    "count": 1,
+    "hp": 900,
+    "damage": 126,
+    "hit_speed": 1.5,
+    "dps": 84.0,
+    "range": 1.2,
+    "speed": 1.0,
+    "flying": false,
+    "hits_air": false,
+    "buildings_only": false
+  },
+  "goblin_cage": {
+    "type": "building",
+    "cost": 4,
+    "hp": 350,
+    "lifetime": 20.0
+  },
   "knight": {
     "type": "troop",
     "cost": 3,
@@ -130,5 +150,9 @@
     "damage": 325,
     "tower_damage": 98,
     "radius": 2.5
+  },
+  "mirror": {
+    "type": "mirror",
+    "cost": 99
   }
 }
