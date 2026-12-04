@@ -31,7 +31,7 @@ SAME_UNIT_DIST = 1.5              # 着弾前後で、同じ種類の敵がこ�
 # 環境変数 CRBOT_FRAMES にフォルダを指定すると、対戦中の画面を FRAME_EVERY_SEC ごとに JPEG で保存する
 # (敵ユニットの見本を増やしたり、後から試合を見返したりするため)
 FRAME_DIR = os.environ.get("CRBOT_FRAMES")
-FRAME_EVERY_SEC = 1.5
+FRAME_EVERY_SEC = 0.3
 
 
 def wait_battle(cap, timeout=120.0):
@@ -59,7 +59,7 @@ def _near(enemies, aim, radius):
     """狙い aim (タイル) の中心から radius 以内にいる敵: [(種類, col, row), ...]"""
     cx, cy = aim[0] + 0.5, aim[1] + 0.5
     return [(u["type"], u["pos"][0], u["pos"][1]) for u in enemies
-            if u["type"] != "goblin_hut" and ((u["pos"][0] - cx) ** 2 + (u["pos"][1] - cy) ** 2) ** 0.5 <= radius]
+            if u["type"] not in tactics.ENEMY_BUILDINGS and ((u["pos"][0] - cx) ** 2 + (u["pos"][1] - cy) ** 2) ** 0.5 <= radius]
 
 
 def _spell_outcome(p, after, towers_now):
@@ -99,7 +99,7 @@ def _spell_outcome(p, after, towers_now):
 def _lane_threats(enemies, lane):
     """lane の自陣にいる敵。"""
     return [u for u in enemies if u["tile"][1] >= tactics.RIVER_ROW and tactics.lane_of(u["tile"][0]) == lane
-            and u["type"] != "goblin_hut"]
+            and u["type"] not in tactics.ENEMY_BUILDINGS]
 
 
 def _defense_outcome(ep, towers_now, now):
@@ -152,7 +152,8 @@ def run(cap, ctl, log=print, match_log=None):
             next_frame = now + FRAME_EVERY_SEC
             from PIL import Image
             Image.fromarray(full).save(frame_dir / f"{now - start:06.1f}.jpg", quality=90)
-        enemies = enemy_tracker.update(now, [u for u in units if u["side"] == "enemy"])
+        enemies = enemy_tracker.update(now, [u for u in units if u["side"] == "enemy"],
+                                       others=[u for u in units if u["side"] == "own"])
         # 防衛の区切り: レーンの自陣に敵が入ったら始め、いなくなって少し経ったら結果をまとめる
         for lane in ("left", "right"):
             threats = _lane_threats(enemies, lane)

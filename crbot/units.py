@@ -4,6 +4,7 @@
 - 敵ユニット: 赤い四角が常に出る
 - 自分のユニット: 青い四角が出るのはダメージを受けてから (無傷の間は出ない)
 """
+import json
 from pathlib import Path
 
 import numpy as np
@@ -124,16 +125,26 @@ def _load_prototypes():
 _PROTO_F, _PROTO_L = _load_prototypes()
 
 
-def classify(crop):
-    """ユニットの種類の名前を返す。見本に近いものがなければ "unknown"。"""
+def classify_scores(crop):
+    """見た目だけから、種類ごとの確からしさ {種類: 0-1} を返す (合計 1)。見本に近いものがなければ {"unknown": 1.0}。"""
     if crop is None or len(_PROTO_F) == 0:
-        return "unknown"
+        return {"unknown": 1.0}
     dist = ((_PROTO_F - color_signature(crop)) ** 2).sum(axis=1)
     nearest = np.argsort(dist)[:KNN]
     if dist[nearest[0]] > UNKNOWN_DIST:
-        return "unknown"
-    names, counts = np.unique(_PROTO_L[nearest], return_counts=True)
-    return str(names[counts.argmax()])
+        return {"unknown": 1.0}
+    scores = {}
+    for i in nearest:
+        name = str(_PROTO_L[i])
+        scores[name] = scores.get(name, 0.0) + 1.0 / (dist[i] + 0.005)     # 近い見本ほど重く数える
+    total = sum(scores.values())
+    return {k: v / total for k, v in scores.items()}
+
+
+def classify(crop):
+    """ユニットの種類の名前を返す (この 1 枚の見た目だけで決める)。見本に近いものがなければ "unknown"。"""
+    scores = classify_scores(crop)
+    return max(scores, key=scores.get)
 
 
 def find_units(full_frame):
@@ -141,49 +152,183 @@ def find_units(full_frame):
     {"side": "enemy" か "own", "type": 種類の名前 (敵のみ判定、自分は "unknown"),
      "x", "y": レベル表示の中心 (実画面座標), "tile": [col, row] (足元の推定),
      "pos": [col, row] (足元の推定、小数つき)}。
+    敵には "_scores" (この 1 枚の見た目だけでの、種類ごとの確からしさ) も付く。
+    ここでの "type" は 1 枚の見た目だけの判定。EnemyTracker.update を通すと、追跡した結果で上書きされる。
     """
     red, blue, white = _masks(full_frame[ARENA_Y0:ARENA_Y1])
     units = []
     for side, color in (("enemy", red), ("own", blue)):
         for x, y, _ in _find_boxes(color, white):
             cx, cy = x + BOX_W // 2, y + BOX_H // 2 + ARENA_Y0
-            kind = classify(unit_crop(full_frame, cx, cy)) if side == "enemy" else "unknown"
             feet_y = cy + BOX_H // 2 + FEET_DY
             pos = pixel_to_pos(cx, feet_y)
-            units.append({"side": side, "type": kind, "x": cx, "y": cy,
-                          "tile": list(pixel_to_tile(cx, feet_y)),
-                          "pos": [round(pos[0], 2), round(pos[1], 2)]})
+            u = {"side": side, "type": "unknown", "x": cx, "y": cy,
+                 "tile": list(pixel_to_tile(cx, feet_y)),
+                 "pos": [round(pos[0], 2), round(pos[1], 2)]}
+            if side == "enemy":
+                u["_scores"] = classify_scores(unit_crop(full_frame, cx, cy))
+                u["type"] = max(u["_scores"], key=u["_scores"].get)
+            units.append(u)
     return units
 
 
+def _enemy_data():
+    path = Path(__file__).parent / "enemydata.json"
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+ENEMY = _enemy_data()       # 種類ごとの速さ・飛行かどうか・1 枚で出る体数 (tools/build_carddata.py が作る)
+
+# 橋が架かっている列 (小数つきのタイル座標)。川の上でここ以外にいるユニットは飛んでいる
+BRIDGE_COLS = ((2.3, 4.7), (13.3, 15.7))
+RIVER_ROWS = (15.4, 16.6)
+
+
 class EnemyTracker:
-    """敵ユニットの速度を測る。少し前のフレームで一番近くにいた同じ種類の敵を「同じ個体」とみなし、
-    その間に動いた距離から速度 (タイル / 秒) を出して、各ユニットに "vel": [dcol, drow] を付ける。
-    対応する個体が見つからない (出たばかり) ときは "vel" を付けない。
+    """敵ユニットを個体ごとに追いかけて、種類を「見た目 + 動き方」でまとめて決める。
+
+    1 枚の見た目だけだと、向きや攻撃の動き、後ろに写り込んだ別のユニットで判定が揺れる。そこで
+    - 同じ個体の判定を、見えている間ずっと足し合わせる (多数決)。別のユニットが真下に重なっているときの
+      判定は、写り込みで間違えやすいので軽く数える
+    - 測った速さが、その種類の速さ (enemydata.json) と合っているほど重く見る
+    - 川の上 (橋以外) にいたことがあれば飛行ユニット。動かずに居続けるなら建物
+    - 1 枚で 1 体しか出ない種類 (ジャイアントなど) が近くに何体もいることになったら、一番確かな 1 体だけ残す
+    各ユニットに "id" (個体の番号)、"type" (まとめた判定)、"raw_type" (この 1 枚だけの判定)、
+    "vel": [dcol, drow] (タイル / 秒。出たばかりで測れないときは付かない) を付ける。
     """
 
-    WINDOW = 0.5        # この秒数だけ前の位置と比べる
-    MAX_SPEED = 3.5     # これより速い対応は別の個体とみなす (タイル / 秒)
+    WINDOW = 0.5            # 速度は、この秒数だけ前の位置と比べて測る
+    MAX_SPEED = 3.5         # これより速く動いたことになる対応は、別の個体とみなす (タイル / 秒)
+    MATCH_SLACK = 0.6       # 対応を探すときの位置の誤差の許容 (タイル)
+    LOST_SEC = 1.0          # この秒数見えなかった個体は忘れる (他のユニットに隠れている間は覚えておく)
+    OVERLAP_WEIGHT = 0.3    # 真下に別のユニットが重なっているときの判定の重み
+    OVERLAP_DX, OVERLAP_DY = 75, 170    # 「真下に重なっている」とみなす範囲 (px)
+    MOVING = 0.3            # これより速いときだけ、速さの見本に数える (立ち止まって攻撃中は数えない)
+    SPEED_SIGMA = 0.5       # 速さの合い方の甘さ (タイル / 秒)
+    SPEED_MIN_SAMPLES = 4
+    FLY_FACTOR = 0.1        # 飛んでいた個体に対する、地上の種類の確からしさの倍率
+    BUILDING_SEC = 4.0      # これだけ動かずに居続けたら建物らしいとみなす
+    BUILDING_MOVE = 0.5     # 「動いていない」の範囲 (タイル)
+    UNKNOWN_SHARE = 0.6     # 判定のうち「見本に無い」がこの割合を超えたら unknown
+    CROWD_DIST = 3.0        # 1 体しか出ない種類は、この距離以内に 1 体まで (タイル)
 
     def __init__(self):
-        self._history = []      # [(時刻, [(種類, col, row), ...]), ...]
+        self._tracks = {}
+        self._next_id = 1
 
-    def update(self, now, enemies):
-        past = None
-        for t, snapshot in self._history:
-            if now - t >= self.WINDOW:
-                past = (t, snapshot)        # WINDOW 以上前のうち一番新しいもの
-        if past:
-            t, snapshot = past
-            dt = now - t
-            for u in enemies:
-                same = [(c, r) for kind, c, r in snapshot if kind == u["type"]]
-                if not same:
-                    continue
-                c, r = min(same, key=lambda p: (p[0] - u["pos"][0]) ** 2 + (p[1] - u["pos"][1]) ** 2)
-                vel = ((u["pos"][0] - c) / dt, (u["pos"][1] - r) / dt)
-                if (vel[0] ** 2 + vel[1] ** 2) ** 0.5 <= self.MAX_SPEED:
-                    u["vel"] = [round(vel[0], 2), round(vel[1], 2)]
-        self._history.append((now, [(u["type"], u["pos"][0], u["pos"][1]) for u in enemies]))
-        self._history = [(t, s) for t, s in self._history if now - t <= 2 * self.WINDOW + 0.5]
+    def update(self, now, enemies, others=()):
+        """enemies (find_units の敵) を追跡して、種類と速度を書き込んで返す。
+        others は自分のユニットなど、敵の判定に写り込みうる他のユニット。"""
+        self._associate(now, enemies)
+        boxes = [(u["x"], u["y"]) for u in list(enemies) + list(others)]
+        for u in enemies:
+            t = self._tracks[u["id"]]
+            scores = u.pop("_scores", None) or {u["type"]: 1.0}
+            u["raw_type"] = max(scores, key=scores.get)
+            overlapped = any(abs(x - u["x"]) < self.OVERLAP_DX and 20 < y - u["y"] < self.OVERLAP_DY
+                             for x, y in boxes)
+            weight = self.OVERLAP_WEIGHT if overlapped else 1.0
+            for name, score in scores.items():
+                t["votes"][name] = t["votes"].get(name, 0.0) + weight * score
+            self._observe_motion(now, t, u)
+        ranked = {u["id"]: self._ranked(self._tracks[u["id"]], now) for u in enemies}
+        for u in enemies:
+            u["type"] = ranked[u["id"]][0][0]
+        self._limit_singletons(enemies, ranked)
+        for tid in [tid for tid, t in self._tracks.items() if now - t["seen"] > self.LOST_SEC]:
+            del self._tracks[tid]
         return enemies
+
+    def _associate(self, now, enemies):
+        """今の敵を、覚えている個体に近い順に 1 対 1 で対応づける。対応が無ければ新しい個体。"""
+        pairs = []
+        for i, u in enumerate(enemies):
+            for tid, t in self._tracks.items():
+                dt = max(now - t["seen"], 0.02)
+                px, py = t["pos"][0] + t["vel"][0] * dt, t["pos"][1] + t["vel"][1] * dt   # 今いるはずの位置
+                d = ((u["pos"][0] - px) ** 2 + (u["pos"][1] - py) ** 2) ** 0.5
+                if d <= self.MAX_SPEED * dt + self.MATCH_SLACK:
+                    pairs.append((d, i, tid))
+        used_u, used_t = set(), set()
+        for d, i, tid in sorted(pairs):
+            if i in used_u or tid in used_t:
+                continue
+            used_u.add(i)
+            used_t.add(tid)
+            enemies[i]["id"] = tid
+        for i, u in enumerate(enemies):
+            if i not in used_u:
+                u["id"] = self._next_id
+                self._tracks[u["id"]] = {"born": now, "seen": now, "pos": list(u["pos"]), "vel": [0.0, 0.0],
+                                         "start": list(u["pos"]), "moved": 0.0, "history": [],
+                                         "votes": {}, "speeds": [], "river": 0}
+                self._next_id += 1
+
+    def _observe_motion(self, now, t, u):
+        pos = u["pos"]
+        past = None
+        for when, p in t["history"]:
+            if now - when >= self.WINDOW:
+                past = (when, p)                # WINDOW 以上前のうち一番新しい位置
+        if past:
+            dt = now - past[0]
+            vel = ((pos[0] - past[1][0]) / dt, (pos[1] - past[1][1]) / dt)
+            speed = (vel[0] ** 2 + vel[1] ** 2) ** 0.5
+            if speed <= self.MAX_SPEED:
+                t["vel"] = [vel[0], vel[1]]
+                u["vel"] = [round(vel[0], 2), round(vel[1], 2)]
+                if speed > self.MOVING:
+                    t["speeds"] = (t["speeds"] + [speed])[-40:]
+        t["moved"] = max(t["moved"], ((pos[0] - t["start"][0]) ** 2 + (pos[1] - t["start"][1]) ** 2) ** 0.5)
+        on_bridge = any(a <= pos[0] <= b for a, b in BRIDGE_COLS)
+        if RIVER_ROWS[0] < pos[1] < RIVER_ROWS[1] and not on_bridge:
+            t["river"] += 1
+        t["history"] = [(when, p) for when, p in t["history"] if now - when <= 2 * self.WINDOW + 0.5]
+        t["history"].append((now, list(pos)))
+        t["pos"], t["seen"] = list(pos), now
+
+    def _ranked(self, t, now):
+        """個体の種類の候補を、確からしい順に [(種類, 点数), ...] で返す。"""
+        votes = t["votes"]
+        total = sum(votes.values())
+        known = {k: v for k, v in votes.items() if k != "unknown"}
+        if not known or votes.get("unknown", 0.0) > self.UNKNOWN_SHARE * total:
+            return [("unknown", 1.0)]
+        speeds = sorted(t["speeds"])
+        speed = speeds[len(speeds) // 2] if len(speeds) >= self.SPEED_MIN_SAMPLES else None
+        still = now - t["born"] >= self.BUILDING_SEC and t["moved"] < self.BUILDING_MOVE and t["start"][1] < 15
+        scored = []
+        for name, score in known.items():
+            data = ENEMY.get(name, {})
+            building = data.get("speed", 1.0) == 0
+            if speed is not None and not building:
+                off = (speed - data.get("speed", 1.0)) / self.SPEED_SIGMA
+                score *= max(float(np.exp(-0.5 * off * off)), 0.15)
+            if t["river"] >= 2 and not data.get("flying", False):
+                score *= self.FLY_FACTOR
+            if building:
+                score *= 3.0 if still else (0.05 if t["moved"] > 1.0 else 1.0)
+            scored.append((name, score))
+        scored.sort(key=lambda kv: -kv[1])
+        return scored + [("unknown", 0.0)]
+
+    def _limit_singletons(self, enemies, ranked):
+        """1 枚で 1 体しか出ない種類が近くに何体もいたら、一番確かな 1 体だけ残して、他は次の候補にする。"""
+        for _ in range(3):
+            changed = False
+            for name in {u["type"] for u in enemies}:
+                data = ENEMY.get(name, {})
+                if name == "unknown" or data.get("count", 1) != 1 or data.get("speed", 1.0) == 0:
+                    continue
+                same = sorted((u for u in enemies if u["type"] == name), key=lambda u: -ranked[u["id"]][0][1])
+                kept = []
+                for u in same:
+                    if any(((u["pos"][0] - k["pos"][0]) ** 2 + (u["pos"][1] - k["pos"][1]) ** 2) ** 0.5
+                           < self.CROWD_DIST for k in kept):
+                        ranked[u["id"]] = ranked[u["id"]][1:] or [("unknown", 0.0)]
+                        u["type"] = ranked[u["id"]][0][0]
+                        changed = True
+                    else:
+                        kept.append(u)
+            if not changed:
+                break

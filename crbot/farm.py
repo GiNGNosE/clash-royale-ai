@@ -4,18 +4,29 @@
     .venv/bin/python -m crbot.farm [試合数] --ranked    # 実プレイヤーとのランク戦
 
 結果画面・メイン画面・対戦中のどこから始めてもよい。画面を見分けられなくなったら止まる。
-試合を始める前に毎回 tactics.py を読み直すので、回したまま戦術を書き換えると次の試合から反映される。
+試合を始める前に毎回 crbot のコードを読み直すので、回したまま書き換えると次の試合から反映される
+(画面の取り込みと入力の capture.py / controller.py、この farm.py だけは、回し直さないと反映されない)。
 """
 import importlib
 import sys
 import traceback
 
-from . import learning, tactics
-from .bot import run
+from . import bot, cards, learning, matchlog, menu, state, tactics, towers, units
 from .capture import Capture
 from .controller import Controller
-from .matchlog import MatchLog
-from .menu import start_battle, wait_result
+
+# 読み直す順番: 他から使われるものを先に
+RELOAD = (state, cards, towers, units, learning, matchlog, menu, tactics, bot)
+
+
+def reload_code(log=print):
+    """書き換えられたコードを読み直す。書きかけで壊れているものは、前の版のまま使い続ける。"""
+    for module in RELOAD:
+        try:
+            importlib.reload(module)
+        except Exception:
+            log(f"{module.__name__} を読み直せませんでした (前の版のまま続けます)")
+            traceback.print_exc()
 
 
 def main():
@@ -25,15 +36,12 @@ def main():
     with Capture() as cap, Controller() as ctl:
         cap.wait_frame()
         for i in range(1, matches + 1):
-            try:
-                importlib.reload(tactics)      # 戦術の書き換えを次の試合から反映する
-            except Exception:
-                traceback.print_exc()          # 書きかけで壊れていたら、前の版のまま続ける
-            if not start_battle(cap, ctl, ranked=ranked, log=print):
+            reload_code()
+            if not menu.start_battle(cap, ctl, ranked=ranked, log=print):
                 raise SystemExit("対戦を始められませんでした (画面を見分けられません)")
-            match_log = MatchLog()
-            played, failed = run(cap, ctl, log=lambda s: None, match_log=match_log)
-            crowns = wait_result(cap)
+            match_log = matchlog.MatchLog()
+            played, failed = bot.run(cap, ctl, log=lambda s: None, match_log=match_log)
+            crowns = menu.wait_result(cap)
             match_log.end(crowns)
             rate = learning.update_exchange(match_log.damage("enemy"), match_log.spent)
             print(f"[{i}/{matches}] 王冠 {crowns}, {played} 枚配置, 与ダメージ {match_log.damage('enemy')}, "

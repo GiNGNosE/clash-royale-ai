@@ -3,6 +3,15 @@
     "threat": 2.0,
     "hp": 600,
     "speed": 1.0,
+    "count": 1,
+    "flying": false,
+    "buildings_only": false
+  },
+  "tombstone": {
+    "threat": 0.0,
+    "hp": 500,
+    "speed": 0.0,
+    "count": 1,
     "flying": false,
     "buildings_only": false
   },
@@ -10,11 +19,13 @@
     "threat": 0.0,
     "hp": 800,
     "speed": 0.0,
+    "count": 1,
     "flying": false,
     "buildings_only": false
   },
   "goblin": {
     "threat": 0.5,
+    "count": 4,
     "hp": 95,
     "speed": 2.0,
     "flying": false,
@@ -22,6 +33,7 @@
   },
   "giant": {
     "threat": 5.0,
+    "count": 1,
     "hp": 2335,
     "speed": 0.75,
     "flying": false,
@@ -29,6 +41,7 @@
   },
   "minions": {
     "threat": 1.0,
+    "count": 3,
     "hp": 108,
     "speed": 1.5,
     "flying": true,
@@ -36,6 +49,7 @@
   },
   "knight": {
     "threat": 3.0,
+    "count": 1,
     "hp": 834,
     "speed": 1.0,
     "flying": false,
@@ -43,6 +57,7 @@
   },
   "archers": {
     "threat": 1.5,
+    "count": 2,
     "hp": 143,
     "speed": 1.0,
     "flying": false,
@@ -50,7 +65,16 @@
   },
   "mini_pekka": {
     "threat": 4.0,
+    "count": 1,
     "hp": 776,
+    "speed": 1.5,
+    "flying": false,
+    "buildings_only": false
+  },
+  "skeleton": {
+    "threat": 0.33,
+    "count": 3,
+    "hp": 38,
     "speed": 1.5,
     "flying": false,
     "buildings_only": false

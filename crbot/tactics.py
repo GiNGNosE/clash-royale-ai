@@ -84,6 +84,7 @@ ENEMY_HP = {k: v["hp"] for k, v in ENEMY.items()}
 ENEMY_SPEED = {k: v["speed"] for k, v in ENEMY.items()}
 ENEMY_TANKS = {k for k, v in ENEMY.items() if v["buildings_only"]}
 ENEMY_FLYING = {k for k, v in ENEMY.items() if v["flying"]}
+ENEMY_BUILDINGS = {k for k, v in ENEMY.items() if v["speed"] == 0}     # 動かない敵 (小屋、墓石など)
 DEFEND_MIN_THREAT = 2.0       # 脅威の合計がこれ未満ならタワーに任せて何も出さない (初期値。結果から学ぶ)
 WEAK_TOWER_HP = 500           # 守るタワーの HP がこれ未満なら、小さな脅威でも守る
 STOP_ROW = 24.0               # 敵がこの row あたりでこちらのタワーを殴り始めて止まる
@@ -125,7 +126,7 @@ def can_tank(a, b):
 
 def board_quiet(ctx):
     """相手が何も仕掛けてきていないか (こちらへ向かっている敵ユニットがいない)。"""
-    return not any(u["tile"][1] >= INCOMING_ROW and u["type"] != "goblin_hut" for u in ctx.enemies)
+    return not any(u["tile"][1] >= INCOMING_ROW and u["type"] not in ENEMY_BUILDINGS for u in ctx.enemies)
 
 
 def tank_fit(name):
@@ -336,7 +337,7 @@ def _centroid(points):
 
 def _lane_threats(ctx, lane):
     return [u for u in ctx.enemies if u["tile"][1] >= RIVER_ROW and lane_of(u["tile"][0]) == lane
-            and u["type"] != "goblin_hut"]
+            and u["type"] not in ENEMY_BUILDINGS]
 
 
 def defend_center(ctx):
@@ -459,7 +460,7 @@ def defend(ctx):
 def enemy_near(ctx, col, row):
     """置こうとしている場所 (col, row) の近くに敵がいるか (敵の目の前に出さないための確認)。"""
     return any(((u["tile"][0] - col) ** 2 + (u["tile"][1] - row) ** 2) ** 0.5 <= CLEAR_RADIUS
-               for u in ctx.enemies if u["type"] != "goblin_hut")
+               for u in ctx.enemies if u["type"] not in ENEMY_BUILDINGS)
 
 
 def front_row(ctx, lane):
@@ -636,7 +637,7 @@ def spell_value(ctx):
     敵は動いているので、着弾する時点の予測位置で範囲に入るかを判定し、そこを狙う。
     """
     best = None
-    enemies = [u for u in ctx.enemies if u["type"] != "goblin_hut"]
+    enemies = [u for u in ctx.enemies if u["type"] not in ENEMY_BUILDINGS]
     for slot, name in ctx.ready("spell"):
         spell = CARDS[name]
         future = [(u, lead(u, name)) for u in enemies]
@@ -755,7 +756,7 @@ def reserve(ctx):
     まだ守りを出す距離ではないが、こちらへ歩いてきている敵がいるとき、その相手を一番速く倒せる
     手札のカードを攻めに使わないようにする。
     """
-    incoming = [u for u in ctx.enemies if u["tile"][1] >= INCOMING_ROW and u["type"] != "goblin_hut"]
+    incoming = [u for u in ctx.enemies if u["tile"][1] >= INCOMING_ROW and u["type"] not in ENEMY_BUILDINGS]
     threat = sum(ENEMY_THREAT.get(u["type"], 2.0) for u in incoming)
     if threat < DEFEND_MIN_THREAT:
         return None

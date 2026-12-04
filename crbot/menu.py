@@ -14,7 +14,8 @@ from .state import read_elixir
 
 # 見分けに使う絵: 名前 → フレーム座標 (半分の解像度) の範囲 x0, y0, x1, y1
 PATCHES = {
-    "result_ok": (205, 972, 335, 1025),        # 対戦結果の OK ボタン
+    "result_ok": (205, 972, 335, 1025),        # 対戦結果の OK ボタン (ボタンが 1 つの画面)
+    "result_ok_right": (290, 975, 420, 1028),  # 対戦結果の OK ボタン (左に「再戦」が並ぶ画面。ランク戦の後)
     "main_battle": (190, 920, 355, 995),       # メイン画面の「バトル開始」
     "main_menu_button": (468, 125, 518, 175),  # メイン画面右上の ≡
     "menu_training": (220, 338, 430, 386),     # メニュー内の「訓練キャンプ」
@@ -24,6 +25,7 @@ PATCHES = {
 # 画面 → (その画面と判定するのに必要な絵, タップする実画面座標)
 SCREENS = {
     "result": (("result_ok",), (540, 1990)),
+    "result_rematch": (("result_ok_right",), (708, 2000)),            # 右の OK を押す (左の「再戦」は押さない)
     "main": (("main_battle", "main_menu_button"), (984, 300)),        # ≡ を押す
     "menu": (("menu_training",), (646, 714)),
     "training_dialog": (("dialog_text", "dialog_ok"), (736, 1364)),
@@ -69,6 +71,12 @@ def _is_reward(frame):
 
 def identify(frame):
     """画面の名前を返す: "battle" / "result" / "main" / "menu" / "training_dialog" / "reward"。不明なら None。"""
+    screen = _screen(frame)
+    return "result" if screen == "result_rematch" else screen
+
+
+def _screen(frame):
+    """identify と同じだが、結果画面の 2 種類 ("result" / "result_rematch") を区別して返す。"""
     if read_elixir(frame) is not None:
         return "battle"
     for screen, (patches, _) in SCREENS.items():
@@ -88,7 +96,7 @@ def start_battle(cap, ctl, ranked=False, timeout=120.0, log=None):
     end = time.time() + timeout
     shown = None
     while time.time() < end:
-        screen = identify(cap.frame)
+        screen = _screen(cap.frame)
         if screen == "battle":
             return True
         if screen is None or (screen == "reward" and not ranked):
