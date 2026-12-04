@@ -15,25 +15,26 @@ URL = "https://royaleapi.github.io/cr-api-data/json/cards_stats.json"
 # 今のデッキに入っていないカードも残しておく (デッキを入れ替えても、ここにあるカードならそのまま使える)。
 # 新しいカードを使うときは、ここと COSTS に足し、手札の絵を crbot/templates/<カード名>.png に置く
 DECK = {
-    "valkyrie": ("troop", "Valkyrie", 3, 1),
-    "goblin_cage": ("building", "GoblinCage", 3, 1),
+    "skeletons": ("troop", "Skeleton", 6, 3),
+    "valkyrie": ("troop", "Valkyrie", 5, 1),
+    "goblin_cage": ("building", "GoblinCage", 6, 1),
     "knight": ("troop", "Knight", 3, 1),
     "minions": ("troop", "Minion", 3, 3),
     "arrows": ("spell", "ArrowsSpell", 3, 3),      # 矢の雨は 3 回に分けて降る
     "goblin_hut": ("building", "GoblinHut", 5, 1),
-    "archers": ("troop", "Archer", 3, 2),
+    "archers": ("troop", "Archer", 8, 2),
     "spear_goblins": ("troop", "SpearGoblin", 4, 3),
     "goblins": ("troop", "Goblin", 4, 4),
-    "giant": ("troop", "Giant", 3, 1),
+    "giant": ("troop", "Giant", 5, 1),
     "mini_pekka": ("troop", "MiniPekka", 4, 1),
-    "musketeer": ("troop", "Musketeer", 3, 1),
+    "musketeer": ("troop", "Musketeer", 5, 1),
     "fireball": ("spell", "FireballSpell", 3, 1),
 }
 # コストは今のゲーム画面の値 (公開データは古く、ゴブリンの小屋が 5 のまま)
 COSTS = {"goblin_hut": 4, "archers": 3, "spear_goblins": 2, "goblins": 2,
          "fireball": 4, "mini_pekka": 4, "musketeer": 4, "giant": 5,
          "knight": 3, "minions": 3, "arrows": 3,
-         "valkyrie": 4, "goblin_cage": 4}
+         "valkyrie": 4, "goblin_cage": 4, "skeletons": 1}
 # 見分けられる敵ユニットの種類 → (データ上のキャラ名, そのカードのコスト, 1 枚で出る体数)。
 # 相手のレベルは分からないので、レアリティごとの 3 段階目のレベルの値を目安にする
 ENEMIES = {
