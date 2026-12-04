@@ -114,7 +114,9 @@ HOME = (8.5, 27.0)            # 自分のキングタワーの前。遠距離は
 SWARM_SIZE = 3                # これ以上固まっていたら群れとみなして範囲呪文を考える
 QUIET_MAX_THREAT = 2.0        # 場の敵ユニットの脅威の合計がこれ未満なら「相手は仕掛けてきていない」
 SLOW_KILL_SEC = 25.0          # 敵を倒しきるのにこれより長くかかるカードは、守りの役に立たないとみなす
-ASSIST_REACH = 3              # 援護を出すのは、戦っている場所が置ける最前線からこのマス数以内のときだけ
+ASSIST_MIN_ROW = 18           # 援護を出すのは、戦っている場所がこの row より手前 (自陣の中、タワーの射程が届くあたり) のときだけ
+ASSIST_RANGED_ROW = 22        # 遠距離の援護を置く一番前の row
+COUNTER_ROW = 10              # 敵ユニットがこの row より手前に出てきていたら「こちらへ向かってきている」
 LEVEL_BONUS = 0.08            # カードのレベルが平均より 1 高いごとに、そのカードを使う案の点数に足す割合
 PRESSURE_MIN = 100            # 単体で橋前に出してよいのは、圧力の目安がこれ以上のカードだけ
 MIRROR_MIN_COST = 3           # ミラーで写すのは、コストがこれ以上のカードだけ (上乗せ 1 が 3 割強までで済む)
@@ -208,6 +210,18 @@ def lone_pressure(name):
         return 0.0
     reach = 1.0 if c["buildings_only"] else min(c["speed"] / 2.0, 1.0)
     return c["dps"] * reach * (c["hp"] * c["count"] / 1000) ** 0.5 / c["count"] ** 0.5
+
+
+def push_alive(ctx, lane):
+    """lane の攻めがまだ続いているか: 敵陣側 (川より向こう) に、画面に見えている味方ユニットがいる。
+    味方はダメージを受けると画面に見えるので、敵陣で戦っている味方は見えているはず。"""
+    return any(lane_of(u["tile"][0]) == lane and u["tile"][1] < BRIDGE_ROW for u in ctx.own_seen)
+
+
+def counterattack(ctx, lane):
+    """lane を敵ユニットがこちらへ向かってきているか (敵タワーのあたりを離れて、脅威が守る下限以上)。"""
+    return sum(ENEMY_THREAT.get(u["type"], 2.0) for u in attackers(ctx)
+               if lane_of(u["tile"][0]) == lane and u["tile"][1] >= COUNTER_ROW) >= QUIET_MAX_THREAT
 
 
 def effective_defenders(names, targets):
@@ -640,6 +654,9 @@ def support_tank(ctx):
             target = "enemy_king" if ctx.towers.get(f"enemy_{lane}") == 0 else f"enemy_{lane}"
             if ctx.now - ctx.tower_hit.get(target, -99) > TOWER_BUSY_SEC:
                 continue
+            if not push_alive(ctx, lane) or counterattack(ctx, lane):
+                continue                     # 敵陣に味方が見えない = 攻めは終わっている。あるいは敵が出てきている。
+                                             # ここで補助を前から足しても、相手の守りのユニットにやられるだけ
             front = front_row(ctx, lane)
             if enemy_near(ctx, LANE_COL[lane], front):
                 continue
@@ -655,6 +672,9 @@ def support_tank(ctx):
             continue
         if row > SUPPORT_AT_ROW and ctx.elixir < SUPPORT_EARLY_ELIXIR:
             continue                         # 盾役はまだ後ろを歩いている。橋の手前に来るまで待って貯める
+        if row < BRIDGE_ROW and counterattack(ctx, lane) and not push_alive(ctx, lane):
+            continue                         # 盾役は川を渡ったはずなのに姿が見えず、敵がこちらへ来ている = 攻めは終わった。
+                                             # 補助は出さず、引きつけて守る
         for slot, name in ctx.ready_offense("troop"):
             if not can_tank(tank, name) or support_value(name) < SUPPORT_MIN:
                 continue
@@ -958,13 +978,13 @@ def assist(ctx):
         cx = int(sum(u["pos"][0] for u in targets) / len(targets))
         cy = int(sum(u["pos"][1] for u in targets) / len(targets))
         front = front_row(ctx, lane)
-        if cy < front - ASSIST_REACH:
-            continue                 # 戦っている場所が、置ける最前線より遠い。今から橋前に出しても着く前に終わっていて、
-                                     # 守り向きのカードを単体で敵陣に歩かせるだけになる
+        if cy < ASSIST_MIN_ROW:
+            continue                 # 戦っている場所が橋のあたりか敵陣。そこへ足しても、味方がやられた後に相手の
+                                     # ユニットの前へ 1 枚ずつ出す形になる。自陣まで引きつけてから守る (defend に任せる)
         if CARDS[name]["range"] >= RANGED_MIN:
             # 戦っている場所から、射程ぶんだけ自陣側に下がった位置 (同じレーン)。
             # 守りのときのようにタワーの横まで下げると、射程が届かず歩いている間に味方がやられる
-            row = min(max(cy + int(CARDS[name]["range"] - RANGE_MARGIN), front), 31)
+            row = min(max(cy + int(CARDS[name]["range"] - RANGE_MARGIN), ASSIST_RANGED_ROW), 31)
             tile = (min(max(cx, 1), 16), row)
             how = f"戦っている場所から射程 {CARDS[name]['range']:.0f} ぶん手前の {tile} に置いて、味方の後ろからすぐ撃たせる"
         else:
