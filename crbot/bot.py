@@ -31,7 +31,7 @@ SAME_UNIT_DIST = 1.5              # 着弾前後で、同じ種類の敵がこ�
 # 環境変数 CRBOT_FRAMES にフォルダを指定すると、対戦中の画面を FRAME_EVERY_SEC ごとに JPEG で保存する
 # (敵ユニットの見本を増やしたり、後から試合を見返したりするため)
 FRAME_DIR = os.environ.get("CRBOT_FRAMES")
-FRAME_EVERY_SEC = 0.3
+FRAME_EVERY_SEC = 1.0
 UNKNOWN_CARD_SEC = 5.0            # 手札のスロットがこの秒数見分けられなければ、知らないカードとみなす
 UNKNOWN_CARD_DIR = Path("unknown_cards")
 
