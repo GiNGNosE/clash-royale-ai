@@ -32,6 +32,7 @@ SAME_UNIT_DIST = 1.5              # 着弾前後で、同じ種類の敵がこ�
 # (敵ユニットの見本を増やしたり、後から試合を見返したりするため)
 FRAME_DIR = os.environ.get("CRBOT_FRAMES")
 FRAME_EVERY_SEC = 1.0
+STALL_SEC = 4.0                   # 対戦中にこの秒数、新しい画面が届かなければ接続切れとみなす
 UNKNOWN_CARD_SEC = 5.0            # 手札のスロットがこの秒数見分けられなければ、知らないカードとみなす
 UNKNOWN_CARD_DIR = Path("unknown_cards")
 
@@ -131,6 +132,7 @@ def run(cap, ctl, log=print, match_log=None):
     last_elixir = 0
     pending_spells = []      # 撃った呪文のうち、結果をまだ確かめていないもの
     defenses = {}            # レーン → 進行中の防衛 (敵が自陣に入ってから消えるまで)
+    frames_seen, frame_time = cap.count, time.time()
     unknown_since, unknown_saved = {}, set()    # 手札の、見分けられないスロット
     frame_dir, next_frame = None, 0.0
     if FRAME_DIR:
@@ -139,6 +141,11 @@ def run(cap, ctl, log=print, match_log=None):
     while True:
         elixir = read_elixir(cap.frame)
         now = time.time()
+        # 対戦中は残り時間の表示などで画面が必ず動く。新しい絵が届かないなら、取り込みの接続が切れている
+        if cap.count != frames_seen:
+            frames_seen, frame_time = cap.count, now
+        elif now - frame_time > STALL_SEC:
+            raise ConnectionError(f"画面の取り込みが {STALL_SEC:.0f} 秒止まっています")
         hand = read_hand(cap.frame)
         # 知らないカードが手札にある (デッキを入れ替えた): 絵を保存して知らせる。名前を付けて
         # templates/ に置き、tools/build_carddata.py の一覧に足せば、次の試合から使える
