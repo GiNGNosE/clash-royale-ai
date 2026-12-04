@@ -114,6 +114,8 @@ HOME = (8.5, 27.0)            # 自分のキングタワーの前。遠距離は
 SWARM_SIZE = 3                # これ以上固まっていたら群れとみなして範囲呪文を考える
 QUIET_MAX_THREAT = 2.0        # 場の敵ユニットの脅威の合計がこれ未満なら「相手は仕掛けてきていない」
 SLOW_KILL_SEC = 25.0          # 敵を倒しきるのにこれより長くかかるカードは、守りの役に立たないとみなす
+ASSIST_REACH = 3              # 援護を出すのは、戦っている場所が置ける最前線からこのマス数以内のときだけ
+PRESSURE_MIN = 100            # 単体で橋前に出してよいのは、圧力の目安がこれ以上のカードだけ
 MIRROR_MIN_COST = 3           # ミラーで写すのは、コストがこれ以上のカードだけ (上乗せ 1 が 3 割強までで済む)
 MIRROR_ANY_ELIXIR = 9         # エリクサーがここまで貯まっていれば、安いカードでも写してよい
 MAX_BUILDINGS = 2             # 同時に置いておく自分の建物の上限
@@ -171,6 +173,24 @@ def board_quiet(ctx):
     """相手が何も仕掛けてきていないか。敵ユニットがどこかに出ていて、脅威の合計が守る下限以上なら、
     まだ敵陣にいても「攻めが迫っている」とみなす (その間は、後ろからゆっくり出す展開はしない)。"""
     return sum(ENEMY_THREAT.get(u["type"], 2.0) for u in attackers(ctx)) < QUIET_MAX_THREAT
+
+
+def lone_pressure(name):
+    """カード 1 枚を単体で橋前に出したときの、相手への圧力の目安。
+
+    効くのは「タワーに届きやすく、届いたら痛く、処理に手間がかかる」カード:
+    - 届きやすさ: 建物しか狙わないカードは寄り道せずタワーまで歩く (1.0)。それ以外は足の速さしだい
+      (速さ 2 タイル/秒で 1.0、歩きの遅いカードは途中で処理されて届かない)
+    - 痛さ: 火力
+    - 手間: 体力 (平方根で効かせる。体力 4 倍で 2 倍の扱い)
+    足が遅く火力もそこそこのカード (バルキリー、ナイト) や、すぐ溶けるカード (スケルトン) は低くなる。
+    これらは守りのカードで、単体で橋前に出しても相手は少ないエリクサーで処理できる。
+    """
+    c = CARDS[name]
+    if c["type"] != "troop":
+        return 0.0
+    reach = 1.0 if c["buildings_only"] else min(c["speed"] / 2.0, 1.0)
+    return c["dps"] * reach * (c["hp"] * c["count"] / 1000) ** 0.5 / c["count"] ** 0.5
 
 
 def effective_defenders(names, targets):
@@ -921,6 +941,9 @@ def assist(ctx):
         cx = int(sum(u["pos"][0] for u in targets) / len(targets))
         cy = int(sum(u["pos"][1] for u in targets) / len(targets))
         front = front_row(ctx, lane)
+        if cy < front - ASSIST_REACH:
+            continue                 # 戦っている場所が、置ける最前線より遠い。今から橋前に出しても着く前に終わっていて、
+                                     # 守り向きのカードを単体で敵陣に歩かせるだけになる
         if CARDS[name]["range"] >= RANGED_MIN:
             col, row = ranged_tile(name, cx, cy)
             tile = (col, max(row, front))
@@ -992,12 +1015,17 @@ def counter_pressure(ctx):
     front = front_row(ctx, other)
     if enemy_near(ctx, LANE_COL[other], front):
         return None
-    # 盾役がいれば盾役、いなければ一番火力の高いカードを、逆サイドの最前線に出す
-    slot, name = max(troops, key=lambda sn: (is_soaker(sn[1]), CARDS[sn[1]]["dps"]))
+    # 単体で出して圧力になるカードだけを使う。守り向きのカード (足が遅い、火力がそこそこ、すぐ溶ける) を
+    # 橋前に 1 枚で出しても、相手に安く処理されてエリクサーを損するだけ
+    troops = [sn for sn in troops if lone_pressure(sn[1]) >= PRESSURE_MIN]
+    if not troops:
+        return None
+    slot, name = max(troops, key=lambda sn: lone_pressure(sn[1]))
     kinds = ", ".join(sorted({u["type"] for u in threats}))
     return Proposal("counter_pressure", WEIGHTS["counter_pressure"] * (0.6 + 0.2 * threat),
                     f"{lane} レーンに敵 ({kinds}、脅威 {threat:.1f}) が来ているが、手札に守れるカードが無い。"
-                    f"後ろから出しても間に合わないので、逆の {other} レーンの最前線 (row {front}) に {name} を出して攻め返す",
+                    f"後ろから出しても間に合わないので、逆の {other} レーンの最前線 (row {front}) に、単体でも圧力になる {name} "
+                    f"(圧力の目安 {lone_pressure(name):.0f}) を出して攻め返す",
                     [(slot, name, (LANE_COL[other], front))])
 
 
