@@ -17,6 +17,7 @@ PATCHES = {
     "result_ok": (205, 972, 335, 1025),        # 対戦結果の OK ボタン (ボタンが 1 つの画面)
     "result_ok_right": (290, 975, 420, 1028),  # 対戦結果の OK ボタン (左に「再戦」が並ぶ画面。ランク戦の後)
     "main_battle": (190, 920, 355, 995),       # メイン画面の「バトル開始」
+    "main_battle2": (190, 920, 355, 995),      # 同じ。左にデッキ、右にトロフィーの道が並ぶ配置 (ボタンが狭い)
     "main_menu_button": (468, 125, 518, 175),  # メイン画面右上の ≡
     "menu_training": (220, 338, 430, 386),     # メニュー内の「訓練キャンプ」
     "dialog_text": (150, 568, 390, 590),       # 「訓練対戦を始めますか?」
@@ -27,6 +28,7 @@ SCREENS = {
     "result": (("result_ok",), (540, 1990)),
     "result_rematch": (("result_ok_right",), (708, 2000)),            # 右の OK を押す (左の「再戦」は押さない)
     "main": (("main_battle", "main_menu_button"), (984, 300)),        # ≡ を押す
+    "main2": (("main_battle2", "main_menu_button"), (984, 300)),      # メイン画面の別の配置
     "menu": (("menu_training",), (646, 714)),
     "training_dialog": (("dialog_text", "dialog_ok"), (736, 1364)),
 }
@@ -72,7 +74,7 @@ def _is_reward(frame):
 def identify(frame):
     """画面の名前を返す: "battle" / "result" / "main" / "menu" / "training_dialog" / "reward"。不明なら None。"""
     screen = _screen(frame)
-    return "result" if screen == "result_rematch" else screen
+    return {"result_rematch": "result", "main2": "main"}.get(screen, screen)
 
 
 def _screen(frame):
@@ -110,7 +112,7 @@ def start_battle(cap, ctl, ranked=False, timeout=120.0, log=None):
             time.sleep(0.6)
             end = max(end, time.time() + 60)    # 開け進めている間は時間切れにしない
             continue
-        if screen == "main" and ranked:
+        if screen in ("main", "main2") and ranked:
             ctl.tap(*BATTLE_BUTTON)
             time.sleep(3.0)        # 対戦相手を探す画面に切り替わるのを待つ
             continue

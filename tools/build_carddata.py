@@ -16,9 +16,11 @@ URL = "https://royaleapi.github.io/cr-api-data/json/cards_stats.json"
 # 新しいカードを使うときは、ここと COSTS に足し、手札の絵を crbot/templates/<カード名>.png に置く
 DECK = {
     "skeletons": ("troop", "Skeleton", 6, 3),
+    "tombstone": ("building", "Tombstone", 8, 1),
+    "battle_ram": ("troop", "BattleRam", 6, 1),
     "valkyrie": ("troop", "Valkyrie", 5, 1),
     "goblin_cage": ("building", "GoblinCage", 6, 1),
-    "knight": ("troop", "Knight", 3, 1),
+    "knight": ("troop", "Knight", 6, 1),
     "minions": ("troop", "Minion", 3, 3),
     "arrows": ("spell", "ArrowsSpell", 3, 3),      # 矢の雨は 3 回に分けて降る
     "goblin_hut": ("building", "GoblinHut", 5, 1),
@@ -34,7 +36,8 @@ DECK = {
 COSTS = {"goblin_hut": 4, "archers": 3, "spear_goblins": 2, "goblins": 2,
          "fireball": 4, "mini_pekka": 4, "musketeer": 4, "giant": 5,
          "knight": 3, "minions": 3, "arrows": 3,
-         "valkyrie": 4, "goblin_cage": 4, "skeletons": 1}
+         "valkyrie": 4, "goblin_cage": 4, "skeletons": 1,
+         "tombstone": 3, "battle_ram": 4}
 # 見分けられる敵ユニットの種類 → (データ上のキャラ名, そのカードのコスト, 1 枚で出る体数)。
 # 相手のレベルは分からないので、レアリティごとの 3 段階目のレベルの値を目安にする
 ENEMIES = {
@@ -99,6 +102,17 @@ def main():
             "hits_air": bool(c["attacks_air"]),
             "buildings_only": bool(c["target_only_buildings"]),
         }
+    # 攻城バーバリアン: 建物へ突進して 1 回だけ体当たりし (突進中はダメージ 2 倍)、壊れるとバーバリアン 2 体が出る。
+    # データの数字のままだと「0.4 秒ごとに殴り続けるユニット」になってしまうので、実際の働きに合わせて直す:
+    # 速さは歩きと突進の中間、体力と火力には中から出るバーバリアン 2 体ぶんを足す
+    ram, barb = chars["BattleRam"], chars["Barbarian"]
+    i_ram = DECK["battle_ram"][2] - FIRST_LEVEL[ram["rarity"]]
+    i_barb = DECK["battle_ram"][2] - FIRST_LEVEL[barb["rarity"]]
+    out["battle_ram"].update({
+        "speed": 1.5, "hit_speed": barb["hit_speed"] / 1000, "damage": ram["damage_per_level"][i_ram] * 2,
+        "hp": ram["hitpoints_per_level"][i_ram] + 2 * barb["hitpoints_per_level"][i_barb],
+        "dps": round(2 * barb["damage_per_level"][i_barb] / (barb["hit_speed"] / 1000), 1),
+    })
     # ミラーは「直前に出したカードを、コスト +1 でもう一度出す」カード。中身は対戦中に決まるので、
     # ここでは名前だけ登録する (tactics.py が、直前のカードの写しとして扱う)
     out["mirror"] = {"type": "mirror", "cost": 99, "level": 8}

@@ -14,6 +14,28 @@
     "hits_air": false,
     "buildings_only": false
   },
+  "tombstone": {
+    "type": "building",
+    "cost": 3,
+    "level": 8,
+    "hp": 400,
+    "lifetime": 30.0
+  },
+  "battle_ram": {
+    "type": "troop",
+    "cost": 4,
+    "level": 6,
+    "count": 1,
+    "hp": 1444,
+    "damage": 358,
+    "hit_speed": 1.3,
+    "dps": 184.6,
+    "range": 0.5,
+    "speed": 1.5,
+    "flying": false,
+    "hits_air": false,
+    "buildings_only": true
+  },
   "valkyrie": {
     "type": "troop",
     "cost": 4,
@@ -39,12 +61,12 @@
   "knight": {
     "type": "troop",
     "cost": 3,
-    "level": 3,
+    "level": 6,
     "count": 1,
-    "hp": 834,
-    "damage": 95,
+    "hp": 1104,
+    "damage": 126,
     "hit_speed": 1.2,
-    "dps": 79.2,
+    "dps": 105.0,
     "range": 1.2,
     "speed": 1.0,
     "flying": false,

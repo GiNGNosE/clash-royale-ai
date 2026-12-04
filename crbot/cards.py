@@ -16,6 +16,8 @@ from .controller import CARD_XS
 # カードの性能表 (tools/build_carddata.py が作る)。デッキに入っていないカードも含む「使えるカード全部」の表で、
 # templates/ に絵があるカードは、デッキを入れ替えてもそのまま見分けて使える
 CARDS = json.loads((Path(__file__).parent / "carddata.json").read_text())
+_deck_file = Path(__file__).parent / "deck.json"
+DECK = set(json.loads(_deck_file.read_text())) if _deck_file.exists() else set()    # 今のデッキ (空なら制限なし)
 COSTS = {name: c["cost"] for name, c in CARDS.items()}
 SPELLS = {name for name, c in CARDS.items() if c["type"] == "spell"}
 
@@ -55,8 +57,10 @@ MIRROR_MIN = 0.8       # 額縁の一致度がこれ以上ならミラー
 
 def _load_templates():
     folder = Path(__file__).parent / "templates"
+    # 照合するのは今のデッキの 8 枚だけ (deck.json)。デッキに無いカードの絵と比べると、似た絵に化けることがある
+    # (ミラーに映った絵がゴブリンの小屋に見える、など)。deck.json が無ければ、絵のあるカード全部と比べる
     return {p.stem: _signature(np.asarray(Image.open(p).convert("RGB")))
-            for p in sorted(folder.glob("*.png")) if p.stem in CARDS}       # 性能表に無いカードは使えない
+            for p in sorted(folder.glob("*.png")) if p.stem in CARDS and (not DECK or p.stem in DECK)}
 
 
 _TEMPLATES = _load_templates()

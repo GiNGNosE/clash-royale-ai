@@ -29,6 +29,7 @@ WEIGHTS = {
     "support_tank": 0.8,     # 前にいる盾役の後ろに補助を付ける
     "tank_in_front": 0.8,    # 橋に近づいた補助の前に盾役を置く
     "bridge_push": 0.7,      # 橋前から盾役と補助を続けて出す
+    "pressure_push": 0.6,    # 単体でも圧力になる足の速いカードを、橋前から出して攻めを始める
     "tank_push": 0.6,        # 盾役を後ろから出して攻めを始める
     "build": 0.5,            # 余裕があるときに建物を置いておく
     "cycle_hand": 0.35,      # 使い道の無いカードで手札が詰まっているとき、安いカードを出して回す
@@ -100,14 +101,14 @@ FINISHER_MIN_HP = 10          # 呪文で仕留めにいくタワーの残り HP
 TOWER_BUSY_SEC = 4.0          # タワーがこの秒数以内に HP を減らしていたら、誰かが殴っている最中とみなす
 ENEMY_TANKS = {"giant"}       # 盾役として前を歩く敵 (建物しか狙わないので、こちらのユニットは殴られない)
 INCOMING_ROW = 8              # 敵がこの row より手前 (こちら寄り) にいたら「向かってきている」とみなす
-OFFENSE = {"support_tank", "tank_in_front", "bridge_push", "tank_push", "avoid_leak"}
+OFFENSE = {"support_tank", "tank_in_front", "bridge_push", "tank_push", "pressure_push", "cycle_hand", "avoid_leak"}
 # 守りの「足りているか」の目安。経験則なので、後で対戦結果や人の評価から調整する対象
 TOWER_DPS = 60                # プリンセスタワーが 1 秒に与えるダメージのおおよそ
 ACCEPT_CLEAR_SEC = 8.0        # タワー + 出してある守りで、敵をこの秒数以内に倒しきれるなら追加は出さない
 DEFENDER_LIFE = 8.0           # 守りに出したユニットを「まだ守っている」とみなす秒数
 PULL_TILE = {"left": (8, 21), "right": (9, 21)}   # 誘導用の建物を置く場所 (中央、川から 4 マス)
 PULL_FROM_ROW = 15            # 敵の盾役がこの row まで来たら誘導の建物を置く (橋を渡る頃)
-BUILD_ELIXIR = 9              # 相手が動いていないときに建物を置いておくエリクサー
+BUILD_ELIXIR = 7              # 相手が動いていないときに建物を置いておくエリクサー
 RANGED_MIN = 3.0              # 射程がこれ以上のユニットは「遠距離」として、敵から離して置く
 RANGE_MARGIN = 1.0            # 射程ぎりぎりではなく、これだけ内側に置く (敵が動いても届くように)
 HOME = (8.5, 27.0)            # 自分のキングタワーの前。遠距離はここへ向かう方向に下げて置く
@@ -121,6 +122,8 @@ LEVEL_BONUS = 0.08            # カードのレベルが平均より 1 高いご
 PRESSURE_MIN = 100            # 単体で橋前に出してよいのは、圧力の目安がこれ以上のカードだけ
 MIRROR_MIN_COST = 3           # ミラーで写すのは、コストがこれ以上のカードだけ (上乗せ 1 が 3 割強までで済む)
 MIRROR_ANY_ELIXIR = 9         # エリクサーがここまで貯まっていれば、安いカードでも写してよい
+SECOND_BUILDING_ELIXIR = 9    # 建物が 1 つ残っているときに、2 つ目を置いておくエリクサー
+BUILDING_DEFEND_THREAT = 3.0  # 地上の攻めの脅威がこれ以上なら、建物を置いて受け止める
 MAX_BUILDINGS = 2             # 同時に置いておく自分の建物の上限
 BUILDING_GAP_SEC = 8.0        # 誘導の建物を続けて置くときの間隔 (秒)
 DEAD_HAND = 2                 # 手札のうち今は使い道の無いカードがこの枚数以上なら、安いカードを出して手札を回す
@@ -718,6 +721,29 @@ def tank_push(ctx):
                     [(slot, name, (col, BACK_ROW))])
 
 
+def pressure_push(ctx):
+    """単体でも圧力になるカード (足が速い / 建物へまっすぐ向かう、火力があり処理に手間がかかる) で攻めを始める。
+
+    遅い盾役は後ろから出して補助を貯めるが、足の速いカードは後ろから出す意味が薄いので、最前線から出す。
+    相手のユニットが近くにいない、守りのエリクサーを残せる、同じカードがまだ場にいない、が条件。
+    """
+    if ctx.elixir < PUSH_ELIXIR:
+        return None
+    cards = [(s, n) for s, n in ctx.ready_offense("troop")
+             if lone_pressure(n) >= PRESSURE_MIN and not is_soaker(n)]
+    if not cards:
+        return None
+    slot, name = max(cards, key=lambda sn: lone_pressure(sn[1]))
+    lane = ctx.push_lane()
+    front = front_row(ctx, lane)
+    if enemy_near(ctx, LANE_COL[lane], front) or any(real_name(n) == real_name(name) for n, _, _ in ctx.own.active(ctx.now)):
+        return None
+    return Proposal("pressure_push", WEIGHTS["pressure_push"] * lone_pressure(name) / 150,
+                    f"エリクサー {ctx.elixir}。{name} は単体でも圧力になる (圧力の目安 {lone_pressure(name):.0f}、"
+                    f"速さ {CARDS[name]['speed']:.1f} タイル/秒)。{lane} レーンの最前線 (row {front}) から出して攻めを始める",
+                    [(slot, name, (LANE_COL[lane], front))])
+
+
 def bridge_push(ctx):
     """橋前から盾役と補助を続けて出す。両方ぶんのエリクサーがあるときだけ。"""
     if ctx.elixir < PUSH_ELIXIR:
@@ -846,16 +872,31 @@ def pull_building(ctx):
     if not buildings or ctx.own.buildings_alive(ctx.now) >= MAX_BUILDINGS or (since is not None and since < BUILDING_GAP_SEC):
         return None                  # 建物は 2 つまで。置いたばかりなら、その建物が引き寄せている最中
     tanks = [u for u in ctx.enemies if u["type"] in ENEMY_TANKS and u["tile"][1] >= PULL_FROM_ROW]
-    if not tanks:
+    if tanks:
+        front = max(tanks, key=lambda u: u["tile"][1])
+        if front["tile"][1] > 22:
+            return None              # もうタワーのそば。今から置いても引き寄せられない
+        lane = lane_of(front["tile"][0])
+        slot, name = buildings[0]
+        return Proposal("pull_building", WEIGHTS["pull_building"],
+                        f"誘導: {lane} レーンから {front['type']} (建物しか狙わない) が来ている。中央の {PULL_TILE[lane]} に "
+                        f"{name} を置いて引き寄せ、両方のタワーの射程の中を歩かせる",
+                        [(slot, name, PULL_TILE[lane])], lanes=(lane,))
+    # 建物狙いでなくても、地上の敵は近くの建物に寄ってくる。橋を渡ってくる地上の攻めには、
+    # 中央に建物を置いて受け止める (敵が建物を殴っている間、両方のタワーが撃てる。墓石や檻は壊れると中から兵が出る)
+    ground = [u for u in attackers(ctx) if u["type"] not in ENEMY_FLYING and PULL_FROM_ROW <= u["tile"][1] <= 20]
+    threat = sum(ENEMY_THREAT.get(u["type"], 2.0) for u in ground)
+    if not ground or threat < BUILDING_DEFEND_THREAT:
         return None
-    front = max(tanks, key=lambda u: u["tile"][1])
-    if front["tile"][1] > 22:
-        return None                  # もうタワーのそば。今から置いても引き寄せられない
-    lane = lane_of(front["tile"][0])
-    slot, name = buildings[0]
-    return Proposal("pull_building", WEIGHTS["pull_building"],
-                    f"誘導: {lane} レーンから {front['type']} (建物しか狙わない) が来ている。中央の {PULL_TILE[lane]} に "
-                    f"{name} を置いて引き寄せ、両方のタワーの射程の中を歩かせる",
+    lane = lane_of(max(ground, key=lambda u: u["tile"][1])["tile"][0])
+    affordable = [(s, n) for s, n in buildings if CARDS[n]["cost"] <= threat + 1]
+    if not affordable:
+        return None
+    slot, name = min(affordable, key=lambda sn: CARDS[sn[1]]["cost"])
+    kinds = ", ".join(sorted({u["type"] for u in ground}))
+    return Proposal("pull_building", WEIGHTS["defend"] * (0.6 + 0.2 * threat) * 1.1,
+                    f"{lane} レーンから地上の敵 ({kinds}、脅威 {threat:.1f}) が橋を渡ってくる。中央の {PULL_TILE[lane]} に "
+                    f"{name} (コスト {CARDS[name]['cost']}) を置いて受け止め、両方のタワーの射程の中で戦わせる",
                     [(slot, name, PULL_TILE[lane])], lanes=(lane,))
 
 
@@ -867,7 +908,7 @@ def build(ctx):
     alive = ctx.own.buildings_alive(ctx.now)
     # 1 つ目は余裕があれば置く。2 つ目は、エリクサーが満タンで手札に建物が残っているときだけ
     # (建物が 2 枚あるデッキで、片方が手札に居座って回らなくなるのを防ぐ)
-    if alive >= MAX_BUILDINGS or (alive == 1 and ctx.elixir < LEAK_ELIXIR):
+    if alive >= MAX_BUILDINGS or (alive == 1 and ctx.elixir < SECOND_BUILDING_ELIXIR):
         return None
     lane = ctx.push_lane()
     slot, name = buildings[0]
@@ -1069,7 +1110,7 @@ def counter_pressure(ctx):
 
 
 TACTICS = [spell_finisher, pull_building, defend_center, assist, defend, cycle, counter_pressure, spell_value, support_tank,
-           tank_in_front, build, bridge_push, tank_push, cycle_hand, avoid_leak]
+           tank_in_front, build, bridge_push, pressure_push, tank_push, cycle_hand, avoid_leak]
 
 
 def free_tile(col, row):
