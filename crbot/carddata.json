@@ -2,6 +2,7 @@
   "skeletons": {
     "type": "troop",
     "cost": 1,
+    "level": 6,
     "count": 3,
     "hp": 51,
     "damage": 51,
@@ -16,6 +17,7 @@
   "valkyrie": {
     "type": "troop",
     "cost": 4,
+    "level": 5,
     "count": 1,
     "hp": 1089,
     "damage": 152,
@@ -30,12 +32,14 @@
   "goblin_cage": {
     "type": "building",
     "cost": 4,
+    "level": 6,
     "hp": 465,
     "lifetime": 20.0
   },
   "knight": {
     "type": "troop",
     "cost": 3,
+    "level": 3,
     "count": 1,
     "hp": 834,
     "damage": 95,
@@ -50,6 +54,7 @@
   "minions": {
     "type": "troop",
     "cost": 3,
+    "level": 3,
     "count": 3,
     "hp": 108,
     "damage": 55,
@@ -64,6 +69,7 @@
   "arrows": {
     "type": "spell",
     "cost": 3,
+    "level": 3,
     "damage": 174,
     "tower_damage": 52,
     "radius": 1.4
@@ -71,12 +77,14 @@
   "goblin_hut": {
     "type": "building",
     "cost": 4,
+    "level": 5,
     "hp": 484,
     "lifetime": 29.0
   },
   "archers": {
     "type": "troop",
     "cost": 3,
+    "level": 8,
     "count": 2,
     "hp": 229,
     "damage": 81,
@@ -91,6 +99,7 @@
   "spear_goblins": {
     "type": "troop",
     "cost": 2,
+    "level": 4,
     "count": 3,
     "hp": 69,
     "damage": 42,
@@ -105,6 +114,7 @@
   "goblins": {
     "type": "troop",
     "cost": 2,
+    "level": 4,
     "count": 4,
     "hp": 105,
     "damage": 62,
@@ -119,6 +129,7 @@
   "giant": {
     "type": "troop",
     "cost": 5,
+    "level": 5,
     "count": 1,
     "hp": 2335,
     "damage": 145,
@@ -133,6 +144,7 @@
   "mini_pekka": {
     "type": "troop",
     "cost": 4,
+    "level": 4,
     "count": 1,
     "hp": 706,
     "damage": 374,
@@ -147,6 +159,7 @@
   "musketeer": {
     "type": "troop",
     "cost": 4,
+    "level": 5,
     "count": 1,
     "hp": 411,
     "damage": 124,
@@ -161,12 +174,14 @@
   "fireball": {
     "type": "spell",
     "cost": 4,
+    "level": 3,
     "damage": 325,
     "tower_damage": 98,
     "radius": 2.5
   },
   "mirror": {
     "type": "mirror",
-    "cost": 99
+    "cost": 99,
+    "level": 8
   }
 }

@@ -115,6 +115,7 @@ SWARM_SIZE = 3                # これ以上固まっていたら群れとみな
 QUIET_MAX_THREAT = 2.0        # 場の敵ユニットの脅威の合計がこれ未満なら「相手は仕掛けてきていない」
 SLOW_KILL_SEC = 25.0          # 敵を倒しきるのにこれより長くかかるカードは、守りの役に立たないとみなす
 ASSIST_REACH = 3              # 援護を出すのは、戦っている場所が置ける最前線からこのマス数以内のときだけ
+LEVEL_BONUS = 0.08            # カードのレベルが平均より 1 高いごとに、そのカードを使う案の点数に足す割合
 PRESSURE_MIN = 100            # 単体で橋前に出してよいのは、圧力の目安がこれ以上のカードだけ
 MIRROR_MIN_COST = 3           # ミラーで写すのは、コストがこれ以上のカードだけ (上乗せ 1 が 3 割強までで済む)
 MIRROR_ANY_ELIXIR = 9         # エリクサーがここまで貯まっていれば、安いカードでも写してよい
@@ -137,6 +138,22 @@ def lane_of(col):
 def real_name(name):
     """ミラーなら、いま写しているカードの名前。それ以外はそのまま。"""
     return CARDS[name].get("mirror_of", name)
+
+
+_DECK_NOW = set()      # 今のデッキのカード名 (decide が毎回更新する)
+
+
+def level_factor(name):
+    """カードのレベルが、使えるカード全体の平均よりどれだけ高いかに応じた点数の倍率。
+    レベルが高いカードほど同じコストで強い (相手より数値で勝ちやすい) ので、そのカードを使う案を選びやすくする。
+    ミラーは写したカードより 1 レベル高く出る。"""
+    # 比べる相手は今のデッキのカード (この試合で手札に見えたもの)。まだ見えていなければ、使えるカード全部
+    names = [n for n in _DECK_NOW if n != "mirror"] or [n for n in CARDS if n != "mirror"]
+    levels = [CARDS[n]["level"] for n in names if "level" in CARDS[n]]
+    if not levels or "level" not in CARDS[name]:
+        return 1.0
+    level = CARDS[name]["level"] + (1 if CARDS[name].get("mirror_of") else 0)
+    return 1.0 + LEVEL_BONUS * (level - sum(levels) / len(levels))
 
 
 def set_mirror(own, elixir=0):
@@ -945,9 +962,11 @@ def assist(ctx):
             continue                 # 戦っている場所が、置ける最前線より遠い。今から橋前に出しても着く前に終わっていて、
                                      # 守り向きのカードを単体で敵陣に歩かせるだけになる
         if CARDS[name]["range"] >= RANGED_MIN:
-            col, row = ranged_tile(name, cx, cy)
-            tile = (col, max(row, front))
-            how = f"射程 {CARDS[name]['range']:.0f} が届く {tile} に置いて、味方の後ろから撃たせる"
+            # 戦っている場所から、射程ぶんだけ自陣側に下がった位置 (同じレーン)。
+            # 守りのときのようにタワーの横まで下げると、射程が届かず歩いている間に味方がやられる
+            row = min(max(cy + int(CARDS[name]["range"] - RANGE_MARGIN), front), 31)
+            tile = (min(max(cx, 1), 16), row)
+            how = f"戦っている場所から射程 {CARDS[name]['range']:.0f} ぶん手前の {tile} に置いて、味方の後ろからすぐ撃たせる"
         else:
             tile = (cx, max(cy, front))
             how = f"敵のいる {tile} に直接当てる" if cy >= front else f"置ける最前線の {tile} に出して、早く届かせる"
@@ -1067,6 +1086,8 @@ def reserve(ctx):
 def decide(ctx):
     """全戦術の案を集めて (採用する案 or None, 全案の一覧) を返す。"""
     ctx.own.see_hand(ctx.hand)
+    _DECK_NOW.clear()
+    _DECK_NOW.update(ctx.own.deck)
     set_mirror(ctx.own, ctx.elixir)
     ctx.held = held = reserve(ctx)
     proposals = [p for p in (t(ctx) for t in TACTICS) if p is not None]
@@ -1081,6 +1102,8 @@ def decide(ctx):
         proposals = kept
     for p in proposals:
         p.plays = [(slot, name, free_tile(*tile) if is_troop(name) else tile) for slot, name, tile in p.plays]
+        if p.plays:                  # レベルの高いカードを使う案ほど点数を上げる
+            p.score *= sum(level_factor(name) for _, name, _ in p.plays) / len(p.plays)
     proposals.sort(key=lambda p: -p.score)
     if proposals:
         for _, name, _tile in proposals[0].plays:

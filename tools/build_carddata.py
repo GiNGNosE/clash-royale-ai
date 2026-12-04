@@ -69,7 +69,7 @@ def main():
         if kind == "building":
             b = buildings[name]
             i = level - FIRST_LEVEL[b["rarity"]]
-            out[key] = {"type": "building", "cost": COSTS[key], "hp": b["hitpoints_per_level"][i],
+            out[key] = {"type": "building", "cost": COSTS[key], "level": level, "hp": b["hitpoints_per_level"][i],
                         "lifetime": b["life_time"] / 1000}
             continue
         if kind == "spell":
@@ -77,7 +77,7 @@ def main():
             i = level - FIRST_LEVEL[p["rarity"]]
             damage = p["damage_per_level"][i] * count
             out[key] = {
-                "type": "spell", "cost": COSTS[key], "damage": damage,
+                "type": "spell", "cost": COSTS[key], "level": level, "damage": damage,
                 "tower_damage": round(damage * (100 + p["crown_tower_damage_percent"]) / 100),
                 "radius": p["radius"] / 1000,
             }
@@ -89,7 +89,7 @@ def main():
         else:
             damage = c["damage_per_level"][i]
         out[key] = {
-            "type": "troop", "cost": COSTS[key], "count": count,
+            "type": "troop", "cost": COSTS[key], "level": level, "count": count,
             "hp": c["hitpoints_per_level"][i], "damage": damage,
             "hit_speed": c["hit_speed"] / 1000,
             "dps": round(damage / (c["hit_speed"] / 1000) * count, 1),
@@ -101,7 +101,7 @@ def main():
         }
     # ミラーは「直前に出したカードを、コスト +1 でもう一度出す」カード。中身は対戦中に決まるので、
     # ここでは名前だけ登録する (tactics.py が、直前のカードの写しとして扱う)
-    out["mirror"] = {"type": "mirror", "cost": 99}
+    out["mirror"] = {"type": "mirror", "cost": 99, "level": 8}
     path = Path(__file__).parent.parent / "crbot" / "carddata.json"
     path.write_text(json.dumps(out, indent=2) + "\n")
     print(f"wrote {path}")
