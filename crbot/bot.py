@@ -281,7 +281,7 @@ def main():
         played, failed = run(cap, ctl, match_log=match_log)
         crowns = wait_result(cap)
         match_log.end(crowns)
-        learning.update_exchange(match_log.damage("enemy"), match_log.spent)
+        learning.update_exchange(match_log.damage("enemy"), match_log.spent, crowns)
         print(f"王冠 (自分, 相手): {crowns}")
         print(f"対戦終了: {played} 枚出した / {failed} 回出せなかった")
         print(f"与えたダメージ {match_log.damage('enemy')} / 受けたダメージ {match_log.damage('own')}")

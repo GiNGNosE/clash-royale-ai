@@ -104,8 +104,11 @@ def damage_per_elixir(data=None):
     return data.get("exchange", {}).get("damage_per_elixir", DAMAGE_PER_ELIXIR_START)
 
 
-def update_exchange(damage_dealt, elixir_spent):
-    """1 試合ぶんの「与えたタワーダメージ / 使ったエリクサー」で換算を更新して、更新後の値を返す。"""
+def update_exchange(damage_dealt, elixir_spent, crowns=None):
+    """1 試合ぶんの「与えたタワーダメージ / 使ったエリクサー」で換算を更新して、更新後の値を返す。
+    王冠を取っているのに与えたダメージが 0 の試合は、敵タワーの HP を読めていなかった試合なので数えない。"""
+    if crowns and crowns[0] > 0 and not damage_dealt:
+        return damage_per_elixir()
     data = load()
     ex = {"damage_per_elixir": DAMAGE_PER_ELIXIR_START, "matches": 0, "damage": 0, "elixir": 0,
           **data.get("exchange", {})}

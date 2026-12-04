@@ -57,7 +57,7 @@ def main():
                     reload_code()
             crowns = menu.wait_result(cap)
             match_log.end(crowns)
-            rate = learning.update_exchange(match_log.damage("enemy"), match_log.spent)
+            rate = learning.update_exchange(match_log.damage("enemy"), match_log.spent, crowns)
             print(f"[{i}/{matches}] 王冠 {crowns}, {played} 枚配置, 与ダメージ {match_log.damage('enemy')}, "
                   f"被ダメージ {match_log.damage('own')}, "
                   f"換算 {rate:.0f} ダメージ/エリクサー, ログ {match_log.path}", flush=True)
