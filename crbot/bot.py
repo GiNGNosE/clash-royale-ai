@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 from .capture import Capture
-from .cards import read_hand
+from .cards import read_hand, slot_art
 from .controller import Controller
 from .matchlog import MatchLog
 from .menu import wait_result
@@ -32,6 +32,8 @@ SAME_UNIT_DIST = 1.5              # 着弾前後で、同じ種類の敵がこ�
 # (敵ユニットの見本を増やしたり、後から試合を見返したりするため)
 FRAME_DIR = os.environ.get("CRBOT_FRAMES")
 FRAME_EVERY_SEC = 0.3
+UNKNOWN_CARD_SEC = 5.0            # 手札のスロットがこの秒数見分けられなければ、知らないカードとみなす
+UNKNOWN_CARD_DIR = Path("unknown_cards")
 
 
 def wait_battle(cap, timeout=120.0):
@@ -128,6 +130,7 @@ def run(cap, ctl, log=print, match_log=None):
     last_elixir = 0
     pending_spells = []      # 撃った呪文のうち、結果をまだ確かめていないもの
     defenses = {}            # レーン → 進行中の防衛 (敵が自陣に入ってから消えるまで)
+    unknown_since, unknown_saved = {}, set()    # 手札の、見分けられないスロット
     frame_dir, next_frame = None, 0.0
     if FRAME_DIR:
         frame_dir = Path(FRAME_DIR) / time.strftime("%Y%m%d-%H%M%S")
@@ -136,6 +139,18 @@ def run(cap, ctl, log=print, match_log=None):
         elixir = read_elixir(cap.frame)
         now = time.time()
         hand = read_hand(cap.frame)
+        # 知らないカードが手札にある (デッキを入れ替えた): 絵を保存して知らせる。名前を付けて
+        # templates/ に置き、tools/build_carddata.py の一覧に足せば、次の試合から使える
+        for slot, (name, _) in enumerate(hand):
+            if name is not None or elixir is None:
+                unknown_since.pop(slot, None)
+            elif now - unknown_since.setdefault(slot, now) > UNKNOWN_CARD_SEC and slot not in unknown_saved:
+                unknown_saved.add(slot)
+                from PIL import Image
+                UNKNOWN_CARD_DIR.mkdir(exist_ok=True)
+                path = UNKNOWN_CARD_DIR / f"{time.strftime('%Y%m%d-%H%M%S')}-slot{slot}.png"
+                Image.fromarray(slot_art(cap.frame, slot)).save(path)
+                print(f"手札に知らないカードがあります (スロット {slot + 1})。絵を保存しました: {path}", flush=True)
         if elixir is None and any(name for name, _ in hand):
             # 手札は見えているのにバーが読めない: 満タンの表示がバーに重なっている
             elixir = 10 if last_elixir >= 9 else last_elixir

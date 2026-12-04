@@ -4,6 +4,7 @@ templates/ にあるカード画像 (対戦中の手札から切り出したも�
 エリクサーが足りないカードは白黒表示になるので、形は白黒同士で比べ、
 出せるかどうかは色の濃さで判定する。
 """
+import json
 from pathlib import Path
 
 import numpy as np
@@ -12,12 +13,11 @@ from PIL import Image
 from .capture import SCALE
 from .controller import CARD_XS
 
-# カード名 → コスト。デッキを変えたら templates/ の画像とここを更新する
-COSTS = {
-    "goblin_hut": 4, "archers": 3, "spear_goblins": 2, "goblins": 2,
-    "fireball": 4, "mini_pekka": 4, "musketeer": 4, "giant": 5,
-}
-SPELLS = {"fireball"}
+# カードの性能表 (tools/build_carddata.py が作る)。デッキに入っていないカードも含む「使えるカード全部」の表で、
+# templates/ に絵があるカードは、デッキを入れ替えてもそのまま見分けて使える
+CARDS = json.loads((Path(__file__).parent / "carddata.json").read_text())
+COSTS = {name: c["cost"] for name, c in CARDS.items()}
+SPELLS = {name for name, c in CARDS.items() if c["type"] == "spell"}
 
 # カードの絵の範囲 (実画面座標)。下端のコスト表示は含めない
 ART_Y0, ART_Y1 = 2024, 2184
@@ -39,7 +39,7 @@ def _signature(rgb):
 def _load_templates():
     folder = Path(__file__).parent / "templates"
     return {p.stem: _signature(np.asarray(Image.open(p).convert("RGB")))
-            for p in sorted(folder.glob("*.png"))}
+            for p in sorted(folder.glob("*.png")) if p.stem in CARDS}       # 性能表に無いカードは使えない
 
 
 _TEMPLATES = _load_templates()
@@ -68,6 +68,12 @@ def read_slot(frame, slot):
     a = art.astype(int)
     saturation = (a.max(axis=2) - a.min(axis=2)).mean()
     return name, bool(saturation >= READY_SATURATION)
+
+
+def slot_score(frame, slot):
+    """スロットの絵が、知っているカードのどれかにどれだけ似ているか (0-1)。知らないカードを見つけるのに使う。"""
+    return max(float(_signature(slot_art(frame, slot, dx, dy)) @ t)
+               for dx, dy in SHIFTS for t in _TEMPLATES.values())
 
 
 def read_hand(frame):

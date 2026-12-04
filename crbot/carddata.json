@@ -1,4 +1,39 @@
 {
+  "knight": {
+    "type": "troop",
+    "cost": 3,
+    "count": 1,
+    "hp": 834,
+    "damage": 95,
+    "hit_speed": 1.2,
+    "dps": 79.2,
+    "range": 1.2,
+    "speed": 1.0,
+    "flying": false,
+    "hits_air": false,
+    "buildings_only": false
+  },
+  "minions": {
+    "type": "troop",
+    "cost": 3,
+    "count": 3,
+    "hp": 108,
+    "damage": 55,
+    "hit_speed": 1.0,
+    "dps": 165.0,
+    "range": 1.6,
+    "speed": 1.5,
+    "flying": true,
+    "hits_air": true,
+    "buildings_only": false
+  },
+  "arrows": {
+    "type": "spell",
+    "cost": 3,
+    "damage": 174,
+    "tower_damage": 52,
+    "radius": 1.4
+  },
   "goblin_hut": {
     "type": "building",
     "cost": 4,

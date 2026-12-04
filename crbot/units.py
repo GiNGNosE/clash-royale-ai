@@ -307,7 +307,7 @@ class EnemyTracker:
             if t["river"] >= 2 and not data.get("flying", False):
                 score *= self.FLY_FACTOR
             if building:
-                score *= 3.0 if still else (0.05 if t["moved"] > 1.0 else 1.0)
+                score *= 3.0 if still else (0.05 if t["moved"] > 0.6 else 1.0)    # 建物は動かない
             scored.append((name, score))
         scored.sort(key=lambda kv: -kv[1])
         return scored + [("unknown", 0.0)]
