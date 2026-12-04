@@ -225,6 +225,7 @@ def run(cap, ctl, log=print, match_log=None):
 
         ctx = tactics.Context(now=now, elixir=elixir, hand=hand, towers=dict(towers.hp),
                               enemies=[u for u in units if u["side"] == "enemy"], own=own,
+                              own_seen=[u for u in units if u["side"] == "own"],
                       last_defend=last_defend, tower_hit=tower_hit)
         choice, candidates = tactics.decide(ctx)
         loops, loop_time = loops + 1, loop_time + (time.time() - now)
@@ -248,7 +249,7 @@ def run(cap, ctl, log=print, match_log=None):
                     "radius": tactics.CARDS[name]["radius"], "towers": dict(towers.hp),
                     "impact": time.time() + tactics.spell_flight(name, col + 0.5, row + 0.5) - tactics.CAST_DELAY,
                 })
-            if ok and choice.tactic in ("defend", "pull_building"):
+            if ok and choice.tactic in ("defend", "assist", "cycle", "pull_building"):
                 for lane in choice.lanes or (tactics.lane_of(col),):
                     ep = defenses.setdefault(lane, {"lane": lane, "start": now, "seen": now, "threat": 0.0,
                                                     "spent": 0, "cards": [], "towers": dict(towers.hp),
@@ -257,7 +258,7 @@ def run(cap, ctl, log=print, match_log=None):
                     ep["cards"].append(name)
             if ok:
                 own.add(name, col, row, time.time())
-                for lane in choice.lanes or ((tactics.lane_of(col),) if choice.tactic == "defend" else ()):
+                for lane in choice.lanes or ((tactics.lane_of(col),) if choice.tactic in ("defend", "assist") else ()):
                     last_defend[lane] = time.time()
             if match_log:
                 match_log.action(name, slot, (col, row), before, after, ok, tactic=choice.tactic,

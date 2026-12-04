@@ -22,6 +22,7 @@ WEIGHTS = {
     "spell_finisher": 5.0,   # 呪文で届くタワーを仕留める
     "pull_building": 1.6,    # 建物しか狙わない敵 (ジャイアントなど) を、中央に置いた建物へ誘導する
     "defend": 1.0,           # 自陣に入ってきた敵を止める
+    "assist": 1.1,           # 敵に殴られている味方ユニットの所へ、援護を直接出す
     "cycle": 1.0,            # 守れるカードが手札に無いとき、安いカードを出して次の守りのカードを引く
     "counter_pressure": 0.9, # 守れるカードが手札に無いとき、逆サイドに攻めを仕掛ける
     "spell_value": 0.9,      # 呪文のコスト以上の敵をまとめて消せるときに撃つ
@@ -113,6 +114,8 @@ SWARM_SIZE = 3                # これ以上固まっていたら群れとみな
 QUIET_MAX_THREAT = 2.0        # 場の敵ユニットの脅威の合計がこれ未満なら「相手は仕掛けてきていない」
 SLOW_KILL_SEC = 25.0          # 敵を倒しきるのにこれより長くかかるカードは、守りの役に立たないとみなす
 CYCLE_MAX_COST = 3            # 手札を回すために出してよいカードのコストの上限
+FIGHT_RADIUS = 3.0            # ダメージを受けている味方からこの距離以内の敵を「その味方と戦っている敵」とみなす
+ASSIST_COOLDOWN = 2.5         # 同じレーンに援護を続けて出すときの間隔 (秒)
 COUNTER_COOLDOWN = 4.0        # 逆サイドへの攻め・手札回しを続けて出すときの間隔 (秒)
 LINGER_SEC = 10.0             # 敵タワーに着いた後、ユニットが生きているとみなす秒数
 
@@ -142,10 +145,18 @@ def board_quiet(ctx):
 
 
 def effective_defenders(names, targets):
-    """カード名の一覧のうち、targets を守るのに役立つもの。攻撃が届き、こちらのユニットを相手にでき、
-    倒しきるまでが長すぎないカード。"""
-    return [n for n in names if n and is_troop(n) and not CARDS[n]["buildings_only"]
-            and kill_time(n, targets) <= SLOW_KILL_SEC]
+    """カード名の一覧のうち、targets を守るのに役立つもの: こちらのユニットを相手にでき、
+    攻撃が届く敵 (飛んでいる敵には対空できるカードだけ) が、脅威の半分以上を占めるカード。"""
+    total = sum(ENEMY_THREAT.get(u["type"], 2.0) for u in targets)
+    out = []
+    for n in names:
+        if not n or not is_troop(n) or CARDS[n]["buildings_only"]:
+            continue
+        reach = sum(ENEMY_THREAT.get(u["type"], 2.0) for u in targets
+                    if CARDS[n]["hits_air"] or u["type"] not in ENEMY_FLYING)
+        if reach >= 0.5 * total:
+            out.append(n)
+    return out
 
 
 def tank_fit(name):
@@ -297,6 +308,7 @@ class Context:
     last_defend: dict = field(default_factory=dict)    # レーン → 最後に守りを出した時刻
     tower_hit: dict = field(default_factory=dict)      # タワー名 → 最後に HP が減った時刻
     held: tuple = None                                 # 守り用に取っておくカード (名前, コスト, 理由)
+    own_seen: list = field(default_factory=list)       # 画面に見えている自分のユニット (ダメージを受けたものだけ見える)
 
     def ready(self, kind=None):
         """今出せるカード: [(スロット, カード名), ...]。kind は "troop" か "spell"。"""
@@ -791,6 +803,53 @@ def avoid_leak(ctx):
     return None
 
 
+def assist(ctx):
+    """味方ユニットが敵を引き受けて戦っている (ダメージを受けている) とき、その場へ援護を直接出す。
+
+    タワーの前まで引きつけて守るのは、味方がまだ誰もいないときの話。味方がすでに敵のタゲを取っているなら、
+    やられる前に加勢した方が、その味方ごと生かせる。近接は敵のいる場所へ、遠距離は射程ぶん手前に置く。
+    """
+    best = None
+    for lane in ("left", "right"):
+        if ctx.now - ctx.last_defend.get(lane, -99) < ASSIST_COOLDOWN:
+            continue
+        mine = [u for u in ctx.own_seen if lane_of(u["tile"][0]) == lane]
+        fight = [e for e in attackers(ctx) if lane_of(e["tile"][0]) == lane and any(
+            ((e["pos"][0] - m["pos"][0]) ** 2 + (e["pos"][1] - m["pos"][1]) ** 2) ** 0.5 <= FIGHT_RADIUS for m in mine)]
+        if not fight:
+            continue
+        targets = [e for e in fight if e["type"] not in ENEMY_TANKS] or fight
+        threat = sum(ENEMY_THREAT.get(u["type"], 2.0) for u in fight)
+        enemy_hp = sum(ENEMY_HP.get(u["type"], 600) for u in targets)
+        have = sum(CARDS[n]["dps"] for n in ctx.own.defending(lane, ctx.now))
+        accept = learning.defense(main_type(fight), LEARNED)["accept_clear_sec"]
+        if have and enemy_hp / have <= accept:
+            continue                 # さっき出した援護で足りている
+        names = effective_defenders([n for _, n in ctx.ready("troop")], targets)
+        pool = [(s, n) for s, n in ctx.ready("troop") if n in names and CARDS[n]["cost"] <= threat + 1]
+        if not pool:
+            continue
+        slot, name = min(pool, key=lambda sn: (kill_time(sn[1], targets), CARDS[sn[1]]["cost"]))
+        cx = int(sum(u["pos"][0] for u in targets) / len(targets))
+        cy = int(sum(u["pos"][1] for u in targets) / len(targets))
+        front = front_row(ctx, lane)
+        if CARDS[name]["range"] >= RANGED_MIN:
+            col, row = ranged_tile(name, cx, cy)
+            tile = (col, max(row, front))
+            how = f"射程 {CARDS[name]['range']:.0f} が届く {tile} に置いて、味方の後ろから撃たせる"
+        else:
+            tile = (cx, max(cy, front))
+            how = f"敵のいる {tile} に直接当てる" if cy >= front else f"置ける最前線の {tile} に出して、早く届かせる"
+        kinds = ", ".join(sorted({u["type"] for u in fight}))
+        p = Proposal("assist", WEIGHTS["assist"] * (0.6 + 0.2 * threat),
+                     f"{lane} レーンで味方が敵 {len(fight)} 体 ({kinds}、脅威 {threat:.1f}) のタゲを取って戦っている。"
+                     f"やられる前に {name} (コスト {CARDS[name]['cost']}) で援護する。{how}",
+                     [(slot, name, tile)], lanes=(lane,))
+        if best is None or p.score > best.score:
+            best = p
+    return best
+
+
 def _cannot_defend(ctx):
     """守れるカードが手札に無い攻めを受けているか。受けていれば (攻められているレーン, 敵の一覧, 脅威) を返す。"""
     incoming = [u for u in attackers(ctx) if u["tile"][1] >= INCOMING_ROW]
@@ -854,7 +913,7 @@ def counter_pressure(ctx):
                     [(slot, name, (LANE_COL[other], front))])
 
 
-TACTICS = [spell_finisher, pull_building, defend_center, defend, cycle, counter_pressure, spell_value, support_tank,
+TACTICS = [spell_finisher, pull_building, defend_center, assist, defend, cycle, counter_pressure, spell_value, support_tank,
            tank_in_front, build, bridge_push, tank_push, avoid_leak]
 
 
@@ -912,7 +971,7 @@ def decide(ctx):
                 ctx.own.note_building(name, ctx.now)
     if proposals and proposals[0].tactic in ("cycle", "counter_pressure"):
         ctx.own.last_counter = ctx.now
-    if proposals and proposals[0].tactic == "defend":
+    if proposals and proposals[0].tactic in ("defend", "assist"):
         for _, name, (col, _row) in proposals[0].plays:
             if is_troop(name):
                 for lane in proposals[0].lanes or (lane_of(col),):
