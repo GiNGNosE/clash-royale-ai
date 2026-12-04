@@ -114,6 +114,8 @@ HOME = (8.5, 27.0)            # 自分のキングタワーの前。遠距離は
 SWARM_SIZE = 3                # これ以上固まっていたら群れとみなして範囲呪文を考える
 QUIET_MAX_THREAT = 2.0        # 場の敵ユニットの脅威の合計がこれ未満なら「相手は仕掛けてきていない」
 SLOW_KILL_SEC = 25.0          # 敵を倒しきるのにこれより長くかかるカードは、守りの役に立たないとみなす
+MIRROR_MIN_COST = 3           # ミラーで写すのは、コストがこれ以上のカードだけ (上乗せ 1 が 3 割強までで済む)
+MIRROR_ANY_ELIXIR = 9         # エリクサーがここまで貯まっていれば、安いカードでも写してよい
 MAX_BUILDINGS = 2             # 同時に置いておく自分の建物の上限
 BUILDING_GAP_SEC = 8.0        # 誘導の建物を続けて置くときの間隔 (秒)
 DEAD_HAND = 2                 # 手札のうち今は使い道の無いカードがこの枚数以上なら、安いカードを出して手札を回す
@@ -135,13 +137,19 @@ def real_name(name):
     return CARDS[name].get("mirror_of", name)
 
 
-def set_mirror(own):
+def set_mirror(own, elixir=0):
     """ミラーの中身を決める: 直前に出したカードの写しで、コストは +1 (まだ何も出していなければ使えない)。
-    こうしておくと、どの戦術も「手札にもう 1 枚ある、少し高いカード」としてミラーを普通に選べる。"""
+    こうしておくと、どの戦術も「手札にもう 1 枚ある、少し高いカード」としてミラーを普通に選べる。
+
+    上乗せの 1 エリクサーは、安いカードほど割高になる (コスト 1 のスケルトンを写すと 2 倍払うことになる)。
+    そこで、写して割に合うコスト (MIRROR_MIN_COST) 以上のカードが直前のときだけ使えることにする。
+    エリクサーが溢れそうなときは、割高でも使ってよい。
+    """
     if "mirror" not in CARDS:
         return
     last = own.last_played()
-    CARDS["mirror"] = ({**CARDS[last], "cost": CARDS[last]["cost"] + 1, "mirror_of": last} if last
+    worth = last and (CARDS[last]["cost"] >= MIRROR_MIN_COST or elixir >= MIRROR_ANY_ELIXIR)
+    CARDS["mirror"] = ({**CARDS[last], "cost": CARDS[last]["cost"] + 1, "mirror_of": last} if worth
                        else {"type": "mirror", "cost": 99})
 
 
@@ -1031,7 +1039,7 @@ def reserve(ctx):
 def decide(ctx):
     """全戦術の案を集めて (採用する案 or None, 全案の一覧) を返す。"""
     ctx.own.see_hand(ctx.hand)
-    set_mirror(ctx.own)
+    set_mirror(ctx.own, ctx.elixir)
     ctx.held = held = reserve(ctx)
     proposals = [p for p in (t(ctx) for t in TACTICS) if p is not None]
     if held:
