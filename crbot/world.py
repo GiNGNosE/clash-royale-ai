@@ -21,6 +21,7 @@ BIND_BUILDING = 2.5      # 同じく建物
 CATCH_UP = 0.8           # 位置を画面の値へ寄せる速さの上限 (歩く速さの何倍ぶんを上乗せするか)。寄せている間も、歩く速さの 2 倍は超えない
 READ_ERROR = 0.6         # 位置の読み取りの誤差 (タイル)。これより小さいずれでは位置を直さない
 LOOK_PULL = 4.0          # 見た目がその種類に完全に一致したとき、何タイルぶん近いものとして扱うか
+CONTRADICT_SEC = 2.5     # 「記憶の中では殴られているのに、画面に傷ついた表示が無い」がこれだけ続いたら、記憶を直す
 SHIELD = 1e7             # 盤面の記憶を進める間だけタワーに足しておく体力 (記憶の中の戦いでタワーが折れないように)
 MAX_STEP = 1.0           # 1 回に進める時間の上限 (秒)。画面が長く途切れたときに暴走させない
 LOOK = {"bats": "bat", "skeletons": "skeleton", "goblins": "goblin", "spear_goblins": "spear_goblin"}
@@ -37,6 +38,7 @@ class World:
         self.seen_at = {}                        # 個体 → その表示が最後に見えた時刻
         self.hp_seen = {}                        # 個体 → 表示から読んだ残り体力の割合
         self._tower_hp = {}                      # タワー → 画面で最後に読めた体力
+        self._hurt = {}                          # 個体 → 表示が出ていないのに、記憶の中で殴られ続けている秒数
 
     # ── 自分が出したカード ──
     def play(self, name, col, row):
@@ -73,11 +75,20 @@ class World:
         for t in standing:
             t.hp = max(t.hp - SHIELD, 1.0) if t.hp > SHIELD / 2 else t.hp
         self._sync_towers(None)
-        for u in self._own():                     # 表示が出ていない自分のユニットは無傷
-            if u.uid not in self.hp_seen and not u.decay:
+        # 表示が出ていない自分のユニットは無傷のはず。なのに盤面の記憶の中では殴られ続けているなら、記憶のほうが間違っている
+        # (本当に殴られていれば、傷ついて表示が出る)。その食い違いが CONTRADICT_SEC 続いたら、画面を信じて直す
+        shown = set(self.bound.values())
+        for u in self._own():
+            if u.decay or u.uid in shown:
+                self._hurt.pop(u.uid, None)
+                continue
+            if u.hp < u.maxhp - 1.0:
+                self._hurt[u.uid] = self._hurt.get(u.uid, 0.0) + dt
+            if u.uid not in self.hp_seen:
                 u.hp = u.maxhp
         self._dt = dt
         self._bind(now, own_seen)
+        self._resolve(now, own_seen)
         self._reap(now)
 
     def _spawned_name(self, u):
@@ -183,6 +194,39 @@ class World:
                 self.hp_seen[uid] = s["hp"]
             if uid in self.hp_seen:
                 u.hp = max(1.0, u.maxhp * self.hp_seen[uid])
+
+    def _resolve(self, now, own_seen):
+        """盤面の記憶と画面の食い違いを直す: 記憶の中では殴られ続けているのに、画面には傷ついた表示が出ていない個体。
+        - 画面に、まだどの個体とも結びついていない同じレベルの表示があれば、それがこの個体 (記憶の位置がずれていた)。
+          その場所へ置き直す。これはユニットが動いたのではなく、bot の思い込みを直しているだけ
+        - そういう表示がどこにも無ければ、この個体はもう倒されている (倒される前の表示を見逃した)
+        こうしないと、とっくに倒されたジャイアントが、記憶の中でだけ敵タワーを殴り続けることになる。"""
+        alive = {u.uid: u for u in self._own()}
+        fallen = [k for k, t in self.arena.towers.items() if t.hp <= 0.0]
+        free = [s for s in own_seen if s.get("id") is not None and s["id"] not in self.bound]
+        for uid, sec in list(self._hurt.items()):
+            u = alive.get(uid)
+            if u is None:
+                del self._hurt[uid]
+                continue
+            if sec < CONTRADICT_SEC:
+                continue
+            del self._hurt[uid]
+            match = [s for s in free if s.get("level") in (None, u.level)]
+            if match:
+                s = min(match, key=lambda s: (s["pos"][0] - u.x) ** 2 + (s["pos"][1] - u.y) ** 2)
+                free.remove(s)
+                self.bound[s["id"]] = uid
+                self.seen_at[uid] = now
+                u.x, u.y = A.legal(s["pos"][0], s["pos"][1], u.flying or u.jumper, fallen, u.r)
+                if s.get("hp") is not None:
+                    self.hp_seen[uid] = s["hp"]
+            else:
+                u.hp = 0.0
+                self.arena._dirty = True
+        if self.arena._dirty:
+            self.arena._bury()
+            self.arena.over = False
 
     def _too_far(self, u, s):
         """表示 s の位置が、個体 u のいる場所から、あり得ないほど離れているか。"""

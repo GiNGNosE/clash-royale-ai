@@ -270,7 +270,10 @@ def run(cap, ctl, log=print, match_log=None):
             if own.world is not None:
                 log(f"盤面の記憶でエラー: {e!r}。見積もりに切り替えます")
             own.world = None     # 自分のユニット・建物が今も場にいるか、画面で確かめる
-        incoming = barrels.update(now, full, background, towers.hp)     # 樽が着地すると現れるゴブリン (仮の敵)
+        incoming = barrels.update(now, full, background, towers.hp)
+        while barrels.events and match_log:               # 樽を検知した時刻と、そのときの手札・エリクサーを記録に残す (反応できたかをあとで調べる)
+            ev = barrels.events.pop(0)
+            match_log._write("barrel", target=ev["target"], lands_in=ev["lands_in"], elixir=elixir, hand=[n for n, _ in hand])     # 樽が着地すると現れるゴブリン (仮の敵)
         ctx = tactics.Context(now=now, elixir=elixir, hand=hand, towers=dict(towers.hp),
                               enemy_elixir=enemy_elixir.value, match_time=now - start,
                               enemies=[u for u in units if u["side"] == "enemy"] + incoming, own=own,

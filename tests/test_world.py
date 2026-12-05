@@ -80,8 +80,19 @@ def test_no_sudden_death():
     print("ok death: 体力の残っているユニットは、理由なく消えない")
 
 
+def test_no_ghost():
+    """記憶の中では敵タワーに殴られ続けているのに、画面に傷ついた表示が一度も出ないユニットは、盤面に残り続けない。"""
+    w = World(T.CARDS)
+    w.step(0.0, [], [], TOWERS)
+    w.play("giant", 3, 17)
+    run(w, 0.07, 30.0)                                               # 30 秒、表示は一度も出ない
+    assert not [o for o in w.own_units() if o["card"] == "giant"], w.own_units()
+    print("ok ghost: 殴られているはずなのに表示が出ないユニットは、盤面の記憶から消える")
+
+
 if __name__ == "__main__":
     test_identity_and_level()
     test_no_teleport()
     test_no_sudden_death()
+    test_no_ghost()
     print("all ok")

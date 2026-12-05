@@ -77,6 +77,7 @@ class BarrelWatch:
     def __init__(self):
         self._seen = []             # [(時刻, (col, row)), ...] 樽の候補
         self._incoming = None       # {"at": 着地してゴブリンが動き出す時刻, "pos": 着地点}
+        self.events = []            # 検知の記録 (あとで試合の記録に書く)
 
     def _run(self):
         """覚えている候補の最後の STEPS 個が、樽の飛び方 (毎回、樽の速さで自陣へ進む) になっていればそれを返す。
@@ -101,6 +102,7 @@ class BarrelWatch:
                 target = _landing(run[-1][1], towers)
                 flight = ((target[0] - ENEMY_KING[0]) ** 2 + (target[1] - ENEMY_KING[1]) ** 2) ** 0.5 / SPEED
                 self._incoming = {"at": run[0][0] + flight + WAKE_SEC, "pos": target}
+                self.events.append({"t": now, "target": list(target), "lands_in": round(self._incoming["at"] - WAKE_SEC - now, 2)})
                 print(f"樽を検知: 着地点 {target}、ゴブリンが動き出すまで {self._incoming['at'] - now:.1f} 秒")
         inc = self._incoming
         if inc is None:
