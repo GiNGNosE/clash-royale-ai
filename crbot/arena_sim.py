@@ -89,6 +89,7 @@ CARDS = {
     "royal_giant": ("troop", "RoyalGiant", 1), "balloon": ("troop", "Balloon", 1),
     "goblin_brute": ("troop", "GoblinBrawler", 1),
     "elite_barbarians": ("troop", "AngryBarbarian", 2),
+    "royal_recruits": ("troop", "Recruit", 6), "guards": ("troop", "SkeletonWarrior", 3),
     "tombstone": ("building", "Tombstone", 1), "cannon": ("building", "Cannon", 1),
     "bomb_tower": ("building", "BombTower", 1), "inferno_tower": ("building", "InfernoTower", 1),
     "goblin_cage": ("building", "GoblinCage", 1), "goblin_hut": ("building", "GoblinHut", 1),
@@ -97,7 +98,7 @@ CARDS = {
 # bot が敵ユニットに付けている単数形の名前 (画面で 1 体ずつ見分けた名前) → カード名
 ALIASES = {"goblin": "goblins", "skeleton": "skeletons", "barbarian": "barbarians", "bat": "bats",
            "minion": "minions", "archer": "archers", "spear_goblin": "spear_goblins",
-           "skeleton_dragon": "skeleton_dragons", "elite_barbarian": "elite_barbarians"}
+           "skeleton_dragon": "skeleton_dragons", "elite_barbarian": "elite_barbarians", "royal_recruit": "royal_recruits", "guard": "guards"}
 _NAME_OF = {}                 # データ上の名前 → bot の名前 (単数形があればそれ)
 for _alias, _card in ALIASES.items():
     _NAME_OF[CARDS[_card][1]] = _alias
@@ -187,6 +188,7 @@ def unit_stats(cname, level):
     s = {
         "cname": cname, "name": _NAME_OF.get(cname, cname), "level": level,
         "hp": float(hps[i]), "damage": damage, "splash": splash,
+        "shield": float(c.get("shield_hitpoints") or 0) * scale,     # 盾の体力 (親衛隊、ガードなど)
         "splash_self": melee_area and splash >= rng + radius,
         "hit_speed": hit_speed, "first": (hit_speed - load) if load < hit_speed else load,
         "range": rng, "sight": min((c.get("sight_range") or c.get("range") or 0) / 1000, SIGHT_CAP),
@@ -207,6 +209,14 @@ def unit_stats(cname, level):
 
 
 _RADIUS = {}
+
+
+def _line_width(cname, n):
+    """横一列に並んで出るカードの、列の幅 (タイル)。データの summon_width。そうでないカードは 0。"""
+    for card in _data()["troops"].values():
+        if card.get("summon_character") == cname and (card.get("summon_number") or 1) == n and card.get("summon_width"):
+            return card["summon_width"] / 1000
+    return 0.0
 
 
 def _group_radius(cname, n):
@@ -239,7 +249,7 @@ def can_deploy(side, col, row):
 
 class Unit:
     """場にいる 1 体 (建物・タワーも同じ形)。side は 0 = 自分, 1 = 敵。"""
-    __slots__ = ("uid", "side", "name", "level", "st", "x", "y", "hp", "maxhp", "speed", "range", "sight",
+    __slots__ = ("uid", "side", "name", "level", "st", "x", "y", "hp", "maxhp", "shield", "speed", "range", "sight",
                  "hs", "first", "dmg", "splash", "splash_self", "flying", "air", "gnd", "bonly", "kamikaze",
                  "walker", "jumper", "building", "tower", "active", "r", "mass", "decay", "deploy", "cool", "target",
                  "seen", "locked", "scan", "sp_t", "sp_k", "ramp", "ramp_t", "px", "py", "born", "died", "cause", "gone")
@@ -253,6 +263,7 @@ class Unit:
         self.x = x
         self.y = y
         self.hp = self.maxhp = st["hp"]
+        self.shield = st.get("shield", 0.0)
         self.speed = st["speed"]
         self.range = st["range"]
         self.sight = st["sight"]
@@ -356,9 +367,10 @@ class Arena:
         self.everyone.append(u)
         return u
 
-    def add(self, side, name, col, row, level=9, at=0.0, count=None):
+    def add(self, side, name, col, row, level=9, at=0.0, count=None, hp=None, ready=False):
         """side ("own" / "enemy") のカード name を位置 (col, row) に出す。at は出す時刻 (秒)。
-        count を省くとそのカード 1 枚ぶんの体数 (ゴブリンなら 4 体)。画面で見えた 1 体だけ置くなら count=1。"""
+        count を省くとそのカード 1 枚ぶんの体数 (ゴブリンなら 4 体)。画面で見えた 1 体だけ置くなら count=1。
+        hp は残り体力の割合 (0〜1。省くと満タン)。ready=True は「もう場にいて動いている」ユニット: 出現の待ち時間なしで置く。"""
         if name in THROWN:
             # 投げ込まれる樽: キングタワーから飛んで、着地した所に中身が出る (飛んでいる間は何も起きない)
             inside, n, speed = THROWN[name]
@@ -366,20 +378,27 @@ class Arena:
             at += ((col - kx) ** 2 + (row - ky) ** 2) ** 0.5 / speed
             name, count = inside, count if count and count > 1 else n
         kind, cname, n = card_info(name)
-        item = (at, len(self._queue), _side(side), name, cname, level, float(col), float(row), count or n)
+        item = (at, len(self._queue), _side(side), name, cname, level, float(col), float(row), count or n, hp, ready)
         self._queue.append(item)
         self._queue.sort(reverse=True)
 
-    def add_unit(self, side, name, col, row, level=9, at=0.0):
+    def add_unit(self, side, name, col, row, level=9, at=0.0, hp=None, ready=False):
         """1 体だけ出す (bot が画面で見つけた敵を 1 体ずつ置くとき用)。"""
-        self.add(side, name, col, row, level, at, count=1)
+        self.add(side, name, col, row, level, at, count=1, hp=hp, ready=ready)
 
-    def _deploy(self, at, order, side, name, cname, level, col, row, n):
+    def _deploy(self, at, order, side, name, cname, level, col, row, n, hp=None, ready=False):
         st = unit_stats(cname, level)
         radius = _group_radius(cname, n)
+        width = _line_width(cname, n)
         for k in range(n):
-            ox, oy = self._ring(k, n, radius)
-            self._make(side, st, col + ox, row + oy, st["deploy"])
+            if width and n > 1:                     # 横一列に並んで出るカード (親衛隊): 置いた点を中心に等間隔
+                ox, oy = (k / (n - 1) - 0.5) * width, 0.0
+                ox = min(max(col + ox, EDGE), COLS - EDGE) - col
+            else:
+                ox, oy = self._ring(k, n, radius)
+            u = self._make(side, st, col + ox, row + oy, 0.0 if ready else st["deploy"])
+            if hp is not None:
+                u.hp = max(1.0, u.maxhp * min(max(hp, 0.0), 1.0))
         self.events.append({"t": round(self.t, 2), "type": "deploy", "side": SIDE_NAME[side], "name": name,
                             "count": n, "level": level, "col": col, "row": row})
 
@@ -639,6 +658,9 @@ class Arena:
         if hits:
             for e, dmg in hits:
                 if e.hp > 0.0:
+                    if e.shield > 0.0:
+                        e.shield -= dmg                 # 盾が先に受ける。盾を割った一撃の余りは本体に通らない
+                        continue
                     e.hp -= dmg
                     if e.tower == 2:
                         e.active = True                 # キングタワーは殴られたら起きる
@@ -861,7 +883,7 @@ def build(scenario, seed=0):
         arena.over = False
     for d in scenario["deploy"]:
         arena.add(d["side"], d["card"], d["col"], d["row"], level=d.get("level", 9), at=d.get("t", 0.0),
-                  count=d.get("count"))
+                  count=d.get("count"), hp=d.get("hp"), ready=bool(d.get("ready")))
     return arena
 
 

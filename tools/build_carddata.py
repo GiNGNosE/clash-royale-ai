@@ -70,6 +70,8 @@ ENEMIES = {
     "musketeer": ("Musketeer", 4, 1),
     "barbarian": ("Barbarian", 5, 5),
     "elite_barbarian": ("AngryBarbarian", 6, 2),
+    "royal_recruit": ("Recruit", 7, 6),
+    "guard": ("SkeletonWarrior", 3, 3),
     "hog_rider": ("HogRider", 4, 1),
     "battle_ram": ("BattleRam", 4, 1),
     "bat": ("Bat", 2, 5),
@@ -196,6 +198,9 @@ def main():
             "hits_air": bool(c["attacks_air"]),
             "threat": round(cost / count, 2),          # 1 体あたりエリクサー何個ぶんか
             "count": count,                            # 1 枚で出る体数
+            # その種類が 1 枚で同時に出うる最大の体数 (スケルトンなら部隊の 15 体)。同時に現れた数からの絞り込みに使う
+            "max_count": max([count] + [int(t.get("summon_number") or 1) for t in data["troop"]
+                                        if t.get("summon_character") == name]),
             "hp": c["hitpoints_per_level"][li],
             "speed": round(c["speed"] / 60 * SPEED_SCALE, 3),
             "flying": c["flying_height"] > 0,

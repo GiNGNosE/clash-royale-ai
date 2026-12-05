@@ -1,6 +1,6 @@
 {
  "title": "実戦 223131 残り 2:07 ごろ",
- "note": "実際の試合の一場面を写したもの。敵の種類は識別器の判定のまま (誤りを含む)。見分けられなかった敵は代役 (群れならゴブリン、単独ならナイト)。 自タワーの被害 (左/右): 実際 658/0、模擬戦 2534/1750。",
+ "note": "実際の試合の一場面を写したもの。敵の種類は識別器の判定のまま (誤りを含む)。見分けられなかった敵は代役 (群れならゴブリン、単独ならナイト)。 自タワーの被害 (左/右): 実際 658/0、模擬戦 2534/2534。",
  "duration": 22.0,
  "king_level": {
   "own": 9,
@@ -18,7 +18,8 @@
    "level": 8,
    "col": 2.7,
    "row": 22.5,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 0.0,
@@ -27,7 +28,8 @@
    "level": 8,
    "col": 15.3,
    "row": 9.7,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 0.0,
@@ -36,7 +38,8 @@
    "level": 8,
    "col": 7.7,
    "row": 8.7,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 0.0,
@@ -45,7 +48,8 @@
    "level": 8,
    "col": 16.6,
    "row": 9.4,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 0.0,
@@ -54,7 +58,8 @@
    "level": 8,
    "col": 15.8,
    "row": 13.0,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 0.0,
@@ -63,7 +68,8 @@
    "level": 8,
    "col": 15.7,
    "row": 12.0,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 0.0,
@@ -72,7 +78,8 @@
    "level": 8,
    "col": 11.8,
    "row": 11.1,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 0.0,
@@ -81,7 +88,8 @@
    "level": 8,
    "col": 14.5,
    "row": 10.3,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 0.0,
@@ -90,7 +98,8 @@
    "level": 8,
    "col": 16.0,
    "row": 10.6,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 0.0,
@@ -99,7 +108,8 @@
    "level": 8,
    "col": 13.0,
    "row": 9.7,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 0.0,
@@ -108,7 +118,8 @@
    "level": 8,
    "col": 12.3,
    "row": 11.9,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 0.0,
@@ -117,7 +128,8 @@
    "level": 8,
    "col": 12.9,
    "row": 13.4,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 0.0,
@@ -126,7 +138,8 @@
    "level": 8,
    "col": 16.8,
    "row": 11.5,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 0.0,
@@ -135,7 +148,8 @@
    "level": 8,
    "col": 13.3,
    "row": 11.8,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 0.0,
@@ -144,7 +158,8 @@
    "level": 8,
    "col": 13.4,
    "row": 10.6,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 0.0,
@@ -152,7 +167,8 @@
    "card": "hog_rider",
    "level": 9,
    "col": 17.5,
-   "row": 8.0
+   "row": 8.0,
+   "ready": true
   },
   {
    "t": 0.0,
@@ -160,7 +176,8 @@
    "card": "bats",
    "level": 9,
    "col": 7.0,
-   "row": 5.8
+   "row": 5.8,
+   "ready": true
   },
   {
    "t": 0.0,
@@ -168,7 +185,8 @@
    "card": "tombstone",
    "level": 8,
    "col": 8.5,
-   "row": 21.5
+   "row": 21.5,
+   "ready": true
   },
   {
    "t": 2.3,
@@ -177,7 +195,8 @@
    "level": 8,
    "col": 14.0,
    "row": 10.1,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 2.9,
@@ -186,7 +205,8 @@
    "level": 8,
    "col": 14.4,
    "row": 14.1,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 5.4,

@@ -16,7 +16,7 @@ from .controller import Controller
 from .matchlog import MatchLog
 from .menu import wait_result
 from .state import read_elixir
-from . import barrel, learning, levels, menu, scout, tactics
+from . import barrel, learning, levels, menu, scout, squads, tactics
 from .towers import TowerTracker
 from .units import Background, EnemyTracker, find_units
 
@@ -135,6 +135,7 @@ def run(cap, ctl, log=print, match_log=None):
     frames_seen, frame_time = cap.count, time.time()
     enemy_elixir = tactics.EnemyElixir(time.time())     # 相手のエリクサーの推定
     enemy_levels = levels.LevelVotes()                   # 敵のレベルを画面の数字から読む (模擬戦の体力・攻撃力に使う)
+    enemy_squads = squads.Squads()                       # 同時に出た敵を組にして、組の全員を同じ種類にそろえる
     barrels = barrel.BarrelWatch()                      # 飛んでくる樽ゴブを見つけて、着地点に現れるゴブリンを先に知らせる
     unknown_units = scout.Scout()                       # 見分けられない敵の写真と動きを記録する
     unknown_since, unknown_saved = {}, set()    # 手札の、見分けられないスロット
@@ -186,6 +187,7 @@ def run(cap, ctl, log=print, match_log=None):
         enemies = enemy_tracker.update(now, [u for u in units if u["side"] == "enemy"],
                                        others=[u for u in units if u["side"] == "own"])
         enemy_levels.update(full, enemies)
+        enemy_squads.update(now, enemies, enemy_tracker)
         enemy_elixir.update(now, enemies)
         unknown_units.observe(now, enemies, full, background)
         # 防衛の区切り: レーンの自陣に敵が入ったら始め、いなくなって少し経ったら結果をまとめる

@@ -19,7 +19,8 @@
    "level": 8,
    "col": 7.5,
    "row": 6.2,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 0.0,
@@ -27,7 +28,8 @@
    "card": "baby_dragon",
    "level": 10,
    "col": 7.0,
-   "row": 4.9
+   "row": 4.9,
+   "ready": true
   },
   {
    "t": 0.0,
@@ -44,7 +46,8 @@
    "level": 8,
    "col": 7.4,
    "row": 8.6,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 5.3,
@@ -53,7 +56,8 @@
    "level": 8,
    "col": 2.3,
    "row": 14.5,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 5.3,
@@ -62,7 +66,8 @@
    "level": 8,
    "col": 4.1,
    "row": 15.5,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 5.3,
@@ -71,7 +76,8 @@
    "level": 8,
    "col": 3.0,
    "row": 13.7,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 5.3,
@@ -80,7 +86,8 @@
    "level": 8,
    "col": 1.4,
    "row": 13.3,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 5.3,
@@ -89,7 +96,8 @@
    "level": 8,
    "col": 3.3,
    "row": 14.6,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 5.3,
@@ -98,7 +106,8 @@
    "level": 8,
    "col": 4.2,
    "row": 14.6,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 5.3,
@@ -107,7 +116,8 @@
    "level": 8,
    "col": 3.2,
    "row": 15.2,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 5.3,
@@ -116,7 +126,8 @@
    "level": 8,
    "col": 5.0,
    "row": 13.9,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 5.8,
@@ -125,7 +136,8 @@
    "level": 8,
    "col": 0.3,
    "row": 14.8,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 5.8,
@@ -134,7 +146,8 @@
    "level": 8,
    "col": 5.3,
    "row": 15.1,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 5.8,
@@ -143,7 +156,8 @@
    "level": 8,
    "col": 6.3,
    "row": 15.0,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 5.8,
@@ -152,7 +166,8 @@
    "level": 8,
    "col": 7.2,
    "row": 15.4,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 7.6,
@@ -169,7 +184,8 @@
    "level": 8,
    "col": 2.7,
    "row": 9.4,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 19.4,
@@ -186,7 +202,8 @@
    "level": 8,
    "col": 4.9,
    "row": 25.1,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 20.7,
@@ -195,7 +212,8 @@
    "level": 8,
    "col": 2.1,
    "row": 25.1,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 20.7,
@@ -204,7 +222,8 @@
    "level": 8,
    "col": 3.5,
    "row": 27.5,
-   "count": 1
+   "count": 1,
+   "ready": true
   }
  ]
 }

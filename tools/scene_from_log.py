@@ -79,7 +79,7 @@ def make(log, t0, dur, title=None):
             spawner = spawner or u["type"] in SPAWNERS
             col, row = u.get("pos") or (u["tile"][0] + 0.5, u["tile"][1] + 0.5)
             deploy.append({"t": round(max(0.0, r["t"] - start["t"]), 1), "side": "enemy", "card": card,
-                           "level": u.get("level", 8), "col": round(col, 1), "row": round(row, 1), "count": 1})
+                           "level": u.get("level", 8), "col": round(col, 1), "row": round(row, 1), "count": 1, "ready": True})
     for r in rows:
         if r["type"] != "action" or not r.get("ok") or r["card"] not in CARDS:
             continue
@@ -109,7 +109,7 @@ def make(log, t0, dur, title=None):
                 # 一度も表示が出ていない (自分のユニットの表示は傷つくまで出ない): 無傷で歩いているとみなし、見積もりの位置に置く
             at = 0.0
         deploy.append({"t": round(at, 1), "side": "own", "card": card, "level": c.get("level", 9),
-                       "col": round(col, 1), "row": round(row, 1)})
+                       "col": round(col, 1), "row": round(row, 1), **({"ready": True} if r["t"] < start["t"] - 1.0 else {})})
     end = min(states, key=lambda r: abs(r["t"] - (t0 + dur)))
     towers = {k: v for k, v in start["towers"].items() if v is not None}
     left = max(0, int(180 - start["t"]))

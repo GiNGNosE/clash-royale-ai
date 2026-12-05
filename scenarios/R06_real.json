@@ -21,7 +21,8 @@
    "level": 8,
    "col": 15.1,
    "row": 23.8,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 0.0,
@@ -30,7 +31,8 @@
    "level": 8,
    "col": 12.9,
    "row": 24.0,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 0.0,
@@ -39,7 +41,8 @@
    "level": 8,
    "col": 15.4,
    "row": 22.4,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 0.0,
@@ -48,7 +51,8 @@
    "level": 8,
    "col": 14.4,
    "row": 21.1,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 0.0,
@@ -56,7 +60,8 @@
    "card": "knight",
    "level": 9,
    "col": 10.5,
-   "row": 21.3
+   "row": 21.3,
+   "ready": true
   },
   {
    "t": 5.5,
@@ -73,7 +78,8 @@
    "level": 8,
    "col": 14.2,
    "row": 21.7,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 5.8,
@@ -82,7 +88,8 @@
    "level": 8,
    "col": 15.3,
    "row": 23.2,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 5.8,
@@ -91,7 +98,8 @@
    "level": 8,
    "col": 14.2,
    "row": 21.3,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 5.8,
@@ -100,7 +108,8 @@
    "level": 8,
    "col": 13.7,
    "row": 23.8,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 6.9,
@@ -109,7 +118,8 @@
    "level": 8,
    "col": 11.3,
    "row": 22.8,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 10.9,

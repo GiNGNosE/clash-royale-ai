@@ -23,6 +23,7 @@ NAMES = {
     "giant": ("ジャイ", "ジャイアント"), "pekka": ("ペッカ", "P.E.K.K.A"),
     "minion": ("ガゴ", "ガーゴイル"), "minions": ("ガゴ", "ガーゴイル"), "minion_horde": ("ガゴ群", "ガーゴイルの群れ"),
     "witch": ("ネクロ", "ネクロマンサー"), "barbarian": ("ババ", "バーバリアン"), "barbarians": ("ババ", "バーバリアン"),
+    "royal_recruit": ("親衛", "ロイヤル親衛隊"), "royal_recruits": ("親衛", "ロイヤル親衛隊"), "guard": ("ガード", "ガード"), "guards": ("ガード", "ガード"),
     "elite_barbarian": ("エリババ", "エリートバーバリアン"), "elite_barbarians": ("エリババ", "エリートバーバリアン"),
     "skeleton": ("スケ", "スケルトン"), "skeletons": ("スケ", "スケルトン"), "skeleton_army": ("スケ群", "スケルトン部隊"),
     "valkyrie": ("バルキ", "バルキリー"), "bomber": ("ボンバ", "ボンバー"), "musketeer": ("マスケ", "マスケット銃士"),

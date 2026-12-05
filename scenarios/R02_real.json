@@ -1,6 +1,6 @@
 {
  "title": "実戦 225000 残り 2:45 ごろ",
- "note": "実際の試合の一場面を写したもの。敵の種類は識別器の判定のまま (誤りを含む)。見分けられなかった敵は代役 (群れならゴブリン、単独ならナイト)。 自タワーの被害 (左/右): 実際 2534/0、模擬戦 0/760。",
+ "note": "実際の試合の一場面を写したもの。敵の種類は識別器の判定のまま (誤りを含む)。見分けられなかった敵は代役 (群れならゴブリン、単独ならナイト)。 自タワーの被害 (左/右): 実際 2534/0、模擬戦 1936/912。",
  "duration": 22.0,
  "king_level": {
   "own": 9,
@@ -18,7 +18,8 @@
    "level": 8,
    "col": 10.9,
    "row": 19.9,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 1.1,
@@ -27,7 +28,8 @@
    "level": 8,
    "col": 5.8,
    "row": 9.4,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 1.1,
@@ -36,7 +38,8 @@
    "level": 8,
    "col": 2.6,
    "row": 10.1,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 1.1,
@@ -45,7 +48,8 @@
    "level": 8,
    "col": 1.2,
    "row": 9.4,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 1.1,
@@ -54,7 +58,8 @@
    "level": 8,
    "col": 3.6,
    "row": 8.7,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 1.1,
@@ -63,7 +68,8 @@
    "level": 8,
    "col": 4.5,
    "row": 9.0,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 1.1,
@@ -72,7 +78,8 @@
    "level": 8,
    "col": 1.4,
    "row": 7.4,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 1.1,
@@ -81,7 +88,8 @@
    "level": 8,
    "col": 5.0,
    "row": 10.1,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 1.1,
@@ -90,7 +98,8 @@
    "level": 8,
    "col": 4.9,
    "row": 8.0,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 1.1,
@@ -99,7 +108,8 @@
    "level": 8,
    "col": 3.1,
    "row": 9.4,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 1.1,
@@ -108,7 +118,8 @@
    "level": 8,
    "col": 2.4,
    "row": 8.2,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 1.1,
@@ -117,7 +128,8 @@
    "level": 8,
    "col": 2.2,
    "row": 9.1,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 1.1,
@@ -126,7 +138,8 @@
    "level": 8,
    "col": 5.2,
    "row": 11.4,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 1.1,
@@ -135,7 +148,8 @@
    "level": 8,
    "col": 4.0,
    "row": 9.9,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 2.2,
@@ -144,7 +158,8 @@
    "level": 8,
    "col": 3.7,
    "row": 11.8,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 3.7,
@@ -153,7 +168,8 @@
    "level": 8,
    "col": 2.9,
    "row": 15.0,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 4.2,
@@ -162,7 +178,8 @@
    "level": 8,
    "col": 3.6,
    "row": 15.8,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 4.8,
@@ -171,7 +188,8 @@
    "level": 8,
    "col": 3.2,
    "row": 16.7,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 5.3,
@@ -188,7 +206,8 @@
    "level": 8,
    "col": 3.9,
    "row": 19.4,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 7.3,
@@ -205,7 +224,8 @@
    "level": 8,
    "col": 2.6,
    "row": 24.2,
-   "count": 1
+   "count": 1,
+   "ready": true
   },
   {
    "t": 12.8,

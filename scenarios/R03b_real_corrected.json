@@ -1,0 +1,162 @@
+{
+ "title": "実戦 225623 残り 0:37 (リプレイを見て正しい敵を入れ直した版)",
+ "note": "リプレイで確認した内容: 敵はロイヤル親衛隊 (レベル 9。左に 3 体、右に 2 体) と進化ウィザード (レベル 7、普通のウィザードで代用)、7 秒後に敵の右タワー前へスケルトン部隊 (レベル 8)。こちらは左で体力の減ったジャイアントとウィザード、右でホグが走っていて、中央に墓石。そのあとネクロ・コウモリ・ナイト・墓石・ベビードラゴン (時刻は試合の記録どおり)。実際の 27 秒後: 敵の左 2042→1122、敵の右 820→296、自分の左 573→46、自分の右 1406 のまま。",
+ "duration": 27,
+ "king_level": {
+  "own": 9,
+  "enemy": 9
+ },
+ "towers": {
+  "enemy_left": 2042,
+  "enemy_right": 820,
+  "own_left": 573,
+  "own_right": 1406
+ },
+ "deploy": [
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "royal_recruits",
+   "level": 9,
+   "col": 1.7,
+   "row": 13.5,
+   "count": 1,
+   "ready": true
+  },
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "royal_recruits",
+   "level": 9,
+   "col": 4.0,
+   "row": 13.5,
+   "count": 1,
+   "ready": true
+  },
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "royal_recruits",
+   "level": 9,
+   "col": 6.0,
+   "row": 13.0,
+   "count": 1,
+   "ready": true
+  },
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "royal_recruits",
+   "level": 9,
+   "col": 12.0,
+   "row": 13.5,
+   "count": 1,
+   "ready": true
+  },
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "royal_recruits",
+   "level": 9,
+   "col": 13.8,
+   "row": 14.0,
+   "count": 1,
+   "ready": true
+  },
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "wizard",
+   "level": 7,
+   "col": 1.5,
+   "row": 8.5,
+   "ready": true
+  },
+  {
+   "t": 0,
+   "side": "own",
+   "card": "giant",
+   "level": 10,
+   "col": 2.8,
+   "row": 9.0,
+   "ready": true,
+   "hp": 0.35
+  },
+  {
+   "t": 0,
+   "side": "own",
+   "card": "wizard",
+   "level": 8,
+   "col": 3.5,
+   "row": 15.5,
+   "ready": true,
+   "hp": 0.6
+  },
+  {
+   "t": 0,
+   "side": "own",
+   "card": "tombstone",
+   "level": 8,
+   "col": 8.5,
+   "row": 21.5,
+   "ready": true
+  },
+  {
+   "t": 0,
+   "side": "own",
+   "card": "hog_rider",
+   "level": 9,
+   "col": 16.5,
+   "row": 15.0,
+   "ready": true
+  },
+  {
+   "t": 7.0,
+   "side": "enemy",
+   "card": "skeleton_army",
+   "level": 8,
+   "col": 15.0,
+   "row": 8.5
+  },
+  {
+   "t": 5.2,
+   "side": "own",
+   "card": "witch",
+   "level": 10,
+   "col": 6.5,
+   "row": 25.5
+  },
+  {
+   "t": 8.5,
+   "side": "own",
+   "card": "bats",
+   "level": 9,
+   "col": 6.5,
+   "row": 23.5
+  },
+  {
+   "t": 9.9,
+   "side": "own",
+   "card": "knight",
+   "level": 9,
+   "col": 14.5,
+   "row": 23.5
+  },
+  {
+   "t": 13.5,
+   "side": "own",
+   "card": "tombstone",
+   "level": 8,
+   "col": 9.5,
+   "row": 21.5
+  },
+  {
+   "t": 19.2,
+   "side": "own",
+   "card": "baby_dragon",
+   "level": 10,
+   "col": 13.5,
+   "row": 22.5
+  }
+ ]
+}
