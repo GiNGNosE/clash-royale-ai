@@ -962,8 +962,8 @@ def support_tank(ctx):
     best = None
     active = ctx.own.active(ctx.now)
     for tank, lane, row in active:
-        if not is_troop(tank) or not (is_soaker(tank) or lone_pressure(tank) >= PRESSURE_MIN):
-            continue                         # 攻めの軸になるのは、盾役か単体で圧力になるカードだけ。守りに出した
+        if not is_troop(tank) or not is_soaker(tank):
+            continue                         # 補助を付ける相手は盾役だけ (ホグのような速いカードは、補助を置いて先に行ってしまう)。守りに出した
                                              # ウィザードなどが前へ歩いて行っても、それは攻めではないので補助を付けない
         if row < SUPPORT_TANK_MIN_ROW:
             # 盾役はもう敵陣の奥。途中から出しても着くのが遅くなるだけなので、出すなら必ず一番前 (橋前) から。
@@ -1332,12 +1332,28 @@ def avoid_leak(ctx):
         # 相手が何もしてこないなら、遅いユニットを一番後ろから出す。
         # 橋に着くまで時間がかかるぶん、その間にエリクサーが貯まって攻めが厚くなる
         col = LANE_COL[lane] + (2 if lane == "left" else -2)
-        # 溢れるのを防ぐだけなら、一番安いカードを後ろに出す。高い補助 (ウィザードなど) を単体で後ろから歩かせると、
-        # 後から出す盾役より先に行ってしまい、組めない。盾役から始める攻めは tank_push が受け持つ
-        slot, name = min(troops, key=lambda sn: CARDS[sn[1]]["cost"])
+        # 相手が何も出していないのに満タン。エリクサーを溢れさせるくらいなら、手札の中で一番「攻めになる」出し方をする:
+        # 単体で圧力になるカード (ホグなど) は橋前から、盾役 (ジャイアント) は後ろから展開、どちらも無ければ
+        # 一番安いカードを後ろに出して回す。
+        # (どれが一番得かは、攻めの模擬戦ができたらそれで決める。今は圧力の目安 ÷ コストで比べている)
+        def gain(sn):
+            n = sn[1]
+            return lone_pressure(n) / CARDS[n]["cost"] if (lone_pressure(n) >= PRESSURE_MIN or is_soaker(n)) else 0.0
+        slot, name = max(troops, key=lambda sn: (gain(sn), -CARDS[sn[1]]["cost"]))
+        if gain((slot, name)) and not is_soaker(name):
+            lanes = [ln for ln in ("left", "right") if ctx.towers.get(f"enemy_{ln}") != 0] or [lane]
+            lane = min(lanes, key=lambda ln: (lane_guard(ctx, ln), ln != ctx.push_lane()))
+            return Proposal("avoid_leak", WEIGHTS["avoid_leak"],
+                            f"エリクサーが満タンで、相手は仕掛けてきていない。単体で圧力になる {name} を "
+                            f"{lane} レーンの橋前から出す",
+                            [(slot, name, bridge_tile(name, lane, front_row(ctx, lane)))])
+        if gain((slot, name)):
+            return Proposal("avoid_leak", WEIGHTS["avoid_leak"],
+                            f"エリクサーが満タンで、相手は仕掛けてきていない。盾役の {name} を {lane} レーンの後ろから展開する",
+                            [(slot, name, (col, BACK_ROW))])
         return Proposal("avoid_leak", WEIGHTS["avoid_leak"],
-                        f"エリクサーが満タンで、相手は仕掛けてきていない。溢れるのを防ぐために、一番安い {name} "
-                        f"(コスト {CARDS[name]['cost']}) を {lane} レーンの後ろに出す",
+                        f"エリクサーが満タンで、相手は仕掛けてきていない。攻めの軸になるカードが手札に無いので、一番安い {name} "
+                        f"(コスト {CARDS[name]['cost']}) を {lane} レーンの後ろに出して手札を回す",
                         [(slot, name, (col, BACK_ROW))])
     # 敵の攻めが迫っていて満タン: 後ろからは出さない。どうせその攻めを受けるカードが要るので、模擬戦で一番よく
     # 受けられるカードを、攻められているレーンのタワーの前に先に出しておく (守りに取っておいたカードも使ってよい)。
@@ -1503,7 +1519,8 @@ def lure(ctx):
     if (ctx.ready("building") and ctx.own.buildings_alive(ctx.now) < MAX_BUILDINGS
             and any(u["type"] not in ENEMY_FLYING for u in chasers)):
         return None                      # 建物を置けるなら、その方が長く釣れる (pull_building に任せる)
-    troops = [sn for sn in ctx.ready("troop") if CARDS[sn[1]]["cost"] <= threat + 1 and not shredded(sn[1], ctx, lane)]
+    troops = [sn for sn in ctx.ready("troop") if CARDS[sn[1]]["cost"] <= threat + 1 and not shredded(sn[1], ctx, lane)
+              and not CARDS[sn[1]].get("jumps_river")]      # 川を飛び越えて走り去るカード (ホグ) は釣り役にならない
     if not troops:
         return None
     slot, name = min(troops, key=lambda sn: CARDS[sn[1]]["cost"])
