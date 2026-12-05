@@ -1,6 +1,6 @@
 {
  "title": "実戦 223131 残り 2:07 ごろ",
- "note": "実際の試合の一場面を写したもの。敵の種類は識別器の判定のまま (誤りを含む)。 模擬戦に無い種類は入っていない: unknown。 自タワーの被害 (左/右): 実際 658/0、模擬戦 2141/416。",
+ "note": "実際の試合の一場面を写したもの。敵の種類は識別器の判定のまま (誤りを含む)。見分けられなかった敵はナイトで代用。 自タワーの被害 (左/右): 実際 658/0、模擬戦 2534/2534。",
  "duration": 22.0,
  "king_level": {
   "own": 9,
@@ -11,6 +11,15 @@
   "own_right": 2534
  },
  "deploy": [
+  {
+   "t": 0.0,
+   "side": "enemy",
+   "card": "knight",
+   "level": 8,
+   "col": 2.7,
+   "row": 22.5,
+   "count": 1
+  },
   {
    "t": 0.0,
    "side": "enemy",
@@ -50,6 +59,24 @@
   {
    "t": 0.0,
    "side": "enemy",
+   "card": "knight",
+   "level": 8,
+   "col": 15.7,
+   "row": 12.0,
+   "count": 1
+  },
+  {
+   "t": 0.0,
+   "side": "enemy",
+   "card": "knight",
+   "level": 8,
+   "col": 11.8,
+   "row": 11.1,
+   "count": 1
+  },
+  {
+   "t": 0.0,
+   "side": "enemy",
    "card": "minions",
    "level": 8,
    "col": 14.5,
@@ -72,6 +99,42 @@
    "level": 8,
    "col": 13.0,
    "row": 9.7,
+   "count": 1
+  },
+  {
+   "t": 0.0,
+   "side": "enemy",
+   "card": "knight",
+   "level": 8,
+   "col": 12.3,
+   "row": 11.9,
+   "count": 1
+  },
+  {
+   "t": 0.0,
+   "side": "enemy",
+   "card": "knight",
+   "level": 8,
+   "col": 12.9,
+   "row": 13.4,
+   "count": 1
+  },
+  {
+   "t": 0.0,
+   "side": "enemy",
+   "card": "knight",
+   "level": 8,
+   "col": 16.8,
+   "row": 11.5,
+   "count": 1
+  },
+  {
+   "t": 0.0,
+   "side": "enemy",
+   "card": "knight",
+   "level": 8,
+   "col": 13.3,
+   "row": 11.8,
    "count": 1
   },
   {

@@ -60,7 +60,7 @@ SPAWN_DEPLOY_SEC = 0.5    # 墓石やネクロが出したユニットが動き�
 TROOP_SPAWN_RADIUS = 1.0  # ネクロがスケルトンを出す位置 (自分からの距離)。データは 2.0 だが見た目に合わせた
 GROUP_RADIUS = 0.6        # 複数体のカードの並びの半径 (データに summon_radius が無いカード)
 COLLIDE_SCALE = 0.7       # ユニット同士は、半径の合計のこの割合まで重なれる (群れは少し重なって見える)
-BLOCK_LATERAL = 0.6       # 自分より重い味方が真正面 (横ずれが、重なれる距離のこの割合まで) にいたら、回り込まずに後ろで待つ
+BLOCK_LATERAL = 0.6       # 自分より重い味方が真正面 (横ずれが、重なれる距離のこの割合まで) にいたら、回り込まずに後ろから押す (攻撃中の味方は押せないので待つ)
 RAM_SPEED_FACTOR = 1.5    # 攻城バーバリアンの速さ: 歩き (データ) と突進 (2 倍) の中間
 JITTER = 0.03             # 出す位置に付ける小さなばらつき (真正面でぶつかって動けなくなるのを防ぐ)
 CHAIN_RADIUS = 2.5        # エレクトロスピリットの連鎖を「この半径の範囲攻撃」とみなす (データは 4.0 マス以内を 9 体まで)
@@ -718,7 +718,14 @@ class Arena:
                         fwd = -(dx * mx + dy * my) / ml          # 相手が進む向きのどれだけ前にいるか
                         lat = (dx * my - dy * mx) / ml           # 横ずれ
                         if fwd > 0.0 and -BLOCK_LATERAL * rr < lat < BLOCK_LATERAL * rr:
-                            back = min(ml, (rr - d) * d / fwd)   # 進んだぶんを戻す (前の味方の後ろで待つ)
+                            back = min(ml, (rr - d) * d / fwd)   # 前の味方に食い込んだぶん
+                            if b.speed > 0.0 and not b.locked:
+                                # 前の味方も歩いている: 後ろから押す。重さの比で、前を押し出すぶんと自分が下がるぶんに分ける
+                                # (速いユニットが何体も後ろに付くと、前の遅いユニットも速く進む)
+                                give = back * am / (am + b.mass)
+                                b.x += mx / ml * give
+                                b.y += my / ml * give
+                                back -= give
                             ax -= mx / ml * back
                             ay -= my / ml * back
                             continue

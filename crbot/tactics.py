@@ -574,6 +574,11 @@ def lead(u, name):
     return predict(u, scale * spell_flight(name, *predict(u, scale * spell_flight(name, col, row))))
 
 
+OWN_MATCH_TROOP = 5.0         # 見えた自分のユニットを、出したカードの見積もり位置と結びつける距離の上限 (タイル)
+OWN_MATCH_BUILDING = 2.5      # 同じく建物 (動かないので狭い)
+OWN_LOST_SEC = 1.5            # 一度見えた自分のユニット・建物が、これだけ見えなければ倒された (壊された) とみなす
+
+
 class OwnUnits:
     """自分が出したユニットの記録。無傷の間は画面から位置が読めないので、
     出した場所と移動速度から今いるあたりを推定する (生死は時間で見切る粗い推定)。
@@ -590,6 +595,60 @@ class OwnUnits:
         name = real_name(name)               # ミラーで出したなら、写した元のカードとして覚える
         if is_troop(name):
             self._units.append((name, col, row, now))
+        if is_troop(name) or CARDS[name].get("type") == "building":
+            # 画面で確かめるための記録: seen = 最後に画面で見えた時刻 (まだ見えていなければ None)、pos = そのときの位置
+            self._field = getattr(self, "_field", []) + [
+                {"name": name, "col": col + 0.5, "row": row + 0.5, "t": now, "seen": None, "pos": None,
+                 "building": not is_troop(name)}]
+
+    def _expected(self, e, now):
+        """記録 e のユニットが今いるはずの場所 (建物は置いた場所、歩くユニットは前へ進んだ見積もり)。"""
+        if e["pos"] is not None:
+            return e["pos"]
+        if e["building"]:
+            return (e["col"], e["row"])
+        speed = CARDS[e["name"]]["speed"]
+        return (e["col"], max(ENEMY_TOWER_ROW, e["row"] - speed * max(0.0, now - e["t"] - 1.0)))
+
+    def observe(self, now, own_seen):
+        """画面に見えている自分のユニット (レベル表示) を、出したカードの記録と結びつける。
+        自分のユニットの表示は傷ついてから出るので、「一度見えたのに見えなくなった」ものは倒されたとみなす。
+        建物は置いた直後から表示が出るので、見えなくなったら壊されたとみなす。"""
+        entries = [e for e in getattr(self, "_field", []) if not self._gone(e, now)]
+        pairs = []
+        for i, u in enumerate(own_seen):
+            for e in entries:
+                ex, ey = self._expected(e, now)
+                d = ((u["pos"][0] - ex) ** 2 + (u["pos"][1] - ey) ** 2) ** 0.5
+                if d <= (OWN_MATCH_BUILDING if e["building"] else OWN_MATCH_TROOP):
+                    pairs.append((d, i, id(e), e))
+        used_u, used_e = set(), set()
+        for d, i, key, e in sorted(pairs, key=lambda p: p[0]):
+            if i in used_u or key in used_e:
+                continue
+            used_u.add(i)
+            used_e.add(key)
+            e["seen"] = now
+            if not e["building"]:
+                e["pos"] = (own_seen[i]["pos"][0], own_seen[i]["pos"][1])
+        self._field = entries
+
+    def _gone(self, e, now):
+        """記録 e のユニットが、もう場にいないとみなせるか。"""
+        if e["building"]:
+            if now - e["t"] >= CARDS[e["name"]].get("lifetime", 30):
+                return True
+            last = e["seen"] if e["seen"] is not None else e["t"] + 1.0     # 置いて 1 秒は出現中
+            return now - last > OWN_LOST_SEC
+        if e["seen"] is not None:
+            return now - e["seen"] > OWN_LOST_SEC
+        speed = CARDS[e["name"]]["speed"]
+        return now - e["t"] - 1.0 > max(0.0, e["row"] - ENEMY_TOWER_ROW) / speed + LINGER_SEC
+
+    def on_field(self, now):
+        """今も場にいるとみなせる自分のユニットと建物: [(カード名, col, row), ...] (位置は小数つき)。
+        画面で見えたものは見えた位置、まだ見えていないものは出した場所からの見積もり。"""
+        return [(e["name"],) + tuple(self._expected(e, now)) for e in getattr(self, "_field", []) if not self._gone(e, now)]
 
     def last_played(self):
         """直前に出したカード (ミラー自身は除く)。ミラーが写すのはこのカード。まだ何も出していなければ None。"""
@@ -635,6 +694,8 @@ class OwnUnits:
 
     def standing_buildings(self, now):
         """まだ残っているとみなせる自分の建物の名前の一覧。"""
+        if hasattr(self, "_field"):          # 画面で確かめた記録があれば、それで答える (壊された建物は数えない)
+            return [e["name"] for e in self._field if e["building"] and not self._gone(e, now)]
         return [n for n, t in getattr(self, "_buildings", []) if now - t < CARDS[n].get("lifetime", 30)]
 
     def note_building(self, name, now):
@@ -642,6 +703,8 @@ class OwnUnits:
 
     def buildings_alive(self, now):
         """まだ残っているとみなせる自分の建物の数。"""
+        if hasattr(self, "_field"):
+            return len(self.standing_buildings(now))
         return sum(now - t < CARDS[n].get("lifetime", 30) for n, t in getattr(self, "_buildings", []))
 
     def last_building(self, now):

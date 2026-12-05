@@ -16,7 +16,7 @@ from .controller import Controller
 from .matchlog import MatchLog
 from .menu import wait_result
 from .state import read_elixir
-from . import barrel, learning, menu, scout, tactics
+from . import barrel, learning, levels, menu, scout, tactics
 from .towers import TowerTracker
 from .units import Background, EnemyTracker, find_units
 
@@ -134,6 +134,7 @@ def run(cap, ctl, log=print, match_log=None):
     defenses = {}            # レーン → 進行中の防衛 (敵が自陣に入ってから消えるまで)
     frames_seen, frame_time = cap.count, time.time()
     enemy_elixir = tactics.EnemyElixir(time.time())     # 相手のエリクサーの推定
+    enemy_levels = levels.LevelVotes()                   # 敵のレベルを画面の数字から読む (模擬戦の体力・攻撃力に使う)
     barrels = barrel.BarrelWatch()                      # 飛んでくる樽ゴブを見つけて、着地点に現れるゴブリンを先に知らせる
     unknown_units = scout.Scout()                       # 見分けられない敵の写真と動きを記録する
     unknown_since, unknown_saved = {}, set()    # 手札の、見分けられないスロット
@@ -184,6 +185,7 @@ def run(cap, ctl, log=print, match_log=None):
             Image.fromarray(full).save(frame_dir / f"{now - start:06.1f}.jpg", quality=90)
         enemies = enemy_tracker.update(now, [u for u in units if u["side"] == "enemy"],
                                        others=[u for u in units if u["side"] == "own"])
+        enemy_levels.update(full, enemies)
         enemy_elixir.update(now, enemies)
         unknown_units.observe(now, enemies, full, background)
         # 防衛の区切り: レーンの自陣に敵が入ったら始め、いなくなって少し経ったら結果をまとめる
@@ -238,6 +240,7 @@ def run(cap, ctl, log=print, match_log=None):
             if match_log:
                 match_log.state(elixir, hand, dict(towers.hp), units, enemy_elixir=round(enemy_elixir.value, 1))
 
+        own.observe(now, [u for u in units if u["side"] == "own"])     # 自分のユニット・建物が今も場にいるか、画面で確かめる
         incoming = barrels.update(now, full, background, towers.hp)     # 樽が着地すると現れるゴブリン (仮の敵)
         ctx = tactics.Context(now=now, elixir=elixir, hand=hand, towers=dict(towers.hp),
                               enemy_elixir=enemy_elixir.value, match_time=now - start,

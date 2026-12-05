@@ -1,0 +1,128 @@
+"""ユニットのレベル表示 (色つきの四角の中の数字) を読む。
+
+模擬戦は相手のレベルで体力と攻撃力を決めるので、仮の値ではなく画面の数字を使いたい。
+数字は見本と重ねて比べるのではなく、形の性質で読む (ずれや大きさの違いに強い):
+- 穴が 2 つ → 8
+- 穴が 1 つ → 穴が上寄りなら 9、下寄りなら 6、真ん中なら 0
+- 穴が無い → 細ければ 1、下が細ければ 7、それ以外は 5
+2 桁 (10, 11 など) は四角が横に広いので、四角の幅を測ってから数字を左から順に読む。
+読めなかったとき (2・3・4 を含むレベルなど、まだ見分けられない形) は None を返す。
+"""
+import numpy as np
+
+HALF_W, HALF_H = 36, 17      # 四角の中心から切り出す範囲 (2 桁の広い四角まで入る幅)
+BADGE_W = 31                 # レベル表示の四角の横幅 (px)。2 桁でも同じ幅で、数字が細くなる
+MIN_AREA = 14                # これより小さい白いかたまりは数字ではない (光の点など)
+MAX_LEVEL = 16
+
+
+def _components(mask):
+    """True のかたまり (上下左右でつながったもの) ごとの画素の一覧 [(ys, xs), ...]。"""
+    seen = np.zeros(mask.shape, bool)
+    h, w = mask.shape
+    out = []
+    for y0, x0 in zip(*np.nonzero(mask)):
+        if seen[y0, x0]:
+            continue
+        stack, ys, xs = [(y0, x0)], [], []
+        seen[y0, x0] = True
+        while stack:
+            y, x = stack.pop()
+            ys.append(y)
+            xs.append(x)
+            for ny, nx in ((y - 1, x), (y + 1, x), (y, x - 1), (y, x + 1)):
+                if 0 <= ny < h and 0 <= nx < w and mask[ny, nx] and not seen[ny, nx]:
+                    seen[ny, nx] = True
+                    stack.append((ny, nx))
+        out.append((np.array(ys), np.array(xs)))
+    return out
+
+
+def _digit(shape):
+    """1 つの数字の形 (True/False の小さな画像) を読む。"""
+    h, w = shape.shape
+    pad = np.zeros((h + 2, w + 2), bool)
+    pad[1:-1, 1:-1] = shape
+    holes = []
+    for ys, xs in _components(~pad):
+        if ys.min() == 0 or xs.min() == 0 or ys.max() == h + 1 or xs.max() == w + 1:
+            continue                                  # 外側とつながっている背景
+        if len(ys) >= 3:
+            holes.append((ys.mean() - 1) / h)         # 穴の高さ (0 = 上端、1 = 下端)
+    if len(holes) >= 2:
+        return 8
+    if len(holes) == 1:
+        return 9 if holes[0] < 0.42 else (6 if holes[0] > 0.58 else 0)
+    if w < 0.5 * h:
+        return 1
+    # 7 は下が細い斜めの棒だけ、5 は下に横幅いっぱいの丸みがある: 下 3 分の 1 の横幅で見分ける
+    low = np.nonzero(shape[-(h // 3):].any(0))[0]
+    return 7 if len(low) == 0 or (low.max() - low.min() + 1) < 0.62 * w else 5
+
+
+def read(full_frame, x, y, side="enemy"):
+    """レベル表示の中心 (x, y) の数字を読んで返す。読めなければ None。"""
+    x0, y0 = x - HALF_W, y - HALF_H
+    if x0 < 0 or y0 < 0:
+        return None
+    c = full_frame[y0:y + HALF_H, x0:x + HALF_W].astype(np.int16)
+    if c.shape[:2] != (2 * HALF_H, 2 * HALF_W):
+        return None
+    r, g, b = c[..., 0], c[..., 1], c[..., 2]
+    if side == "enemy":
+        color = (g < 90) & (r > 60) & (r - b > 20)
+    else:
+        color = (b > 95) & (r < 125) & (b - r > 55) & (g > 60)
+    digit = (np.minimum(np.minimum(r, g), b) > 150) | ((r > 215) & (g > 140) & (b < 120))
+    # 四角の左右の端: 中心から外へ、上の縁と下の縁の両方に四角の色がある列が続くところまで
+    # (数字の明るさでは測らない: 氷のアリーナの白い地面まで四角に含めてしまう)
+    cols = color[:HALF_H].any(0) & color[HALF_H:].any(0)
+    left = right = HALF_W
+    while left > 0 and cols[left - 1]:
+        left -= 1
+    while right < 2 * HALF_W - 1 and cols[right + 1]:
+        right += 1
+    if right - left < 20:
+        return None
+    right = min(right, left + BADGE_W)       # 右隣に同じ色の体力バーが続いていることがある。四角の幅までで切る
+    rows = np.nonzero(color[:, left:right + 1].mean(1) >= 0.5)[0]      # 四角の上下の縁
+    if len(rows) < 2:
+        return None
+    digit[:rows.min()] = False
+    digit[rows.max() + 1:] = False
+    inside = digit[:, left:right + 1] & ~color[:, left:right + 1]
+    parts = [(xs.min(), ys, xs) for ys, xs in _components(inside) if len(ys) >= MIN_AREA and ys.max() - ys.min() >= 8]
+    if not 1 <= len(parts) <= 2:
+        return None
+    value = 0
+    for _, ys, xs in sorted(parts, key=lambda p: p[0]):
+        shape = np.zeros((ys.max() - ys.min() + 1, xs.max() - xs.min() + 1), bool)
+        shape[ys - ys.min(), xs - xs.min()] = True
+        value = value * 10 + _digit(shape)
+    return value if 2 <= value <= MAX_LEVEL else None     # 「1」は白い地面の誤読がほとんどなので読めなかった扱い
+
+
+class LevelVotes:
+    """敵の個体ごとに、読んだレベルを何回か集めて多数決で決める (1 回の読みは、重なりやエフェクトで外れることがある)。"""
+
+    ENOUGH = 8       # 個体ごとに、これだけ読めたらそれ以上は読まない
+    MIN_VOTES = 2    # 同じ値がこの回数読めたら、その個体のレベルとして使う
+
+    def __init__(self):
+        self._votes = {}         # 個体の番号 → {レベル: 回数}
+
+    def update(self, full_frame, enemies):
+        """enemies (追跡ずみの敵) に "level" を書き込む。まだ決まらない個体には付けない。"""
+        for u in enemies:
+            i = u.get("id")
+            if i is None or "x" not in u:
+                continue
+            votes = self._votes.setdefault(i, {})
+            if sum(votes.values()) < self.ENOUGH:
+                level = read(full_frame, u["x"], u["y"], "enemy")
+                if level is not None:
+                    votes[level] = votes.get(level, 0) + 1
+            if votes:
+                level = max(votes, key=votes.get)
+                if votes[level] >= self.MIN_VOTES:
+                    u["level"] = level

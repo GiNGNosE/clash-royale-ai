@@ -17,7 +17,7 @@ WIN_VALUE = 40.0             # キングタワーを落とす (= 試合に勝つ
 HORIZON_MIN = 6.0            # 残り時間がほとんど無くても、最低これだけは進める
 REGULATION_SEC = 180.0
 UNKNOWN_AS = "knight"        # 見分けられない敵の代わりに置く、中くらいの強さの地上ユニット (無視するよりずっと近い)
-ENEMY_LEVEL = 8              # 相手のカードのレベルの仮定
+ENEMY_LEVEL = 8              # 相手のカードのレベルの仮定 (画面の数字がまだ読めていない個体に使う)
 KING_LEVEL = {"own": 9, "enemy": 9}
 
 
@@ -58,12 +58,13 @@ def board(ctx, cards):
             continue
         col, row = u.get("pos") or (u["tile"][0] + 0.5, u["tile"][1] + 0.5)
         # 樽ゴブのように「これから現れる」敵は、現れる時刻に置く
-        arena.add_unit("enemy", name, col, row, level=ENEMY_LEVEL, at=max(u.get("eta", ctx.now) - ctx.now, 0.0))
-    for name, lane, row in ctx.own.active(ctx.now):
+        arena.add_unit("enemy", name, col, row, level=u.get("level", ENEMY_LEVEL), at=max(u.get("eta", ctx.now) - ctx.now, 0.0))
+    # 自分のユニットと建物: 画面で確かめた記録 (倒された・壊されたものは入らない)
+    for name, col, row in ctx.own.on_field(ctx.now):
         card = _card(name)
         if card is None:
             continue
-        arena.add("own", card, 3.5 if lane == "left" else 14.5, max(row, 0.5) + 0.5, level=cards[name].get("level", 9))
+        arena.add("own", card, col, max(row, 0.5), level=cards[name].get("level", 9))
     return arena
 
 

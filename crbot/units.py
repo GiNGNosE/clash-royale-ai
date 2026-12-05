@@ -38,8 +38,9 @@ def _masks(img):
     red = (g < 60) & (r > 60) & (r - b > 20)
     blue = (b > 95) & (r < 125) & (b - r > 55) & (g > 60)
     # レベルの数字は白。ただしレベルが高いユニット (11 など) の数字は金色で出るので、それも数字として数える
-    white = (np.minimum(np.minimum(r, g), b) > 200) | ((r > 215) & (g > 140) & (b < 120))
-    return red, blue, white
+    white = np.minimum(np.minimum(r, g), b) > 200
+    gold = white | ((r > 215) & (g > 140) & (b < 120))
+    return red, blue, white, gold
 
 
 def _integral(mask):
@@ -304,10 +305,11 @@ def find_units(full_frame, background=None):
     敵には "_scores" (この 1 枚の見た目だけでの、種類ごとの確からしさ) も付く。
     ここでの "type" は 1 枚の見た目だけの判定。EnemyTracker.update を通すと、追跡した結果で上書きされる。
     """
-    red, blue, white = (_integral(_half(m)) for m in _masks(full_frame[ARENA_Y0:ARENA_Y1]))
+    red, blue, white, gold = (_integral(_half(m)) for m in _masks(full_frame[ARENA_Y0:ARENA_Y1]))
     units = []
-    for side, color in (("enemy", red), ("own", blue)):
-        for x, y, _ in _find_boxes(color, white):
+    # 金色の数字は敵の四角だけで数える (自分の側まで広げると、敵キングタワーの飾りなどを自分のユニットと見間違える)
+    for side, color, digits in (("enemy", red, gold), ("own", blue, white)):
+        for x, y, _ in _find_boxes(color, digits):
             cx, cy = x + BOX_W // 2, y + BOX_H // 2 + ARENA_Y0
             feet_y = cy + BOX_H // 2 + FEET_DY
             pos = pixel_to_pos(cx, feet_y)

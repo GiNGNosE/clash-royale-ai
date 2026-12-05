@@ -18,11 +18,14 @@ CARDS = json.loads(Path("crbot/carddata.json").read_text())
 SPAWNERS = {"witch", "tombstone", "goblin_hut", "goblin_cage"}
 SPAWNED = {"skeleton", "goblin", "goblin_brute"}
 NAME_BOX = (95, 100, 520, 165)   # 対戦画面で相手の名前が出る場所 (実画面座標)
+BUILDING_THERE = 2.5         # 建物が「まだ立っている」とみなす、置いた場所と見えた位置のずれの上限 (タイル)
 STILL_THERE = 6.0            # 前に出した自分のユニットを、見積もりの位置からこの距離までに見えた自分のユニットと結びつける (タイル)
 BEFORE_SEC = 14.0            # 開始より前に出した自分のカードを、どこまでさかのぼって場に置くか
 
 
 def _sim_card(name):
+    if name == "unknown":
+        return "knight"          # 見分けられなかった敵も、いないことにはしない (bot の模擬戦と同じ代役)
     name = A.ALIASES.get(name, name)
     return name if name in A.CARDS else None
 
@@ -63,7 +66,7 @@ def make(log, t0, dur, title=None):
             spawner = spawner or u["type"] in SPAWNERS
             col, row = u.get("pos") or (u["tile"][0] + 0.5, u["tile"][1] + 0.5)
             deploy.append({"t": round(max(0.0, r["t"] - start["t"]), 1), "side": "enemy", "card": card,
-                           "level": 8, "col": round(col, 1), "row": round(row, 1), "count": 1})
+                           "level": u.get("level", 8), "col": round(col, 1), "row": round(row, 1), "count": 1})
     for r in rows:
         if r["type"] != "action" or not r.get("ok") or r["card"] not in CARDS:
             continue
@@ -74,8 +77,12 @@ def make(log, t0, dur, title=None):
         col, row = r["tile"][0] + 0.5, r["tile"][1] + 0.5
         at = r["t"] - start["t"]
         if at < 0:                       # もう出してあったカード: 歩いたぶん前へ進めて、開始時点の位置に置く
-            if c["type"] == "building" and -at > c.get("lifetime", 30):
-                continue
+            if c["type"] == "building":
+                # 建物は、寿命が残っていて、開始時点の画面でその場所に自分の建物が見えているときだけ置く (壊されていたら置かない)
+                near = min(mine, key=lambda p: (p[0] - col) ** 2 + (p[1] - row) ** 2, default=None)
+                if -at > c.get("lifetime", 30) or near is None or ((near[0] - col) ** 2 + (near[1] - row) ** 2) ** 0.5 > BUILDING_THERE:
+                    continue
+                mine.remove(near)
             if c["type"] == "troop":
                 row = max(row - c["speed"] * max(0.0, -at - 1.0), 8.0)
                 # 開始時点の画面に、そのあたりに自分のユニットが見えていなければ、もう倒されている。
@@ -92,7 +99,7 @@ def make(log, t0, dur, title=None):
     towers = {k: v for k, v in start["towers"].items() if v is not None}
     left = max(0, int(180 - start["t"]))
     scene = {"title": title or f"実戦 {Path(log).stem[9:]} 残り {left // 60}:{left % 60:02d} ごろ",
-             "note": "実際の試合の一場面を写したもの。敵の種類は識別器の判定のまま (誤りを含む)。"
+             "note": "実際の試合の一場面を写したもの。敵の種類は識別器の判定のまま (誤りを含む)。見分けられなかった敵はナイトで代用。"
                      + (f" 模擬戦に無い種類は入っていない: {', '.join(sorted(missing))}。" if missing else ""),
              "duration": dur, "king_level": {"own": 9, "enemy": 9}, "towers": towers,
              "deploy": sorted(deploy, key=lambda d: d["t"])}
