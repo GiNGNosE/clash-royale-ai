@@ -24,6 +24,7 @@ NAMES = {
     "minion": ("ガゴ", "ガーゴイル"), "minions": ("ガゴ", "ガーゴイル"), "minion_horde": ("ガゴ群", "ガーゴイルの群れ"),
     "witch": ("ネクロ", "ネクロマンサー"), "barbarian": ("ババ", "バーバリアン"), "barbarians": ("ババ", "バーバリアン"),
     "royal_recruit": ("親衛", "ロイヤル親衛隊"), "royal_recruits": ("親衛", "ロイヤル親衛隊"), "guard": ("ガード", "ガード"), "guards": ("ガード", "ガード"),
+    "unknown": ("不明", "見分けられない敵"), "own_unit": ("味方", "自分のユニット (表示が出ているもの。種類は読んでいない)"),
     "elite_barbarian": ("エリババ", "エリートバーバリアン"), "elite_barbarians": ("エリババ", "エリートバーバリアン"),
     "skeleton": ("スケ", "スケルトン"), "skeletons": ("スケ", "スケルトン"), "skeleton_army": ("スケ群", "スケルトン部隊"),
     "valkyrie": ("バルキ", "バルキリー"), "bomber": ("ボンバ", "ボンバー"), "musketeer": ("マスケ", "マスケット銃士"),
@@ -54,10 +55,14 @@ def _opponent(name):
 
 def record(path):
     """シナリオのファイルを模擬戦にかけて、再生用のデータにする。"""
-    sc = arena_sim.load_scenario(path)
+    return record_scene(arena_sim.load_scenario(path), Path(path).stem)
+
+
+def record_scene(sc, name, opponent=None):
+    """シナリオ (辞書) を模擬戦にかけて、再生用のデータにする。opponent は相手の名前の画像 (data URI)。"""
     r = arena_sim.simulate(sc, record=True)
     return {
-        "id": Path(path).stem, "title": sc.get("title", Path(path).stem), "note": sc.get("note", ""), "opponent": _opponent(Path(path).stem),
+        "id": name, "title": sc.get("title", name), "note": sc.get("note", ""), "opponent": opponent or _opponent(name),
         "duration": r["time"], "king_level": sc.get("king_level", 9),
         "frames": r["frames"], "events": r["events"], "meta": r["meta"],
         "towers": r["towers"], "tower_damage": r["tower_damage"], "units": r["units"],
@@ -313,7 +318,7 @@ function draw() {
     }
     ctx.globalAlpha = 1;
     hpBar(x, y - r - (m.flying ? 10 : 7), Math.max(16, r * 2), u.hp / m.max, m.side === "own" ? "#7fb4ff" : "#ff8f86");
-    const label = m.tower ? String(u.hp) : shortName(m.name);
+    const label = m.tower ? String(u.hp) : shortName(m.name) + (m.level ? " " + m.level : "");   // 名前とレベル
     ctx.lineWidth = 3; ctx.strokeStyle = "rgba(255,255,255,0.85)"; ctx.fillStyle = "#1c1f23";
     const ly = m.tower ? y : y + r + fs * 0.75;
     if (m.tower) { ctx.fillStyle = "#fff"; ctx.fillText(label, x, ly); }
