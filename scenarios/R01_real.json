@@ -1,0 +1,137 @@
+{
+ "title": "実戦 223131 残り 2:07 ごろ",
+ "note": "実際の試合の一場面を写したもの。敵の種類は識別器の判定のまま (誤りを含む)。 模擬戦に無い種類は入っていない: unknown。",
+ "duration": 22.0,
+ "king_level": {
+  "own": 9,
+  "enemy": 9
+ },
+ "towers": {
+  "own_left": 1398,
+  "own_right": 2534
+ },
+ "deploy": [
+  {
+   "t": 0.0,
+   "side": "enemy",
+   "card": "minions",
+   "level": 8,
+   "col": 15.3,
+   "row": 9.7,
+   "count": 1
+  },
+  {
+   "t": 0.0,
+   "side": "enemy",
+   "card": "valkyrie",
+   "level": 8,
+   "col": 7.7,
+   "row": 8.7,
+   "count": 1
+  },
+  {
+   "t": 0.0,
+   "side": "enemy",
+   "card": "minions",
+   "level": 8,
+   "col": 16.6,
+   "row": 9.4,
+   "count": 1
+  },
+  {
+   "t": 0.0,
+   "side": "enemy",
+   "card": "hog_rider",
+   "level": 8,
+   "col": 15.8,
+   "row": 13.0,
+   "count": 1
+  },
+  {
+   "t": 0.0,
+   "side": "enemy",
+   "card": "minions",
+   "level": 8,
+   "col": 14.5,
+   "row": 10.3,
+   "count": 1
+  },
+  {
+   "t": 0.0,
+   "side": "enemy",
+   "card": "minions",
+   "level": 8,
+   "col": 16.0,
+   "row": 10.6,
+   "count": 1
+  },
+  {
+   "t": 0.0,
+   "side": "enemy",
+   "card": "minions",
+   "level": 8,
+   "col": 13.0,
+   "row": 9.7,
+   "count": 1
+  },
+  {
+   "t": 0.0,
+   "side": "enemy",
+   "card": "minions",
+   "level": 8,
+   "col": 13.4,
+   "row": 10.6,
+   "count": 1
+  },
+  {
+   "t": 0.0,
+   "side": "own",
+   "card": "hog_rider",
+   "level": 9,
+   "col": 17.5,
+   "row": 8.0
+  },
+  {
+   "t": 0.0,
+   "side": "own",
+   "card": "bats",
+   "level": 9,
+   "col": 2.5,
+   "row": 11.3
+  },
+  {
+   "t": 0.0,
+   "side": "own",
+   "card": "tombstone",
+   "level": 8,
+   "col": 8.5,
+   "row": 21.5
+  },
+  {
+   "t": 2.3,
+   "side": "enemy",
+   "card": "goblin_hut",
+   "level": 8,
+   "col": 14.0,
+   "row": 10.1,
+   "count": 1
+  },
+  {
+   "t": 2.9,
+   "side": "enemy",
+   "card": "minions",
+   "level": 8,
+   "col": 14.4,
+   "row": 14.1,
+   "count": 1
+  },
+  {
+   "t": 5.4,
+   "side": "own",
+   "card": "baby_dragon",
+   "level": 10,
+   "col": 12.5,
+   "row": 25.5
+  }
+ ]
+}

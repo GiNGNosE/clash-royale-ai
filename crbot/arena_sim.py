@@ -807,6 +807,18 @@ class Arena:
 def build(scenario, seed=0):
     """シナリオ (辞書) から Arena を作る。形式は scenarios/ のファイルと docs/arena_sim.md を参照。"""
     arena = Arena(seed=scenario.get("seed", seed), king_level=scenario.get("king_level", 9))
+    # "towers": {"own_left": 残り体力, ...} があれば、その体力から始める (0 は、もう倒れているタワー)
+    fallen = False
+    for key, hp in (scenario.get("towers") or {}).items():
+        tower = arena.towers.get(key)
+        if tower is None or hp is None:
+            continue
+        tower.hp = float(min(hp, tower.maxhp))
+        fallen = fallen or hp <= 0
+    if fallen:
+        arena._dirty = True
+        arena._bury()
+        arena.over = False
     for d in scenario["deploy"]:
         arena.add(d["side"], d["card"], d["col"], d["row"], level=d.get("level", 9), at=d.get("t", 0.0),
                   count=d.get("count"))

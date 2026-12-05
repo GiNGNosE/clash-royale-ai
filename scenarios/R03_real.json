@@ -1,0 +1,130 @@
+{
+ "title": "実戦 225623 残り 2:33 ごろ",
+ "note": "実際の試合の一場面を写したもの。敵の種類は識別器の判定のまま (誤りを含む)。 模擬戦に無い種類は入っていない: unknown。",
+ "duration": 22.0,
+ "king_level": {
+  "own": 9,
+  "enemy": 9
+ },
+ "towers": {
+  "enemy_left": 2534,
+  "own_left": 2534,
+  "own_right": 2064
+ },
+ "deploy": [
+  {
+   "t": 0.0,
+   "side": "enemy",
+   "card": "wizard",
+   "level": 8,
+   "col": 4.3,
+   "row": 10.3,
+   "count": 1
+  },
+  {
+   "t": 0.0,
+   "side": "enemy",
+   "card": "valkyrie",
+   "level": 8,
+   "col": 13.8,
+   "row": 11.2,
+   "count": 1
+  },
+  {
+   "t": 0.0,
+   "side": "own",
+   "card": "tombstone",
+   "level": 8,
+   "col": 8.5,
+   "row": 21.5
+  },
+  {
+   "t": 1.5,
+   "side": "enemy",
+   "card": "battle_ram",
+   "level": 8,
+   "col": 2.6,
+   "row": 14.6,
+   "count": 1
+  },
+  {
+   "t": 2.7,
+   "side": "enemy",
+   "card": "barbarians",
+   "level": 8,
+   "col": 15.4,
+   "row": 15.6,
+   "count": 1
+  },
+  {
+   "t": 2.7,
+   "side": "enemy",
+   "card": "minions",
+   "level": 8,
+   "col": 13.8,
+   "row": 14.5,
+   "count": 1
+  },
+  {
+   "t": 2.7,
+   "side": "enemy",
+   "card": "minions",
+   "level": 8,
+   "col": 15.7,
+   "row": 14.7,
+   "count": 1
+  },
+  {
+   "t": 2.7,
+   "side": "enemy",
+   "card": "minions",
+   "level": 8,
+   "col": 15.6,
+   "row": 13.7,
+   "count": 1
+  },
+  {
+   "t": 2.7,
+   "side": "enemy",
+   "card": "goblins",
+   "level": 8,
+   "col": 13.9,
+   "row": 15.6,
+   "count": 1
+  },
+  {
+   "t": 2.7,
+   "side": "enemy",
+   "card": "minions",
+   "level": 8,
+   "col": 16.6,
+   "row": 13.3,
+   "count": 1
+  },
+  {
+   "t": 3.3,
+   "side": "own",
+   "card": "wizard",
+   "level": 8,
+   "col": 12.5,
+   "row": 25.5
+  },
+  {
+   "t": 10.5,
+   "side": "own",
+   "card": "bats",
+   "level": 9,
+   "col": 6.5,
+   "row": 20.5
+  },
+  {
+   "t": 10.8,
+   "side": "enemy",
+   "card": "minions",
+   "level": 8,
+   "col": 6.3,
+   "row": 18.3,
+   "count": 1
+  }
+ ]
+}

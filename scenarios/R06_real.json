@@ -1,0 +1,129 @@
+{
+ "title": "実戦 221901 残り 2:47 ごろ",
+ "note": "実際の試合の一場面を写したもの。敵の種類は識別器の判定のまま (誤りを含む)。 模擬戦に無い種類は入っていない: unknown。",
+ "duration": 22.0,
+ "king_level": {
+  "own": 9,
+  "enemy": 9
+ },
+ "towers": {
+  "enemy_left": 2534,
+  "enemy_right": 2534,
+  "own_left": 2534,
+  "own_right": 2534
+ },
+ "deploy": [
+  {
+   "t": 0.0,
+   "side": "enemy",
+   "card": "giant",
+   "level": 8,
+   "col": 1.9,
+   "row": 14.5,
+   "count": 1
+  },
+  {
+   "t": 0.0,
+   "side": "enemy",
+   "card": "barbarians",
+   "level": 8,
+   "col": 3.6,
+   "row": 12.2,
+   "count": 1
+  },
+  {
+   "t": 0.0,
+   "side": "enemy",
+   "card": "barbarians",
+   "level": 8,
+   "col": 4.9,
+   "row": 14.1,
+   "count": 1
+  },
+  {
+   "t": 0.0,
+   "side": "enemy",
+   "card": "barbarians",
+   "level": 8,
+   "col": 4.0,
+   "row": 14.8,
+   "count": 1
+  },
+  {
+   "t": 0.0,
+   "side": "enemy",
+   "card": "barbarians",
+   "level": 8,
+   "col": 4.3,
+   "row": 15.7,
+   "count": 1
+  },
+  {
+   "t": 0.0,
+   "side": "own",
+   "card": "hog_rider",
+   "level": 9,
+   "col": 0.5,
+   "row": 9.9
+  },
+  {
+   "t": 0.0,
+   "side": "own",
+   "card": "tombstone",
+   "level": 8,
+   "col": 8.5,
+   "row": 21.5
+  },
+  {
+   "t": 1.1,
+   "side": "enemy",
+   "card": "barbarians",
+   "level": 8,
+   "col": 3.8,
+   "row": 16.5,
+   "count": 1
+  },
+  {
+   "t": 2.1,
+   "side": "own",
+   "card": "bats",
+   "level": 9,
+   "col": 4.5,
+   "row": 18.5
+  },
+  {
+   "t": 5.3,
+   "side": "own",
+   "card": "baby_dragon",
+   "level": 10,
+   "col": 6.5,
+   "row": 25.5
+  },
+  {
+   "t": 5.6,
+   "side": "enemy",
+   "card": "barbarians",
+   "level": 8,
+   "col": 6.3,
+   "row": 20.0,
+   "count": 1
+  },
+  {
+   "t": 10.9,
+   "side": "enemy",
+   "card": "mini_pekka",
+   "level": 8,
+   "col": 14.5,
+   "row": 14.5,
+   "count": 1
+  },
+  {
+   "t": 13.8,
+   "side": "own",
+   "card": "knight",
+   "level": 9,
+   "col": 11.5,
+   "row": 21.5
+  }
+ ]
+}

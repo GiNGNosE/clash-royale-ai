@@ -1,0 +1,235 @@
+{
+ "title": "実戦 225000 残り 2:45 ごろ",
+ "note": "実際の試合の一場面を写したもの。敵の種類は識別器の判定のまま (誤りを含む)。 模擬戦に無い種類は入っていない: unknown。",
+ "duration": 22.0,
+ "king_level": {
+  "own": 9,
+  "enemy": 9
+ },
+ "towers": {
+  "own_left": 2534,
+  "own_right": 2534
+ },
+ "deploy": [
+  {
+   "t": 0.0,
+   "side": "own",
+   "card": "hog_rider",
+   "level": 9,
+   "col": 0.5,
+   "row": 8.0
+  },
+  {
+   "t": 0.0,
+   "side": "own",
+   "card": "tombstone",
+   "level": 8,
+   "col": 9.5,
+   "row": 21.5
+  },
+  {
+   "t": 1.1,
+   "side": "enemy",
+   "card": "minions",
+   "level": 8,
+   "col": 2.6,
+   "row": 10.1,
+   "count": 1
+  },
+  {
+   "t": 1.1,
+   "side": "enemy",
+   "card": "minions",
+   "level": 8,
+   "col": 3.6,
+   "row": 8.7,
+   "count": 1
+  },
+  {
+   "t": 1.1,
+   "side": "enemy",
+   "card": "minions",
+   "level": 8,
+   "col": 4.5,
+   "row": 9.0,
+   "count": 1
+  },
+  {
+   "t": 1.1,
+   "side": "enemy",
+   "card": "minions",
+   "level": 8,
+   "col": 1.4,
+   "row": 7.4,
+   "count": 1
+  },
+  {
+   "t": 1.1,
+   "side": "enemy",
+   "card": "minions",
+   "level": 8,
+   "col": 5.0,
+   "row": 10.1,
+   "count": 1
+  },
+  {
+   "t": 1.1,
+   "side": "enemy",
+   "card": "minions",
+   "level": 8,
+   "col": 4.9,
+   "row": 8.0,
+   "count": 1
+  },
+  {
+   "t": 1.1,
+   "side": "enemy",
+   "card": "barbarians",
+   "level": 8,
+   "col": 3.1,
+   "row": 9.4,
+   "count": 1
+  },
+  {
+   "t": 1.1,
+   "side": "enemy",
+   "card": "minions",
+   "level": 8,
+   "col": 2.4,
+   "row": 8.2,
+   "count": 1
+  },
+  {
+   "t": 1.1,
+   "side": "enemy",
+   "card": "minions",
+   "level": 8,
+   "col": 2.2,
+   "row": 9.1,
+   "count": 1
+  },
+  {
+   "t": 1.1,
+   "side": "enemy",
+   "card": "valkyrie",
+   "level": 8,
+   "col": 5.2,
+   "row": 11.4,
+   "count": 1
+  },
+  {
+   "t": 1.1,
+   "side": "enemy",
+   "card": "barbarians",
+   "level": 8,
+   "col": 4.0,
+   "row": 9.9,
+   "count": 1
+  },
+  {
+   "t": 2.2,
+   "side": "enemy",
+   "card": "minions",
+   "level": 8,
+   "col": 4.9,
+   "row": 11.0,
+   "count": 1
+  },
+  {
+   "t": 2.7,
+   "side": "enemy",
+   "card": "barbarians",
+   "level": 8,
+   "col": 3.8,
+   "row": 12.8,
+   "count": 1
+  },
+  {
+   "t": 3.2,
+   "side": "enemy",
+   "card": "barbarians",
+   "level": 8,
+   "col": 3.8,
+   "row": 13.9,
+   "count": 1
+  },
+  {
+   "t": 3.7,
+   "side": "enemy",
+   "card": "barbarians",
+   "level": 8,
+   "col": 2.9,
+   "row": 15.0,
+   "count": 1
+  },
+  {
+   "t": 4.2,
+   "side": "enemy",
+   "card": "barbarians",
+   "level": 8,
+   "col": 3.6,
+   "row": 15.8,
+   "count": 1
+  },
+  {
+   "t": 4.8,
+   "side": "enemy",
+   "card": "barbarians",
+   "level": 8,
+   "col": 3.2,
+   "row": 16.7,
+   "count": 1
+  },
+  {
+   "t": 5.3,
+   "side": "own",
+   "card": "wizard",
+   "level": 8,
+   "col": 3.5,
+   "row": 23.5
+  },
+  {
+   "t": 6.9,
+   "side": "enemy",
+   "card": "barbarians",
+   "level": 8,
+   "col": 3.9,
+   "row": 19.4,
+   "count": 1
+  },
+  {
+   "t": 7.3,
+   "side": "own",
+   "card": "bats",
+   "level": 9,
+   "col": 3.5,
+   "row": 23.5
+  },
+  {
+   "t": 9.9,
+   "side": "enemy",
+   "card": "archers",
+   "level": 8,
+   "col": 2.6,
+   "row": 24.2,
+   "count": 1
+  },
+  {
+   "t": 11.0,
+   "side": "enemy",
+   "card": "minions",
+   "level": 8,
+   "col": 3.9,
+   "row": 23.2,
+   "count": 1
+  },
+  {
+   "t": 12.8,
+   "side": "own",
+   "card": "knight",
+   "level": 9,
+   "col": 3.5,
+   "row": 17.5
+  }
+ ]
+}
