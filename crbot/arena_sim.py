@@ -45,6 +45,10 @@ SIGHT_CAP = 99.0          # 視界の上限 (タイル)。いまは掛けてい�
                           # 釣られなくなり、実際と合わなかった。視界は中心同士の距離で測る
 TOWER_BIAS = 2.0          # 建物狙いのユニットが狙いを選ぶとき、タワーまでの距離に足す量 (タイル)。
                           # 端から出したホグが中央の大砲に釣られる、という実際の動きに合わせた値
+# 敵が近くにいる間だけ兵を出す建物: データ上の名前 → (反応する距離, 出す間隔の秒数)。
+# 公開データ (2023 年) のゴブリンの小屋は「11 秒ごとに 3 体」の古い仕様なので、いまの仕様に置き換えている。
+# 距離と間隔はデータに無く、仮の値 (実際の動きを見て直す)
+SPAWN_WHEN_NEAR = {"GoblinHut": (6.5, 1.9)}
 KEEP_MARGIN = 1.0         # 狙いを乗り換えるのは、別の相手がこの距離 (タイル) 以上近いときだけ
 BRIDGE_HALF = 1.0         # 橋の幅の半分 (橋は 2 マス幅)。中心がこの内側にいれば橋の上
 BRIDGE_AIM_HALF = 0.6     # 橋を渡るときに狙う幅の半分 (端すぎる所は歩かない)
@@ -419,7 +423,24 @@ class Arena:
                     u.cause = "lifetime"
                     self._dirty = True
                     continue
-            if u.sp_k and t >= u.sp_t:
+            if u.sp_k and t >= u.sp_t and u.st["cname"] in SPAWN_WHEN_NEAR:
+                # 敵が射程に入っている間だけ、一定の間隔で 1 体ずつ出す建物 (いまのゴブリンの小屋)
+                reach, pace = SPAWN_WHEN_NEAR[u.st["cname"]]
+                near = False
+                for e in sides[1 - u.side]:
+                    if e.hp > 0.0 and not e.tower:
+                        ex = e.x - u.x
+                        ey = e.y - u.y
+                        if ex * ex + ey * ey <= reach * reach:
+                            near = True
+                            break
+                if near:
+                    sp = u.st["spawn"]
+                    self._spawn(u, sp[0], 1, SPAWN_DEPLOY_SEC, u.r + 0.5, True)
+                    u.sp_t = t + pace
+                else:
+                    u.sp_t = t + dt                     # 敵がいない間は出さない
+            elif u.sp_k and t >= u.sp_t:
                 sp = u.st["spawn"]
                 self._spawn(u, sp[0], 1 if sp[3] else sp[1], SPAWN_DEPLOY_SEC,
                             u.r + 0.5 if u.building else TROOP_SPAWN_RADIUS, u.building)

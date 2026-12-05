@@ -1,0 +1,27 @@
+{
+ "title": "こちらのジャイアント vs 敵のゴブリンの小屋 (中央)",
+ "note": "ジャイアントが小屋に引かれ、近づくと槍ゴブリンが出てくる。",
+ "duration": 40,
+ "king_level": {
+  "own": 9,
+  "enemy": 9
+ },
+ "deploy": [
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "goblin_hut",
+   "level": 8,
+   "col": 8.5,
+   "row": 10.5
+  },
+  {
+   "t": 1,
+   "side": "own",
+   "card": "giant",
+   "level": 10,
+   "col": 3.5,
+   "row": 20.5
+  }
+ ]
+}
