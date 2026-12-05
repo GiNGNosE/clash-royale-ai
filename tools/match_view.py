@@ -51,8 +51,8 @@ def theme(match):
     frames = sorted(glob.glob(f"_frames/{match}/*.jpg"))
     if len(frames) < 8:
         return None
-    # ユニットが写り込んでも影響しないよう、何枚かの画面の中央値を取る
-    stack = np.median(np.stack([np.asarray(Image.open(f).convert("RGB")) for f in frames[2:len(frames):max(1, len(frames) // 7)][:7]]), axis=0)
+    # 試合の最初の数枚を使う: まだユニットがおらず、カードを選んだときに敵陣へ重なる赤い色も出ていない
+    stack = np.median(np.stack([np.asarray(Image.open(f).convert("RGB")) for f in frames[:3]]), axis=0)
 
     def tone(tiles):
         px = []
@@ -144,6 +144,21 @@ def hands(rows):
         if not out or any(entry[k] != out[-1][k] for k in ("o", "on", "e", "en")):
             out.append(entry)
     return out
+
+
+def off_towers(x, y, standing):
+    """地上ユニットの位置 (x, y) が、立っているタワーの上に重なっていたら、いちばん近い外側へ出す。
+    位置はレベル表示からの見積もりなので、タワーを殴っているユニットはタワーの上に重なって読めてしまう。"""
+    for name in standing:
+        tx, ty, kind = TOWERS[name]
+        half = (1.5 if kind == 1 else 2.0) + 0.5          # タワーの半分の幅 + ユニットの体の半径
+        dx, dy = x - tx, y - ty
+        if abs(dx) < half and abs(dy) < half:
+            if half - abs(dx) < half - abs(dy):
+                x = tx + (half if dx >= 0 else -half)
+            else:
+                y = ty + (half if dy >= 0 else -half)
+    return x, y
 
 
 def observed(log):
@@ -248,6 +263,11 @@ def observed(log):
                 us.append([uid, round(x + dx, 2), round(y + dy, 2),
                            int(meta[str(uid)]["max"] * (e.get("hp") if e.get("hp") is not None else 1.0)),
                            -1, 0 if r["t"] - e["t"] < 1.0 else 1])
+        standing = [n for n in TOWERS if hp[n] > 0]
+        for e in us:                                      # 飛べないユニットは、タワーの上には乗れない
+            m = meta[str(e[0])]
+            if not m.get("tower") and not m.get("flying"):
+                e[1], e[2] = (round(v, 2) for v in off_towers(e[1], e[2], standing))
         frames.append({"t": round(r["t"] + START_OFFSET, 2), "u": us, "s": []})
     events = [{"t": round(r["t"] + START_OFFSET, 2), "type": "deploy", "side": "own", "name": r["card"], "count": 1,
                "level": SL.CARDS.get(r["card"], {}).get("level", 9), "col": r["tile"][0], "row": r["tile"][1]}
