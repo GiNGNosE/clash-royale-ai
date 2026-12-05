@@ -242,6 +242,8 @@ def attackers(ctx):
 def board_quiet(ctx):
     """相手が何も仕掛けてきていないか。敵ユニットがどこかに出ていて、脅威の合計が守る下限以上なら、
     まだ敵陣にいても「攻めが迫っている」とみなす (その間は、後ろからゆっくり出す展開はしない)。"""
+    if any(u["tile"][1] >= RIVER_ROW for u in attackers(ctx)):
+        return False         # 川を渡ってこちらの陣地に入った敵がいる。種類を見誤っていても (脅威を小さく見積もっても)、攻めは攻め
     return sum(ENEMY_THREAT.get(u["type"], 2.0) for u in attackers(ctx)) < QUIET_MAX_THREAT
 
 
@@ -1002,6 +1004,7 @@ def support_tank(ctx):
             continue
         if row > SUPPORT_AT_ROW and ctx.elixir < SUPPORT_EARLY_ELIXIR:
             continue                         # 盾役はまだ後ろを歩いている。橋の手前に来るまで待って貯める
+        far_back = row > SUPPORT_AT_ROW      # 盾役がまだ後ろ。ここで足の速い補助を出すと、橋に着く前に追い越してしまう
         if row < BRIDGE_ROW and counterattack(ctx, lane) and not push_alive(ctx, lane):
             continue                         # 盾役は川を渡ったはずなのに姿が見えず、敵がこちらへ来ている = 攻めは終わった。
                                              # 補助は出さず、引きつけて守る
@@ -1010,6 +1013,8 @@ def support_tank(ctx):
                 continue
             if any(n == name and ln == lane for n, ln, _ in active):
                 continue                     # 同じ補助はもう付いている
+            if far_back and CARDS[name]["speed"] > CARDS[tank]["speed"]:
+                continue                     # 盾役より速い補助は、盾役が橋の手前に来るまで待つ (先行させない)
             behind = support_row(tank, row, name, front_row(ctx, lane))
             if behind is None:
                 continue                     # 今出すと盾役を追い越す。盾役が進むのを待つ
