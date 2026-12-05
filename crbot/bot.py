@@ -16,7 +16,7 @@ from .controller import Controller
 from .matchlog import MatchLog
 from .menu import wait_result
 from .state import read_elixir
-from . import learning, menu, tactics
+from . import learning, menu, scout, tactics
 from .towers import TowerTracker
 from .units import Background, EnemyTracker, find_units
 
@@ -134,6 +134,7 @@ def run(cap, ctl, log=print, match_log=None):
     defenses = {}            # レーン → 進行中の防衛 (敵が自陣に入ってから消えるまで)
     frames_seen, frame_time = cap.count, time.time()
     enemy_elixir = tactics.EnemyElixir(time.time())     # 相手のエリクサーの推定
+    unknown_units = scout.Scout()                       # 見分けられない敵の写真と動きを記録する
     unknown_since, unknown_saved = {}, set()    # 手札の、見分けられないスロット
     frame_dir, next_frame = None, 0.0
     if FRAME_DIR:
@@ -183,6 +184,7 @@ def run(cap, ctl, log=print, match_log=None):
         enemies = enemy_tracker.update(now, [u for u in units if u["side"] == "enemy"],
                                        others=[u for u in units if u["side"] == "own"])
         enemy_elixir.update(now, enemies)
+        unknown_units.observe(now, enemies, full, background)
         # 防衛の区切り: レーンの自陣に敵が入ったら始め、いなくなって少し経ったら結果をまとめる
         for lane in ("left", "right"):
             threats = _lane_threats(enemies, lane)
@@ -278,6 +280,9 @@ def run(cap, ctl, log=print, match_log=None):
                                  cost=tactics.CARDS[name]["cost"])
             log(f"         {name} -> ({col},{row})  elixir {before} -> {after}{'' if ok else '  (出せなかった)'}")
         time.sleep(0.15)        # 手札の入れ替わりが画面に出るまで待つ
+    found = unknown_units.finish()
+    if found:
+        print(found, flush=True)     # 見分けられないコマがいた。写真を見て tools/unit_samples.py で名前を付ける
     if loops:
         log(f"判断 1 周の平均 {loop_time / loops * 1000:.0f} ms ({loops} 周)")
     return played, failed

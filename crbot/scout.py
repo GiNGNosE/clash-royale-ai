@@ -1,0 +1,114 @@
+"""見分けられない敵ユニットを、対戦中に記録する。
+
+種類が "unknown" のまま見え続けた敵について、写真 (ユニットの切り出しと、同じ場所の背景) と、
+画面から測れる性質 (足の速さ、飛んでいるか、動かない建物か、どこに現れたか) を残す。
+試合が終わったら、見た目の似たもの同士をまとめて「新しいコマを検知しました」と知らせる。
+
+写真は unknown_units/<試合の時刻>/ に、要約は同じフォルダの summary.json に入る。
+名前を付けて見本に足すのは tools/unit_samples.py (人が写真を見て決める)。
+"""
+import json
+import time
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from .units import color_signature, unit_crop
+
+FOLDER = Path("unknown_units")
+SHOT_AT = (3, 10, 25)        # 同じ個体を、不明のまま見た回数がこの値になったときに写真を撮る (1 体につき最大 3 枚)
+GROUP_DIST = 0.05            # 見た目の特徴の距離がこれ未満なら同じ種類とみなしてまとめる
+MIN_SEEN = 3                 # これより少ない回数しか見えなかった個体は、ちらつきとして捨てる
+STILL_SEC, STILL_MOVE = 4.0, 0.5     # これだけの時間ほとんど動かなければ建物とみなす
+BRIDGE_COLS = ((2, 5), (13, 16))     # 橋のある列。川の上でこれ以外の列にいたら飛んでいる
+RIVER_ROWS = (15.0, 17.0)
+
+
+def _over_river(pos):
+    col, row = pos
+    return RIVER_ROWS[0] <= row < RIVER_ROWS[1] and not any(a <= col < b for a, b in BRIDGE_COLS)
+
+
+class Scout:
+    def __init__(self, folder=None):
+        self.folder = Path(folder) if folder else FOLDER / time.strftime("%Y%m%d-%H%M%S")
+        self.tracks = {}
+
+    def observe(self, now, enemies, full_frame, background):
+        """今の画面の敵 (EnemyTracker.update の結果) を見て、不明な個体を記録する。"""
+        for u in enemies:
+            i = u.get("id")
+            if i is None:
+                continue
+            if u.get("type") != "unknown":
+                if i in self.tracks:
+                    self.tracks[i]["became"] = u["type"]     # 後から種類が分かった個体は、新しいコマではない
+                continue
+            t = self.tracks.setdefault(i, {"first": now, "seen": 0, "pos": [], "speed": [], "feats": [], "shots": []})
+            t["seen"] += 1
+            t["last"] = now
+            t["pos"].append([round(float(v), 2) for v in u["pos"]])
+            vel = u.get("vel")
+            if vel:
+                t["speed"].append(float((vel[0] ** 2 + vel[1] ** 2) ** 0.5))
+            if t["seen"] in SHOT_AT:
+                crop = unit_crop(full_frame, u["x"], u["y"])
+                bg = background.crop(u["x"], u["y"]) if background else None
+                if crop is None or bg is None:
+                    continue
+                self.folder.mkdir(parents=True, exist_ok=True)
+                path = self.folder / f"{i:04d}_{len(t['shots'])}.png"
+                Image.fromarray(np.hstack([crop, bg])).save(path)     # 左がユニット、右が同じ場所の背景
+                t["shots"].append(path.name)
+                t["feats"].append(color_signature(crop, bg))
+
+    def _traits(self, t):
+        pos = np.array(t["pos"])
+        moved = float(np.abs(pos - pos[0]).max()) if len(pos) else 0.0
+        still = t["last"] - t["first"] >= STILL_SEC and moved < STILL_MOVE
+        speeds = sorted(s for s in t["speed"] if s > 0.2)
+        return {
+            "building": bool(still),
+            "flying": bool(any(_over_river(p) for p in t["pos"])),
+            "speed": round(speeds[len(speeds) // 2], 2) if speeds and not still else 0.0,
+            "first_tile": [int(pos[0][0]), int(pos[0][1])] if len(pos) else None,
+            "seconds": round(t["last"] - t["first"], 1),
+        }
+
+    def finish(self):
+        """試合の終わりに呼ぶ。似た見た目ごとにまとめ、summary.json を書いて、知らせる文を返す (無ければ None)。"""
+        tracks = {i: t for i, t in self.tracks.items()
+                  if t["seen"] >= MIN_SEEN and t["feats"] and "became" not in t}
+        if not tracks:
+            return None
+        groups = []          # [{"center": 特徴の平均, "ids": [...]}]
+        for i, t in tracks.items():
+            feat = np.mean(t["feats"], axis=0)
+            dist = [float(((g["center"] - feat) ** 2).sum()) for g in groups]
+            if dist and min(dist) < GROUP_DIST:
+                g = groups[int(np.argmin(dist))]
+                g["ids"].append(i)
+                g["center"] = np.mean([np.mean(tracks[j]["feats"], axis=0) for j in g["ids"]], axis=0)
+            else:
+                groups.append({"center": feat, "ids": [i]})
+        groups.sort(key=lambda g: -len(g["ids"]))
+        summary, lines = [], []
+        for n, g in enumerate(groups, 1):
+            traits = [self._traits(tracks[i]) for i in g["ids"]]
+            speeds = sorted(t["speed"] for t in traits if t["speed"])
+            info = {
+                "group": n, "count": len(g["ids"]),
+                "building": sum(t["building"] for t in traits) * 2 > len(traits),
+                "flying": any(t["flying"] for t in traits),
+                "speed": speeds[len(speeds) // 2] if speeds else 0.0,
+                "photos": [s for i in g["ids"] for s in tracks[i]["shots"]],
+                "individuals": {str(i): self._traits(tracks[i]) for i in g["ids"]},
+            }
+            summary.append(info)
+            kind = "建物 (動かない)" if info["building"] else ("飛行" if info["flying"] else "地上")
+            speed = "" if info["building"] else f"、速さ 約 {info['speed']:.1f} タイル/秒"
+            lines.append(f"  グループ {n}: {info['count']} 体、{kind}{speed}、写真 {info['photos'][0]} ほか {len(info['photos']) - 1} 枚")
+        (self.folder / "summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
+        total = sum(g["count"] for g in summary)
+        return "\n".join([f"見分けられないコマを検知しました: {len(summary)} グループ ({total} 体)。写真は {self.folder}/"] + lines)
