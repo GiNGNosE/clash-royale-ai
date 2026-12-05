@@ -110,6 +110,24 @@ _DATA = None
 _STATS = {}
 
 
+def _register_all():
+    """上の一覧に無いユニットも、ゲームのデータから自動で使えるようにする (1 枚で 1 種類のユニットが出るカードすべて)。
+    名前はデータ上のユニット名を小文字にしたもの (Prince → prince)。特別な動き (突進など) は再現されないが、
+    体力・攻撃力・速さ・射程はデータどおりになる。"""
+    have = {cname for _, cname, _ in CARDS.values()}
+    for card in _data()["troops"].values():
+        char = card.get("summon_character")
+        if not char or char in have or card.get("summon_character_second") or char not in _data()["chars"]:
+            continue
+        if not _data()["chars"][char].get("hitpoints_per_level"):
+            continue
+        key = "".join("_" + ch.lower() if ch.isupper() and i else ch.lower() for i, ch in enumerate(char))
+        if key not in CARDS:
+            CARDS[key] = ("troop", char, int(card.get("summon_number") or 1))
+            _NAME_OF.setdefault(char, key)
+            have.add(char)
+
+
 def _data():
     """性能データを読む (最初に使うときに 1 回だけ)。"""
     global _DATA
@@ -245,6 +263,9 @@ def can_deploy(side, col, row):
     if not (0 <= col <= COLS and 0 <= row <= ROWS):
         return False
     return row >= RIVER_BOTTOM if side == "own" else row <= RIVER_TOP
+
+
+_register_all()
 
 
 class Unit:

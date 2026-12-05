@@ -183,11 +183,26 @@ def main():
     print(f"wrote {path}")
 
     enemies = dict(ENEMY_DEFAULTS)
-    for key, (name, cost, count) in ENEMIES.items():
+    # 上の一覧に無いユニットも、ゲームのデータから自動で登録する (1 枚で 1 種類のユニットが出るカードすべて)。
+    # 名前はデータ上のユニット名を小文字にしたもの (Prince → prince)。リプレイから集めた見本と同じ名前になる
+    everyone = dict(ENEMIES)
+    listed = {name for name, _, _ in ENEMIES.values()}
+    for card in data["troop"]:
+        char = card.get("summon_character")
+        if not char or char in listed or char not in chars or card.get("summon_character_second") or card.get("mana_cost") is None:
+            continue
+        key = "".join("_" + ch.lower() if ch.isupper() and i else ch.lower() for i, ch in enumerate(char))
+        if key not in everyone and key + "s" not in everyone:
+            everyone[key] = (char, int(card["mana_cost"]), int(card.get("summon_number") or 1))
+            listed.add(char)
+    for key, (name, cost, count) in everyone.items():
         c = chars[name]
+        if not c.get("hitpoints_per_level") or c.get("rarity") not in FIRST_LEVEL:
+            continue
         pr = projs.get(c["projectile"]) if c["projectile"] else None
         li = max(0, ENEMY_LEVEL - FIRST_LEVEL[c["rarity"]])
-        damage = (pr or c)["damage_per_level"][li]
+        per = (pr or c).get("damage_per_level") or c.get("damage_per_level")
+        damage = per[min(li, len(per) - 1)] if per else 0          # 攻撃しないユニット (回復役など) は 0
         splash = ((pr.get("radius") if pr else c.get("area_damage_radius")) or 0) / 1000
         enemies[key] = {
             "damage": damage,                          # 1 回の攻撃のダメージ
@@ -201,7 +216,7 @@ def main():
             # その種類が 1 枚で同時に出うる最大の体数 (スケルトンなら部隊の 15 体)。同時に現れた数からの絞り込みに使う
             "max_count": max([count] + [int(t.get("summon_number") or 1) for t in data["troop"]
                                         if t.get("summon_character") == name]),
-            "hp": c["hitpoints_per_level"][li],
+            "hp": c["hitpoints_per_level"][min(li, len(c["hitpoints_per_level"]) - 1)],
             "speed": round(c["speed"] / 60 * SPEED_SCALE, 3),
             "flying": c["flying_height"] > 0,
             "buildings_only": bool(c["target_only_buildings"]),

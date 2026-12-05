@@ -298,7 +298,7 @@ KING_BADGE_ROWS = 1
 KING_BADGE_COLS = (7, 11)
 
 
-def find_units(full_frame, background=None):
+def find_units(full_frame, background=None, classify=True):
     """ユニットの一覧を返す。background (Background) を渡すと敵の種類も判定する。各要素は
     {"side": "enemy" か "own", "type": 種類の名前 (敵のみ判定、自分は "unknown"),
      "x", "y": レベル表示の中心 (実画面座標), "tile": [col, row] (足元の推定),
@@ -320,6 +320,8 @@ def find_units(full_frame, background=None):
             if side == "enemy" and u["tile"][1] <= KING_BADGE_ROWS and KING_BADGE_COLS[0] <= u["tile"][0] <= KING_BADGE_COLS[1]:
                 continue        # 敵キングタワーのレベル表示 (赤い四角) をユニットと見間違えたもの
             units.append(u)
+    if not classify:             # 位置だけ欲しいとき (リプレイから学習素材を集めるとき) は、種類の判定を省く
+        return units
     # 敵はまとめて判定する (1 体ずつより速い)。「コマではない」と出たもの (エフェクトだけ、など) は捨てる
     enemies = [u for u in units if u["side"] == "enemy"]
     scores = classify_many([(unit_crop(full_frame, u["x"], u["y"]),

@@ -14,14 +14,15 @@ def to_tensor(crop, bg):
 
 
 class UnitNet(nn.Module):
-    def __init__(self, classes):
+    def __init__(self, classes, channels=6):
+        """channels は入力のチャンネル数: 写真 1 枚なら 6 (切り出し + 背景)、連続 K 枚をまとめて入れるなら 6K。"""
         super().__init__()
 
         def block(a, b):
             return nn.Sequential(nn.Conv2d(a, b, 3, padding=1), nn.BatchNorm2d(b), nn.ReLU(),
                                  nn.Conv2d(b, b, 3, padding=1), nn.BatchNorm2d(b), nn.ReLU(), nn.MaxPool2d(2))
 
-        self.features = nn.Sequential(block(6, 24), block(24, 48), block(48, 96), block(96, 128))
+        self.features = nn.Sequential(block(channels, 24), block(24, 48), block(48, 96), block(96, 128))
         self.head = nn.Sequential(nn.AdaptiveAvgPool2d(1), nn.Flatten(), nn.Dropout(0.3), nn.Linear(128, classes))
 
     def forward(self, x):
