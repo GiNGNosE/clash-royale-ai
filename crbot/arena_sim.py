@@ -549,8 +549,7 @@ class Arena:
                         direct = False
                     elif wy < RIVER_TOP or wy > RIVER_BOTTOM:
                         ey = RIVER_TOP - 0.02 if wy < RIVER_TOP else RIVER_BOTTOM + 0.02
-                        if wy != y:
-                            wx = x + (wx - x) * (ey - y) / (wy - y)
+                        wx = x                          # 橋の上はまっすぐ渡る (横へは寄らない)
                         wy = ey
                         direct = False
                     wx = min(max(wx, bx - BRIDGE_AIM_HALF), bx + BRIDGE_AIM_HALF)
@@ -601,8 +600,9 @@ class Arena:
             if d < bd:
                 bd = d
                 best = bx
-        wx = x + (tx - x) * (near - y) / (ty - y) if ty != y else x
-        return min(max(wx, best - BRIDGE_AIM_HALF), best + BRIDGE_AIM_HALF), near
+        # 入口は「いま自分がいる列」に一番近い所。川の向こうの相手の位置では入口を寄せない:
+        # 実際のゲームでは、橋はまっすぐ渡り、向きを変えるのは渡り切ってから
+        return min(max(x, best - BRIDGE_AIM_HALF), best + BRIDGE_AIM_HALF), near
 
     def _keep_dry(self, u):
         """地上ユニットが橋以外で川に入らないよう、位置を直す。"""
