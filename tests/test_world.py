@@ -80,19 +80,46 @@ def test_no_sudden_death():
     print("ok death: 体力の残っているユニットは、理由なく消えない")
 
 
-def test_no_ghost():
-    """記憶の中では敵タワーに殴られ続けているのに、画面に傷ついた表示が一度も出ないユニットは、盤面に残り続けない。"""
+def test_can_die_unseen():
+    """表示が一度も出なくても、記憶の中で殴られ続けたユニットは倒れる (見えていないから無傷、とは決めつけない)。"""
     w = World(T.CARDS)
     w.step(0.0, [], [], TOWERS)
-    w.play("giant", 3, 17)
-    run(w, 0.07, 30.0)                                               # 30 秒、表示は一度も出ない
-    assert not [o for o in w.own_units() if o["card"] == "giant"], w.own_units()
-    print("ok ghost: 殴られているはずなのに表示が出ないユニットは、盤面の記憶から消える")
+    w.play("knight", 3, 17)
+    run(w, 0.07, 60.0)                                               # 敵タワーまで歩いて、殴られ続ける
+    assert not [o for o in w.own_units() if o["card"] == "knight"], w.own_units()
+    print("ok unseen: 殴られ続けたユニットは、表示が出ていなくても倒れる")
+
+
+def test_real_time():
+    """記憶の中の時間は、実際の時間と同じ速さで進む (画面を見る間隔が模擬戦の刻みと違っても)。"""
+    for gap in (0.03, 0.066, 0.1, 0.5):
+        w = World(T.CARDS)
+        w.step(0.0, [], [], TOWERS)
+        w.play("knight", 5, 24)
+        t = 0.0
+        while t < 6.0:
+            t += gap
+            w.step(t, [], [], TOWERS)
+        assert abs(w.arena.t - t) <= 0.11, (gap, w.arena.t, t)
+    print("ok time: 記憶の中の時間は実時間と同じ速さ")
+
+
+def test_enemy_persists():
+    """敵は記憶の中でも同じ個体のまま持ち続ける (毎回作り直さない) ので、味方を殴れる。"""
+    w = World(T.CARDS)
+    w.step(0.0, [], [], TOWERS)
+    w.play("bats", 5, 20)
+    enemy = [{"id": 1, "type": "wizard", "pos": [5.5, 18.0], "tile": [5, 18], "age": 5.0, "level": 9}]
+    run(w, 0.07, 8.0, enemies=enemy)
+    assert len([o for o in w.own_units() if o["card"] == "bats"]) < 5      # ウィザードに撃たれて減っている
+    print("ok enemy: 記憶の中の敵は攻撃できる")
 
 
 if __name__ == "__main__":
     test_identity_and_level()
     test_no_teleport()
     test_no_sudden_death()
-    test_no_ghost()
+    test_can_die_unseen()
+    test_real_time()
+    test_enemy_persists()
     print("all ok")
