@@ -418,7 +418,7 @@ def run(cap, ctl, log=print, match_log=None):
             if ok:
                 last_elixir = after      # 出した直後はバーが読めないことがある。そのとき「満タンのまま」と思い込まないように
             played, failed = played + ok, failed + (not ok)
-            if hasattr(ctl, "result"):
+            if hasattr(ctl, "result") and after is not None:     # エリクサーが読めなかった (試合が終わった) ときは数えない
                 ctl.result(ok)
             if ok and tactics.CARDS[name]["type"] == "spell":
                 pending_spells.append({
