@@ -1,0 +1,105 @@
+"""いまの盤面を位置付きの模擬戦 (arena_sim) に写して、「このカードをここに出したらどうなるか」を計算する。
+
+どのタワーを狙うか、どのレーンから出すか、端から出すか橋から出すか、といった攻めの選択は、
+ルールで決めずにここで比べる: 候補を 1 つずつ置いて残り時間ぶん進め、何も出さない場合との差を
+エリクサー換算で出す。たとえば
+- 落とせるタワーがあれば、そのぶん (王冠 1 つ = CROWN_VALUE) が乗るので、自然にそこへ向かう
+- 残り時間が短いと、後ろから出した遅いカードはタワーに届かず、価値が出ない
+- 相手の守りや建物がいるレーンは、ダメージが通らないので選ばれない
+相手がこれから出すカードは分からないので、いま場に見えているものだけを相手にしている (その点は甘い見積もり)。
+"""
+from . import arena_sim as A
+from . import learning
+
+CROWN_VALUE = 8.0            # タワー 1 本を落とすことの価値 (エリクサー換算)。ダメージの換算とは別に足す
+HORIZON_SEC = 35.0           # 先まで進める秒数の上限 (後ろから出した盾役が敵タワーを殴り始めるまで入る長さ)
+WIN_VALUE = 40.0             # キングタワーを落とす (= 試合に勝つ) ことの価値
+HORIZON_MIN = 6.0            # 残り時間がほとんど無くても、最低これだけは進める
+REGULATION_SEC = 180.0
+ENEMY_LEVEL = 8              # 相手のカードのレベルの仮定
+KING_LEVEL = {"own": 9, "enemy": 9}
+
+
+def _card(name):
+    """bot の種類名を、模擬戦のカード名に直す。模擬戦が知らない種類は None。"""
+    name = A.ALIASES.get(name, name)
+    return name if name in A.CARDS else None
+
+
+def horizon(ctx):
+    """何秒先まで模擬戦を進めるか: 試合の残り時間まで (上限 HORIZON_SEC)。延長に入っていたら上限まで。"""
+    left = REGULATION_SEC - ctx.match_time
+    if left <= 0:
+        return HORIZON_SEC
+    return min(HORIZON_SEC, max(HORIZON_MIN, left))
+
+
+def board(ctx, cards):
+    """いまの盤面を写した Arena を作る。cards は bot の性能表 (自分のカードのレベルを読む)。"""
+    arena = A.Arena(seed=0, king_level=KING_LEVEL)
+    fallen = False
+    for key, tower in arena.towers.items():
+        hp = ctx.towers.get(key)
+        if hp == 0:
+            tower.hp = 0.0
+            fallen = True
+        elif hp:
+            tower.hp = float(min(hp, tower.maxhp))
+    if fallen:
+        arena._dirty = True
+        arena._bury()                # 折れたタワーを片付け、キングタワーを起こす
+        arena.over = False
+    for u in ctx.enemies:
+        name = _card(u["type"])
+        if name is None:
+            continue
+        col, row = u.get("pos") or (u["tile"][0] + 0.5, u["tile"][1] + 0.5)
+        arena.add_unit("enemy", name, col, row, level=ENEMY_LEVEL)
+    for name, lane, row in ctx.own.active(ctx.now):
+        card = _card(name)
+        if card is None:
+            continue
+        arena.add("own", card, 3.5 if lane == "left" else 14.5, max(row, 0.5) + 0.5, level=cards[name].get("level", 9))
+    return arena
+
+
+def _score(result):
+    """模擬戦の結果を 1 つの数字に: 敵タワーへのダメージと落とした本数 - 自分のタワーの同じもの (エリクサー換算)。"""
+    per = learning.damage_per_elixir()
+    towers = result["towers"]
+    crowns = sum(1 for k, t in towers.items() if k.startswith("enemy") and t["hp"] <= 0)
+    lost = sum(1 for k, t in towers.items() if k.startswith("own") and t["hp"] <= 0)
+    score = (result["tower_damage"]["enemy"] - result["tower_damage"]["own"]) / per + CROWN_VALUE * (crowns - lost)
+    if towers["enemy_king"]["hp"] <= 0:
+        score += WIN_VALUE           # キングタワーを落とせば、その場で勝ち
+    if towers["own_king"]["hp"] <= 0:
+        score -= WIN_VALUE
+    return score
+
+
+def evaluate(ctx, cards, plays):
+    """plays = [(カード名, (col, row)), ...] を今出した場合の得 (エリクサー換算、コスト込み) と、模擬戦の結果を返す。
+    得 = 出した場合の点数 - 何も出さない場合の点数 - カードのコスト。"""
+    until = horizon(ctx)
+    base = _score(board(ctx, cards).run(until, stop_when_quiet=False))
+    arena = board(ctx, cards)
+    cost = 0
+    for i, (name, (col, row)) in enumerate(plays):
+        card = _card(name)
+        if card is None:
+            return None, None
+        arena.add("own", card, col + 0.5, max(row, 17) + 0.5, level=cards[name].get("level", 9), at=0.3 * i)
+        cost += cards[name]["cost"]
+    result = arena.run(until, stop_when_quiet=False)
+    return _score(result) - base - cost, result
+
+
+def best(ctx, cards, options):
+    """options = [(スロット, カード名, (col, row)), ...] のうち、得が一番大きいものを (得, その option, 結果) で返す。
+    どれも計算できなければ None。"""
+    rated = []
+    for opt in options:
+        gain, result = evaluate(ctx, cards, [(opt[1], opt[2])])
+        if gain is not None:
+            rated.append((gain, opt, result))
+    return max(rated, key=lambda r: r[0]) if rated else None
