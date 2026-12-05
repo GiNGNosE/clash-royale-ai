@@ -867,8 +867,9 @@ def defend(ctx):
         tower_hp = ctx.towers.get(f"own_{lane}")
         weak_tower = tower_hp is not None and 0 < tower_hp < WEAK_TOWER_HP
         learned = learning.defense(main_type(threats), LEARNED)     # 来た敵の主な種類ごとに学んだ基準
-        if threat < learned["min_threat"] and not weak_tower:
-            continue                 # この程度ならタワーが処理する。エリクサーを使わない (下限は結果から学ぶ)
+        # 「この程度ならタワーに任せる」かどうかは、脅威の数字では決めない: 下で、何も出さない場合と
+        # カードを出した場合を模擬戦で比べて決める (樽ゴブリンのように、コストは安くてもタワーの目の前に
+        # 落ちてくる敵は、放っておくと大きく削られる)
         kinds = sorted({u["type"] for u in threats})
         front_row = max(u["tile"][1] for u in threats)
         # ユニットが動き出す頃 (DEPLOY_DELAY 秒後) に、先頭がタワーの射程に入っているかで判断する。
