@@ -124,6 +124,15 @@ TOWER_BUSY_SEC = 4.0          # タワーがこの秒数以内に HP を減ら�
 INCOMING_ROW = 8              # 敵がこの row より手前 (こちら寄り) にいたら「向かってきている」とみなす
 OFFENSE = {"punish", "support_tank", "tank_in_front", "bridge_push", "tank_push", "pressure_push", "cycle_hand", "avoid_leak"}
 # 守りの「足りているか」の目安。経験則なので、後で対戦結果や人の評価から調整する対象
+# 模擬戦 (duel) の設定
+DUEL_SEC = 12.0               # ここまで進めて決着が付かなければ打ち切る
+DUEL_STEP = 0.1
+DEPLOY_SEC = 1.0              # カードを出してから動き出すまで
+DUEL_HEAD_MAX = 3.0           # 射程の差で一方的に撃てる時間の上限
+DUEL_SPLASH_TARGETS = 5       # 範囲攻撃 1 回に巻き込める最大の体数 (全員が固まっているとは限らないので)
+DUEL_TIME_COST = 0.1          # 守りが 1 秒長引くことの損 (エリクサー換算。タワーのダメージとは別に、手がふさがるぶん)
+DUEL_LEFT_COST = 2.0          # 倒しきれずに残った敵の脅威 1 あたりの損
+DUEL_ALIVE_GAIN = 0.3         # 生き残ったユニットの価値 (コストに対する割合)
 TOWER_DPS = 60                # プリンセスタワーが 1 秒に与えるダメージのおおよそ
 ACCEPT_CLEAR_SEC = 8.0        # タワー + 出してある守りで、敵をこの秒数以内に倒しきれるなら追加は出さない
 DEFENDER_LIFE = 8.0           # 守りに出したユニットを「まだ守っている」とみなす秒数
@@ -331,6 +340,84 @@ def clear_dps(name, targets):
     if not targets or secs == float("inf"):
         return 0.0
     return max(sum(ENEMY_HP.get(u["type"], 600) for u in targets) / max(secs, 0.1), CARDS[name]["dps"])
+
+
+def duel(name, enemies, tower_dps=None):
+    """カード name を敵 enemies にぶつけたらどうなるかを、性能の数字だけから計算する小さな模擬戦。
+
+    使うのは、こちらのカードの体数・体力・攻撃力・攻撃間隔・射程・範囲攻撃・対空・飛行と、
+    敵の同じ項目 (enemydata.json)。カードごと・敵ごとの個別ルールは持たない:
+    - 群れに範囲攻撃が効くのは、1 回の攻撃が範囲内の全員に入るから
+    - 攻撃力の高い単体に群れが効くのは、敵の 1 回の攻撃で 1 体しか倒れないから
+    - 範囲攻撃の敵に群れが効かないのは、1 回でまとめて倒されるから
+    - 飛んでいる敵に対空できないカードが無意味なのは、攻撃が 1 回も入らないから
+    タワーも一緒に撃つ (tower_dps)。DUEL_SEC 秒まで進めて、結果を返す:
+    {"time": 敵を全部倒すまでの秒数 (倒しきれなければ DUEL_SEC), "left": 残った敵の脅威の合計,
+     "alive": 生き残ったこちらのユニットの割合, "tower_damage": その間にタワーが受けるダメージ}
+    こちらのユニットが相手をしていない敵 (ユニットが全滅した後や、空のユニットを殴れない敵) はタワーを殴る。
+    """
+    c = CARDS[name]
+    tower_dps = TOWER_DPS if tower_dps is None else tower_dps
+    ours = [float(c["hp"])] * c["count"]
+    foes = []
+    for u in enemies:
+        d = ENEMY.get(u["type"]) or ENEMY["unknown"]
+        if d["speed"] == 0:
+            continue                                   # 建物は数えない
+        reach_us = not d["buildings_only"] and (d.get("hits_air", True) or not c["flying"])
+        # こちらの射程が長いぶん、敵が近づいてくるまで一方的に撃てる
+        head = min(max(0.0, c["range"] - d.get("range", 1.2)) / max(d["speed"], 0.5), DUEL_HEAD_MAX)
+        foes.append({"hp": float(d["hp"]), "threat": d["threat"], "damage": d.get("damage", 100),
+                     "every": d.get("hit_speed", 1.2), "splash": bool(d.get("splash")), "reach_us": reach_us,
+                     "hittable": c["hits_air"] or not d["flying"],
+                     # 射程の長い敵は、こちらが出現する 1 秒の間にも撃ってくる (遠距離の範囲攻撃が怖い理由)。
+                     # 近接の敵は、向きを変えて近づくぶん遅れる
+                     "next": head + d.get("hit_speed", 1.2) / 2 + (0.0 if d.get("range", 1.2) >= RANGED_MIN else DEPLOY_SEC)})
+    if not foes:
+        return {"time": 0.0, "left": 0.0, "alive": 1.0, "tower_damage": 0}
+    tower_damage = 0
+    t, our_next = 0.0, DEPLOY_SEC + c["hit_speed"] / 2
+    while t < DUEL_SEC:
+        alive = [f for f in foes if f["hp"] > 0]
+        if not alive:
+            break
+        alive[0]["hp"] -= tower_dps * DUEL_STEP        # タワーは先頭の 1 体を撃ち続ける
+        if t >= our_next:
+            our_next += c["hit_speed"]
+            targets = [f for f in foes if f["hp"] > 0 and f["hittable"]]
+            for hp in ours:
+                if hp <= 0 or not targets:
+                    continue
+                if c.get("splash"):
+                    for f in targets[:DUEL_SPLASH_TARGETS]:
+                        f["hp"] -= c["damage"]
+                else:
+                    targets[0]["hp"] -= c["damage"]
+                targets = [f for f in targets if f["hp"] > 0]
+        for f in foes:
+            if f["hp"] <= 0 or t < f["next"]:
+                continue
+            f["next"] += f["every"]
+            up = [i for i, hp in enumerate(ours) if hp > 0] if f["reach_us"] else []
+            if not up:
+                tower_damage += f["damage"]            # 相手をするユニットがいない敵は、タワーを殴る
+                continue
+            for i in (up[:DUEL_SPLASH_TARGETS] if f["splash"] else up[:1]):
+                ours[i] -= f["damage"]
+        t += DUEL_STEP
+    left = sum(f["threat"] for f in foes if f["hp"] > 0)
+    return {"time": round(t, 1), "left": left, "alive": sum(hp > 0 for hp in ours) / len(ours),
+            "tower_damage": tower_damage}
+
+
+def duel_cost(name, enemies):
+    """カード name でその敵を受けたときの「損」の目安 (エリクサー換算、小さいほど良い守り)。
+    カードのコスト + その間にタワーが受けるダメージ (自分の対戦実績の「エリクサー 1 個 = 何ダメージ」で換算)
+    + 片付くまでの時間 + 倒しきれずに残る敵の脅威 - 生き残るぶん (次の攻めや守りに使える)。"""
+    r = duel(name, enemies)
+    cost = CARDS[name]["cost"]
+    return (cost + r["tower_damage"] / learning.damage_per_elixir(LEARNED) + DUEL_TIME_COST * r["time"]
+            + DUEL_LEFT_COST * r["left"] - DUEL_ALIVE_GAIN * r["alive"] * cost), r
 
 
 def main_type(units):
@@ -741,23 +828,18 @@ def defend(ctx):
             # 相手に攻撃が届くカードだけを候補にする (飛んでいる敵に地上専用のカードは出さない)
             troops = [(s, n) for s, n in ctx.ready("troop")
                       if not CARDS[n]["buildings_only"] and kill_time(n, targets) != float("inf")]
-            # 範囲攻撃の敵がいる (後ろに控えている場合も) なら、一撃でまとめて消されるカードは出さない
-            troops = [sn for sn in troops if not shredded(sn[1], ctx, lane)]
             if not troops:
                 continue
             affordable = [sn for sn in troops if CARDS[sn[1]]["cost"] <= budget]
             pool = affordable or [min(troops, key=lambda sn: CARDS[sn[1]]["cost"])]
-            # 足りる中で一番安いカードを選ぶ (足りるものがなければ、一番速く倒せるカード)
-            enough = [sn for sn in pool if enemy_hp / (TOWER_DPS + have + clear_dps(sn[1], targets)) <= accept]
-            splashers = [sn for sn in pool if CARDS[sn[1]].get("splash")]
-            if len(targets) > CROWD_SIZE and splashers:
-                # わちゃわちゃ来たときは、安さより「まとめて速く片付く」ことを優先する (範囲攻撃のカード)
-                slot, name = min(splashers, key=lambda sn: kill_time(sn[1], targets))
-            elif enough:
-                slot, name = min(enough, key=lambda sn: (CARDS[sn[1]]["cost"], kill_time(sn[1], targets)))
-            else:
-                slot, name = min(pool, key=lambda sn: kill_time(sn[1], targets))
-            secs = enemy_hp / (TOWER_DPS + have + clear_dps(name, targets))
+            # どのカードで受けるかは、性能の数字から模擬戦 (duel) をして決める: 狙う相手に加えて、
+            # 後ろに控えている敵 (範囲攻撃のウィザードなど) も相手に含める。損が一番小さいカードを選ぶ
+            field_ = targets + [u for u in attackers(ctx) if lane_of(u["tile"][0]) == lane
+                                and u["tile"][1] >= SPLASH_WATCH_ROW and all(u is not x for x in targets)]
+            rated = {sn: duel_cost(sn[1], field_) for sn in pool}
+            slot, name = min(pool, key=lambda sn: rated[sn][0])
+            result = rated[(slot, name)][1]
+            secs = result["time"]
             if CARDS[name]["range"] >= RANGED_MIN:
                 tile = ranged_tile(name, cx, cy)
                 how = f"射程 {CARDS[name]['range']:.0f} が届く範囲で自陣の奥寄り {tile} に置いて撃たせる"
@@ -776,8 +858,10 @@ def defend(ctx):
             p = Proposal("defend", WEIGHTS["defend"] * urgency,
                          f"{lane} レーンの自陣に脅威 {threat:.1f}"
                          f"{' (タワーの HP が ' + str(tower_hp) + ' と低い)' if weak_tower else ''}。{aim}。"
-                         f"今の守りだと倒しきるのに約 {clear_now:.0f} 秒かかる。{name} (コスト {CARDS[name]['cost']}) を足せば"
-                         f"約 {secs:.0f} 秒{'で足りる' if secs <= accept else 'まで縮む (まだ足りないので次も検討)'}。{how}",
+                         f"今の守りだと倒しきるのに約 {clear_now:.0f} 秒かかる。手札で模擬戦をすると {name} "
+                         f"(コスト {CARDS[name]['cost']}) が一番得: "
+                         f"{'約 ' + format(secs, '.0f') + ' 秒で片付き' if not result['left'] else '倒しきれず脅威 ' + format(result['left'], '.1f') + ' が残るが'}"
+                         f"、{result['alive']:.0%} が生き残る見込み。{how}",
                          [(slot, name, tile)])
         p.lanes = (lane,)
         if best is None or p.score > best.score:
@@ -826,6 +910,9 @@ def support_tank(ctx):
     best = None
     active = ctx.own.active(ctx.now)
     for tank, lane, row in active:
+        if not is_troop(tank) or not (is_soaker(tank) or lone_pressure(tank) >= PRESSURE_MIN):
+            continue                         # 攻めの軸になるのは、盾役か単体で圧力になるカードだけ。守りに出した
+                                             # ウィザードなどが前へ歩いて行っても、それは攻めではないので補助を付けない
         if row < SUPPORT_TANK_MIN_ROW:
             # 盾役はもう敵陣の奥。途中から出しても着くのが遅くなるだけなので、出すなら必ず一番前 (橋前) から。
             # 出すのは、その先の敵タワーが今も殴られている (味方が生きて戦っている) ときだけ

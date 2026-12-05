@@ -75,9 +75,9 @@ ENEMIES = {
 ENEMY_LEVEL_INDEX = 2
 # 種類を見分けられない敵と、建物 (小屋) に仮定する値
 ENEMY_DEFAULTS = {
-    "unknown": {"threat": 2.0, "hp": 600, "speed": 1.0, "count": 1, "flying": False, "buildings_only": False},
+    "unknown": {"damage": 100, "hit_speed": 1.2, "splash": 0.0, "range": 1.2, "hits_air": True, "threat": 2.0, "hp": 600, "speed": 1.0, "count": 1, "flying": False, "buildings_only": False},
     "goblin_cage": {"cost": 4, "threat": 0.0, "hp": 700, "speed": 0.0, "count": 1, "flying": False, "buildings_only": False},
-    "goblin_brute": {"threat": 2.0, "hp": 900, "speed": 1.0, "count": 1, "flying": False, "buildings_only": False},
+    "goblin_brute": {"damage": 150, "hit_speed": 1.1, "splash": 0.0, "range": 1.2, "hits_air": False, "threat": 2.0, "hp": 900, "speed": 1.0, "count": 1, "flying": False, "buildings_only": False},
     "tombstone": {"cost": 3, "threat": 0.0, "hp": 500, "speed": 0.0, "count": 1, "flying": False, "buildings_only": False},
     "cannon": {"cost": 3, "threat": 0.0, "hp": 500, "speed": 0.0, "count": 1, "flying": False, "buildings_only": False},
     "goblin_hut": {"cost": 4, "threat": 0.0, "hp": 800, "speed": 0.0, "count": 1, "flying": False, "buildings_only": False},
@@ -173,6 +173,7 @@ def main():
         splash = ((pr.get("radius") if pr else c.get("area_damage_radius")) or 0) / 1000
         enemies[key] = {
             "damage": damage,                          # 1 回の攻撃のダメージ
+            "hit_speed": c["hit_speed"] / 1000,        # 攻撃の間隔 (秒)
             "splash": splash,                          # 範囲攻撃の半径 (0 なら 1 体ずつ)
             "range": c["range"] / 1000,
             "hits_air": bool(c["attacks_air"]),
