@@ -1329,18 +1329,12 @@ def avoid_leak(ctx):
         # 相手が何もしてこないなら、遅いユニットを一番後ろから出す。
         # 橋に着くまで時間がかかるぶん、その間にエリクサーが貯まって攻めが厚くなる
         col = LANE_COL[lane] + (2 if lane == "left" else -2)
-        if opening(ctx):
-            # 試合開始直後は、高いカードを先に切らない。一番安いカードを後ろに出して溢れるのだけ防ぎ、相手の出方を見る
-            slot, name = min(troops, key=lambda sn: CARDS[sn[1]]["cost"])
-            return Proposal("avoid_leak", WEIGHTS["avoid_leak"],
-                            f"試合開始直後でエリクサーが満タン。相手の出方を見たいので、一番安い {name} "
-                            f"(コスト {CARDS[name]['cost']}) を {lane} レーンの後ろに出して溢れるのだけ防ぐ",
-                            [(slot, name, (col, BACK_ROW))])
-        slot, name = min(troops, key=lambda sn: (CARDS[sn[1]]["speed"], -CARDS[sn[1]]["hp"]))
+        # 溢れるのを防ぐだけなら、一番安いカードを後ろに出す。高い補助 (ウィザードなど) を単体で後ろから歩かせると、
+        # 後から出す盾役より先に行ってしまい、組めない。盾役から始める攻めは tank_push が受け持つ
+        slot, name = min(troops, key=lambda sn: CARDS[sn[1]]["cost"])
         return Proposal("avoid_leak", WEIGHTS["avoid_leak"],
-                        f"エリクサーが満タンで、相手は仕掛けてきていない。ケツからの展開: 一番遅い {name} "
-                        f"(速さ {CARDS[name]['speed']:.2f} タイル/秒) を {lane} レーンの一番後ろから出して、"
-                        f"橋に着くまでにエリクサーを貯める",
+                        f"エリクサーが満タンで、相手は仕掛けてきていない。溢れるのを防ぐために、一番安い {name} "
+                        f"(コスト {CARDS[name]['cost']}) を {lane} レーンの後ろに出す",
                         [(slot, name, (col, BACK_ROW))])
     if troops:
         # 敵の攻めが迫っている: 後ろからは出さない。攻められているレーンのタワーの前に、一番安いカードを足す
