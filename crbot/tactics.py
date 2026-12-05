@@ -670,11 +670,18 @@ class OwnUnits:
 
     def on_field(self, now):
         """今も場にいるとみなせる自分のユニットと建物: [(カード名, col, row), ...] (位置は小数つき)。
-        画面で見えたものは見えた位置、まだ見えていないものは出した場所からの見積もり。"""
+        盤面の記憶 (world.py) がつながっていれば、そこから取る: 模擬戦と同じ決まりで動かし続け、表示が出たら実際の値に
+        直してあるもの。1 体ずつ返す (コウモリなら 5 体ぶん)。つながっていなければ、出した場所からの見積もり。"""
+        world = getattr(self, "world", None)
+        if world is not None:
+            return [(o["card"] if o["card"] in CARDS else o["name"], o["col"], o["row"]) for o in world.own_units()]
         return [(e["name"],) + tuple(self._expected(e, now)) for e in getattr(self, "_field", []) if not self._gone(e, now)]
 
     def on_field_hp(self, now):
         """on_field と同じ並びで、残り体力の割合 (ゲージが読めたもの。読めていなければ None = 満タン扱い)。"""
+        world = getattr(self, "world", None)
+        if world is not None:
+            return [o["hp"] for o in world.own_units()]
         return [e.get("hp") for e in getattr(self, "_field", []) if not self._gone(e, now)]
 
     def last_played(self):

@@ -7,8 +7,7 @@
 1 試合につき、次の場面を作る:
 - 「bot が見た盤面」: 試合の最初から最後まで、bot が画面から読み取ったもの (敵の種類・レベル・位置、タワーの体力、
   自分が出したカード) をそのまま再生する。模擬戦ではない。読み取りが正しいかをリプレイと見比べるためのもの
-- 「模擬戦 残り m:ss から」: SEGMENT 秒ごとに、その時点で bot が見ていた盤面から始めた模擬戦。
-  見分けられなかった敵は代役 (群れならゴブリン、単独ならナイト) で入る。模擬戦の進み方が実戦と合うかを見比べるためのもの
+訓練キャンプの試合は入れない (リプレイで振り返れないため)。ランク戦だけ。
 """
 import base64
 import glob
@@ -22,6 +21,7 @@ from PIL import Image
 
 from crbot import arena_sim as A
 from crbot import tactics as T
+from crbot import planner
 from tools import scene_from_log as SL
 from tools import sim_view as V
 
@@ -31,6 +31,7 @@ SEGMENT = 20.0               # 模擬戦を区切る長さ (秒)。長くする�
 TOWERS = {"own_left": (3.5, 25.5, 1), "own_right": (14.5, 25.5, 1), "own_king": (9.0, 29.0, 2),
           "enemy_left": (3.5, 6.5, 1), "enemy_right": (14.5, 6.5, 1), "enemy_king": (9.0, 3.0, 2)}
 PHANTOM_SHARE = 0.12         # 試合の記録のうち、この割合以上で同じ場所に見えた「自分のユニット」は、背景の見間違いを疑う
+OLD_RANKED = {"20261206-011554", "20261206-011719", "20261206-012105"}     # 印を付ける前のランク戦の記録
 OWN_LINK = 2.5               # 自分のユニット (表示が出ているもの) を、前の記録と同じ個体とみなす距離 (タイル)
 
 
@@ -195,58 +196,45 @@ def observed(log):
         tower_uid[name], hp[name] = k, first
     # 自分が出したカードは、bot が覚えている (出した場所から歩いた見積もり。傷ついて表示が出たら見えた位置。
     # 一度見えたのに見えなくなったら倒された扱い)。同じ仕組み (tactics.OwnUnits) を記録に当て直して、盤面に出す
-    memory, acts, own_uid = T.OwnUnits(), [r for r in rows if r["type"] == "action" and r.get("ok")], {}
-    own_tracks, next_own = [], 5000                      # [(uid, pos)]
+    # 自分が出したカードは「盤面の記憶」(crbot/world.py) で動かす: 模擬戦と同じ決まりで歩き、敵に反応し、
+    # 表示が出たら実際の位置と体力に直す。個体が別のカードに入れ替わることはない
+    from crbot.units import EnemyTracker
+    from crbot.world import World
+    world, own_tracker = World(T.CARDS), EnemyTracker()
+    acts = [r for r in rows if r["type"] == "action" and r.get("ok")]
     for r in states:
         while acts and acts[0]["t"] <= r["t"]:
             a_ = acts.pop(0)
             if a_["card"] in T.CARDS and T.CARDS[a_["card"]].get("type") in ("troop", "building"):
-                memory.add(a_["card"], a_["tile"][0], a_["tile"][1], a_["t"])
-        memory.observe(r["t"], [u for u in r["units"] if u["side"] == "own" and u.get("pos") and not phantom(u, r["t"])],
-                       [u for u in r["units"] if u["side"] == "enemy"], [n for n in TOWERS if r["towers"].get(n) == 0])
+                world.play(a_["card"], a_["tile"][0], a_["tile"][1])
         us = []
         for name, (x, y, kind) in TOWERS.items():
             if r["towers"].get(name) is not None:
                 hp[name] = r["towers"][name]
             if hp[name] > 0:
                 us.append([tower_uid[name], x, y, int(hp[name]), -1, 1])
-        linked = []
-        for u in r["units"]:
-            x, y = u.get("pos") or (u["tile"][0] + 0.5, u["tile"][1] + 0.5)
-            if u["side"] == "enemy":
-                if u.get("id") is None:
-                    continue
-                uid = 100 + u["id"]
-                if str(uid) not in meta:
-                    kind = max(votes[u["id"]], key=votes[u["id"]].get)
-                    level = max(levels[u["id"]], key=levels[u["id"]].get) if u["id"] in levels else type_level.get(kind, 0)
-                    meta[str(uid)] = _meta("enemy", kind, level)
-            else:
-                if phantom(u, r["t"]):
-                    continue
-                near = min(own_tracks, key=lambda t: (t[1][0] - x) ** 2 + (t[1][1] - y) ** 2, default=None)
-                if near and ((near[1][0] - x) ** 2 + (near[1][1] - y) ** 2) ** 0.5 <= OWN_LINK and near[0] not in [l[0] for l in linked]:
-                    uid = near[0]
-                else:
-                    uid, next_own = next_own, next_own + 1
-                    meta[str(uid)] = _meta("own", "own_unit", 0)
-                linked.append((uid, (x, y)))
-            us.append([uid, round(x, 2), round(y, 2), int(meta[str(uid)]["max"] * (u.get("hp") if u.get("hp") is not None else 1.0)), -1, 1])
-        own_tracks = linked
-        us = [e for e in us if meta[str(e[0])]["name"] != "own_unit"]      # 名前の無い「味方」の印は出さず、覚えているカードで出す
-        for e in getattr(memory, "_field", []):
-            if memory._gone(e, r["t"]):
+        enemies = [u for u in r["units"] if u["side"] == "enemy"]
+        for u in enemies:                                 # 個体の種類は試合を通した多数決で決め、位置を盤面の決まりに合わせる (bot と同じ処理)
+            if u.get("id") in votes:
+                u["type"] = max(votes[u["id"]], key=votes[u["id"]].get)
+        planner.legalise(enemies, {n: hp[n] for n in TOWERS})
+        mine = own_tracker.update(r["t"], [dict(u) for u in r["units"] if u["side"] == "own" and u.get("pos") and not phantom(u, r["t"])])
+        world.step(r["t"], enemies, mine, r["towers"])
+        for u in enemies:
+            if u.get("id") is None:
                 continue
-            x, y = memory._expected(e, r["t"])
-            count = int(T.CARDS[e["name"]].get("count", 1))          # 1 枚で何体も出るカード (コウモリは 5 体) は、その体数ぶん並べる
-            for k in range(count):
-                uid = own_uid.setdefault((id(e), k), 3000 + len(own_uid))
-                if str(uid) not in meta:
-                    meta[str(uid)] = _meta("own", e["name"], T.CARDS[e["name"]].get("level", 9))
-                dx, dy = (0.0, 0.0) if count == 1 else (0.55 * math.cos(2 * math.pi * k / count), 0.55 * math.sin(2 * math.pi * k / count))
-                us.append([uid, round(x + dx, 2), round(y + dy, 2),
-                           int(meta[str(uid)]["max"] * (e.get("hp") if e.get("hp") is not None else 1.0)),
-                           -1, 0 if r["t"] - e["t"] < 1.0 else 1])
+            x, y = u.get("pos") or (u["tile"][0] + 0.5, u["tile"][1] + 0.5)
+            uid = 100 + u["id"]
+            if str(uid) not in meta:
+                kind = max(votes[u["id"]], key=votes[u["id"]].get)
+                level = max(levels[u["id"]], key=levels[u["id"]].get) if u["id"] in levels else type_level.get(kind, 0)
+                meta[str(uid)] = _meta("enemy", kind, level)
+            us.append([uid, round(x, 2), round(y, 2), int(meta[str(uid)]["max"] * (u.get("hp") if u.get("hp") is not None else 1.0)), -1, 1])
+        for o in world.own_units():
+            uid = 3000 + o["uid"]
+            if str(uid) not in meta:
+                meta[str(uid)] = _meta("own", o["card"] if o["card"] in V.NAMES else o["name"], o["level"])
+            us.append([uid, o["col"], o["row"], int(meta[str(uid)]["max"] * o["hp"]), -1, 1])
         fallen = [n for n in TOWERS if hp[n] <= 0]
         for e in us:                                      # 模擬戦と同じ決まりで、あり得ない位置 (川の中、タワーの上) を直す
             m = meta[str(e[0])]
@@ -272,33 +260,16 @@ def match(log):
     name = Path(log).stem
     opponent = _name_image(name)
     look = theme(name)
-    scenes = [dict(observed(log), opponent=opponent, theme=look)]
-    last = scenes[0]["duration"] - START_OFFSET
-    all_hands = hands([json.loads(l) for l in open(log)])     # 記録の時刻のまま (区切りの切り出しに使う)
-    tower_levels = {m["name"]: m["level"] for m in scenes[0]["meta"].values() if m.get("tower")}
-    t = 5.0
-    while t < last - 8:
-        try:
-            scene, real = SL.make(log, t, min(SEGMENT, last - t))
-        except StopIteration:
-            break
-        scene.pop("_match", None)
-        scene["_start"] = scene.pop("_t", t)
-        left = max(0, int(180 - START_OFFSET - scene["_start"]))
-        scene["title"] = f"試合 {name[9:]}: 模擬戦 残り {left // 60}:{left % 60:02d} から {int(scene['duration'])} 秒"
-        scene["note"] = "その時点で bot が見ていた盤面から始めた模擬戦。見分けられなかった敵は代役。 " + SL.compare(scene, real) + "。"
-        seg = V.record_scene(scene, f"{name}_{int(t):03d}", opponent)
-        t0 = scene.get("_start", t)
-        seg["hands"] = ([dict(h, t=0.0) for h in all_hands if h["t"] <= t0][-1:] +
-                        [dict(h, t=round(h["t"] - t0, 2)) for h in all_hands if t0 < h["t"] <= t0 + SEGMENT])
-        for uid, m in seg["meta"].items():                 # タワーのレベルは、通し再生で決めたものを使う
-            if m.get("tower") and m["name"] in tower_levels:
-                m["level"] = tower_levels[m["name"]]
-        seg["theme"] = look
-        seg["clock0"] = 180.0 - START_OFFSET - t0
-        scenes.append(seg)
-        t += SEGMENT
-    return scenes
+    # 場面は試合の通し再生だけ (区切りごとの模擬戦は作らない)
+    return [dict(observed(log), opponent=opponent, theme=look)]
+
+
+def ranked(log):
+    """その記録がランク戦かどうか。記録の先頭に印がある (古い記録は印が無いので、OLD_RANKED に名前があるものだけ)。"""
+    first = json.loads(open(log).readline())
+    if first.get("type") == "start":
+        return bool(first.get("ranked"))
+    return Path(log).stem in OLD_RANKED
 
 
 if __name__ == "__main__":
@@ -306,7 +277,7 @@ if __name__ == "__main__":
         logs = sys.argv[1:]                                 # 記録のファイルを名指し
     else:
         count = int(sys.argv[1]) if len(sys.argv) > 1 else 1
-        logs = [l for l in sorted(glob.glob("logs/*.jsonl")) if sum(1 for _ in open(l)) > 150][-count:]
+        logs = [l for l in sorted(glob.glob("logs/*.jsonl")) if sum(1 for _ in open(l)) > 60 and ranked(l)][-count:]
     scenes = [s for log in logs for s in match(log)]
     out = Path("sim_view/matches.html")
     out.parent.mkdir(exist_ok=True)

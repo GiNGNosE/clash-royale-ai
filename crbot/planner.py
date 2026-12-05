@@ -41,6 +41,12 @@ def stand_in(u, enemies):
     return UNKNOWN_SWARM if crowd >= SWARM_MIN else UNKNOWN_AS
 
 
+# 位置は「レベル表示の下、決まった距離に足がある」として読んでいるが、体の小さいユニットは足がもっと上にある。
+# 実測: タワーを殴って止まっているゴブリン 181 件の読み取りは、タワーの中心より 2.06 行も下 (タワーの裏) に集まっていた。
+# 実際は横〜手前にいるので、約 0.9 行ぶん下に読みすぎている。同じ大きさのスケルトン・槍ゴブリンも同じだけ直す
+SMALL_FEET = {"goblin": 0.9, "spear_goblin": 0.9, "skeleton": 0.9}
+
+
 def legalise(enemies, towers):
     """画面から読んだ敵の位置を、盤面の決まりに合う場所へ直す (飛べないユニットは川の中やタワーの上にいない)。
     位置はレベル表示からの見積もりなので、タワーを殴っているユニットはタワーの上に重なって読めることがある。
@@ -55,7 +61,11 @@ def legalise(enemies, towers):
         st = A.unit_stats(A.CARDS[card][1], ENEMY_LEVEL)
         if st["building"]:
             continue
-        x, y = A.legal(u["pos"][0], u["pos"][1], st["flying"] or st["jumps"], fallen, st["radius"])
+        px, py = u["pos"]
+        if u["type"] in SMALL_FEET and not u.get("feet_fixed"):
+            py -= SMALL_FEET[u["type"]]                 # 体の小さいユニットは、レベル表示のすぐ下に足がある
+            u["feet_fixed"] = True
+        x, y = A.legal(px, py, st["flying"] or st["jumps"], fallen, st["radius"])
         u["pos"] = [round(x, 2), round(y, 2)]
         u["tile"] = [min(max(int(x), 0), A.COLS - 1), min(max(int(y), 0), A.ROWS - 1)]
 
@@ -97,7 +107,10 @@ def board(ctx, cards):
         card = _card(name)
         if card is None:
             continue
-        arena.add("own", card, col, max(row, 0.5), level=cards[name].get("level", 9), ready=True, hp=hp)
+        if getattr(ctx.own, "world", None) is not None:      # 盤面の記憶からは 1 体ずつ来る
+            arena.add_unit("own", card, col, max(row, 0.5), level=cards.get(name, {}).get("level", 9), ready=True, hp=hp)
+        else:
+            arena.add("own", card, col, max(row, 0.5), level=cards[name].get("level", 9), ready=True, hp=hp)
     return arena
 
 

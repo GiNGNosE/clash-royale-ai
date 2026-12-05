@@ -17,7 +17,7 @@ import traceback
 
 from pathlib import Path
 
-from . import arena_sim, barrel, bot, cards, levels, squads, learning, matchlog, menu, planner, scout, state, tactics, towers, units
+from . import arena_sim, barrel, bot, cards, levels, squads, world, learning, matchlog, menu, planner, scout, state, tactics, towers, units
 from .capture import Capture
 from .controller import Controller
 
@@ -27,7 +27,7 @@ MAX_CRASHES = 30      # 1 試合の中で、エラーから立ち直るのを試
 KEEP_FRAME_MATCHES = 20   # 保存した対戦画面 (CRBOT_FRAMES) は新しい方からこの試合数だけ残し、古いものは消す
 
 # 読み直す順番: 他から使われるものを先に
-RELOAD = (state, cards, towers, units, barrel, levels, squads, scout, learning, matchlog, menu, arena_sim, planner, tactics, bot)
+RELOAD = (state, cards, towers, units, barrel, levels, squads, scout, learning, matchlog, menu, arena_sim, planner, world, tactics, bot)
 
 
 def reload_code(log=print):
@@ -79,6 +79,7 @@ def play_match(cap, ctl, ranked, number, matches):
     if not menu.start_battle(cap, ctl, ranked=ranked, log=print):
         raise SystemExit("対戦を始められませんでした (画面を見分けられません)")
     match_log = matchlog.MatchLog()
+    match_log._write("start", ranked=bool(ranked))      # ランク戦か訓練か (訓練はリプレイで振り返れないので、試合ビューアには入れない)
     played = failed = 0
     for attempt in range(MAX_CRASHES):
         try:

@@ -17,7 +17,7 @@ from .controller import Controller, card_xy, tile_xy
 from .matchlog import MatchLog
 from .menu import wait_result
 from .state import read_elixir
-from . import barrel, learning, levels, menu, planner, scout, squads, tactics
+from . import barrel, learning, levels, menu, planner, scout, squads, tactics, world
 from .towers import TowerTracker
 from .units import Background, EnemyTracker, classify_many, find_units, unit_crop
 
@@ -140,6 +140,9 @@ def run(cap, ctl, log=print, match_log=None):
     frames_seen, frame_time = cap.count, time.time()
     enemy_elixir = tactics.EnemyElixir(time.time())     # 相手のエリクサーの推定
     enemy_levels = levels.LevelVotes()                   # 敵のレベルを画面の数字から読む (模擬戦の体力・攻撃力に使う)
+    board = world.World(tactics.CARDS)                   # 盤面の記憶: 自分のユニットを模擬戦と同じ決まりで動かし続け、見えたら実際の値に直す
+    own_tracker = EnemyTracker()                         # 自分のユニットの表示を、個体ごとに追いかける
+    own.world = board
     enemy_squads = squads.Squads()                       # 同時に出た敵を組にして、組の全員を同じ種類にそろえる
     selected, next_preselect = None, 0.0                 # 先に選んであるカード (スロット, 名前)
     barrels = barrel.BarrelWatch()                      # 飛んでくる樽ゴブを見つけて、着地点に現れるゴブリンを先に知らせる
@@ -260,7 +263,13 @@ def run(cap, ctl, log=print, match_log=None):
             hp = levels.read_hp(full, u["x"], u["y"], "own")
             if hp is not None:
                 u["hp"] = round(hp, 2)
-        own.observe(now, [u for u in units if u["side"] == "own"], enemies, [k for k, hp in towers.hp.items() if hp == 0])     # 自分のユニット・建物が今も場にいるか、画面で確かめる
+        own.observe(now, [u for u in units if u["side"] == "own"], enemies, [k for k, hp in towers.hp.items() if hp == 0])
+        try:
+            board.step(now, enemies, own_tracker.update(now, mine), towers.hp)
+        except Exception as e:                           # 盤面の記憶が壊れても対戦は続ける (出した場所からの見積もりに戻る)
+            if own.world is not None:
+                log(f"盤面の記憶でエラー: {e!r}。見積もりに切り替えます")
+            own.world = None     # 自分のユニット・建物が今も場にいるか、画面で確かめる
         incoming = barrels.update(now, full, background, towers.hp)     # 樽が着地すると現れるゴブリン (仮の敵)
         ctx = tactics.Context(now=now, elixir=elixir, hand=hand, towers=dict(towers.hp),
                               enemy_elixir=enemy_elixir.value, match_time=now - start,
@@ -315,6 +324,8 @@ def run(cap, ctl, log=print, match_log=None):
                     ep["cards"].append(name)
             if ok:
                 own.add(name, col, row, time.time())
+                if own.world is not None and tactics.CARDS[name]["type"] in ("troop", "building"):
+                    board.play(tactics.real_name(name), col, row)
                 for lane in choice.lanes or ((tactics.lane_of(col),) if choice.tactic in ("defend", "assist") else ()):
                     last_defend[lane] = time.time()
             if match_log:
