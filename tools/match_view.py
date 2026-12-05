@@ -22,6 +22,8 @@ from crbot import arena_sim as A
 from tools import scene_from_log as SL
 from tools import sim_view as V
 
+START_OFFSET = 4.0           # bot が対戦の始まりを検出するのは、ゲーム内の時計が 3:00 から約 4 秒進んだころ (保存画面の時計と突き合わせた値)。
+                             # 場面の時刻はゲーム内の経過時間に合わせる (リプレイを最初から同時に再生したとき、同じ時刻に同じことが起きるように)
 SEGMENT = 20.0               # 模擬戦を区切る長さ (秒)。長くすると、実戦とのずれが積み重なる
 TOWERS = {"own_left": (3.5, 25.5, 1), "own_right": (14.5, 25.5, 1), "own_king": (9.0, 29.0, 2),
           "enemy_left": (3.5, 6.5, 1), "enemy_right": (14.5, 6.5, 1), "enemy_king": (9.0, 3.0, 2)}
@@ -170,8 +172,8 @@ def observed(log):
                 linked.append((uid, (x, y)))
             us.append([uid, round(x, 2), round(y, 2), meta[str(uid)]["max"], -1, 1])
         own_tracks = linked
-        frames.append({"t": round(r["t"], 2), "u": us, "s": []})
-    events = [{"t": round(r["t"], 2), "type": "deploy", "side": "own", "name": r["card"], "count": 1,
+        frames.append({"t": round(r["t"] + START_OFFSET, 2), "u": us, "s": []})
+    events = [{"t": round(r["t"] + START_OFFSET, 2), "type": "deploy", "side": "own", "name": r["card"], "count": 1,
                "level": SL.CARDS.get(r["card"], {}).get("level", 9), "col": r["tile"][0], "row": r["tile"][1]}
               for r in rows if r["type"] == "action" and r.get("ok")]
     end = rows[-1] if rows[-1]["type"] == "end" else {}
@@ -180,7 +182,7 @@ def observed(log):
     return {"id": Path(log).stem + "_seen", "title": f"試合 {Path(log).stem[9:]}: bot が見た盤面 (通し)",
             "note": "模擬戦ではなく、bot が画面から読み取ったものの再生。名前の横の数字は読み取ったレベル (読めなかった個体は数字なし)。"
                     f" 王冠 {end.get('crowns')}。読み取った敵の種類: " + "、".join(seen),
-            "duration": frames[-1]["t"], "king_level": 9, "frames": frames, "events": events, "meta": meta, "hands": hands(rows),
+            "duration": frames[-1]["t"], "king_level": 9, "frames": frames, "events": events, "meta": meta, "hands": [dict(h, t=round(h["t"] + START_OFFSET, 2)) for h in hands(rows)], "clock0": 180.0,
             "towers": {k: {"hp": int(v), "max": meta[str(tower_uid[k])]["max"], "damage": meta[str(tower_uid[k])]["max"] - int(v)} for k, v in hp.items()},
             "tower_damage": {"own": end.get("damage_taken", 0), "enemy": end.get("damage_dealt", 0)}, "units": []}
 
@@ -189,8 +191,8 @@ def match(log):
     name = Path(log).stem
     opponent = _name_image(name)
     scenes = [dict(observed(log), opponent=opponent)]
-    last = scenes[0]["duration"]
-    all_hands = scenes[0]["hands"]
+    last = scenes[0]["duration"] - START_OFFSET
+    all_hands = hands([json.loads(l) for l in open(log)])     # 記録の時刻のまま (区切りの切り出しに使う)
     tower_levels = {m["name"]: m["level"] for m in scenes[0]["meta"].values() if m.get("tower")}
     t = 5.0
     while t < last - 8:
@@ -200,7 +202,7 @@ def match(log):
             break
         scene.pop("_match", None)
         scene["_start"] = scene.pop("_t", t)
-        left = max(0, int(180 - t))
+        left = max(0, int(180 - START_OFFSET - scene["_start"]))
         scene["title"] = f"試合 {name[9:]}: 模擬戦 残り {left // 60}:{left % 60:02d} から {int(scene['duration'])} 秒"
         scene["note"] = "その時点で bot が見ていた盤面から始めた模擬戦。見分けられなかった敵は代役。 " + SL.compare(scene, real) + "。"
         seg = V.record_scene(scene, f"{name}_{int(t):03d}", opponent)
@@ -210,6 +212,7 @@ def match(log):
         for uid, m in seg["meta"].items():                 # タワーのレベルは、通し再生で決めたものを使う
             if m.get("tower") and m["name"] in tower_levels:
                 m["level"] = tower_levels[m["name"]]
+        seg["clock0"] = 180.0 - START_OFFSET - t0
         scenes.append(seg)
         t += SEGMENT
     return scenes

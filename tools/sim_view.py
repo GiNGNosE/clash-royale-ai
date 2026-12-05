@@ -160,7 +160,7 @@ PAGE = r"""<!doctype html>
         <button class="spd" data-s="4">x4</button>
       </div>
       <input type="range" id="seek" min="0" max="1" step="0.05" value="0" aria-label="時刻">
-      <div class="time"><span id="now">0.0</span> 秒 / <span id="end">0.0</span> 秒</div>
+      <div class="time"><span id="now">0.0</span> 秒 / <span id="end">0.0</span> 秒<span id="clock" style="margin-left:12px;font-weight:700"></span></div>
       <label class="chk"><input type="checkbox" id="all"> 全員の射程 (実線) と視界 (点線) を表示</label>
       <label class="chk"><input type="checkbox" id="grid" checked> マス目と番号を表示</label>
     </div>
@@ -359,6 +359,13 @@ function draw() {
     else { ctx.strokeText(label, x, ly); ctx.fillText(label, x, ly); }
   }
   $("now").textContent = t.toFixed(1);
+  // ゲーム内の時計 (リプレイの画面と見比べるとき、この表示が同じになるように合わせる)
+  if (sc.clock0 != null) {
+    let left = sc.clock0 - t, over = left < 0;
+    if (over) left += 120;                                   // 延長タイム (2 分) の残り
+    left = Math.max(0, Math.ceil(left));
+    $("clock").textContent = (over ? "延長 " : "残り ") + Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
+  } else $("clock").textContent = "";
   $("seek").value = t;
   panel(snap);
 }
