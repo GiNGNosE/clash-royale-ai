@@ -5,7 +5,6 @@ frame は FRAME_W x FRAME_H (実画面の半分) の RGB。小さい数字を読
 実画面と同じ解像度の絵を取る。
 画面が変化しない間は端末が新しいフレームを送らないので、frame は最後の絵のまま残る。
 """
-import shutil
 import socket
 import struct
 import subprocess
@@ -14,10 +13,8 @@ import time
 
 import av
 
-from .controller import ADB, SCREEN_H, SCREEN_W
+from .controller import ADB, SCREEN_H, SCREEN_W, SCRCPY, SERVER_JAR, scrcpy_version as _scrcpy_version
 
-SCRCPY = shutil.which("scrcpy") or "/opt/homebrew/bin/scrcpy"
-SERVER_JAR = "/opt/homebrew/share/scrcpy/scrcpy-server"
 DEVICE_JAR = "/data/local/tmp/scrcpy-server.jar"
 PORT = 27183
 
@@ -25,11 +22,6 @@ FRAME_W, FRAME_H = SCREEN_W // 2, SCREEN_H // 2   # 540 x 1170
 SCALE = FRAME_W / SCREEN_W                        # 画面座標 → フレーム座標
 
 _FLAG_CONFIG = 1 << 63   # SPS/PPS だけのパケット (絵は入っていない)
-
-
-def _scrcpy_version():
-    out = subprocess.run([SCRCPY, "--version"], capture_output=True, text=True).stdout
-    return out.split()[1]
 
 
 class Capture:

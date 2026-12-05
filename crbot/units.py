@@ -71,6 +71,51 @@ def _half(mask):
 
 def _find_boxes(color, white):
     """四角の左上座標 (x, y) とスコアの一覧。color, white は _half で縮めたマスクの積分画像 (_integral 済み)。
+    探すのは半分の解像度の上で、返す座標は元の解像度 (2 px 刻み)。
+
+    四角になりうるのは、四角の大きさの範囲に枠の色がそれなりに入っている場所だけ (1 桁の形でも 2 桁の形でも、
+    最低これだけは要る、という量がある)。まずその量で場所を絞り、数字の白などの細かい条件は、絞った場所でだけ計算する。
+    全部の場所で計算していたときと答えは同じで、計算は数分の 1 になる (画面の大半は、枠の色がまったく無い)。"""
+    bw, bh, iw, ih = BOX_W // 2, BOX_H // 2, INNER_W // 2, INNER_H // 2
+    dx, dy = INNER_DX // 2, INNER_DY // 2
+    ring_area, area = 4.0 * (bw * bh - iw * ih), 4.0 * bw * bh
+    outer_all = _box_sums(color, bw, bh)
+    ys, xs = np.nonzero(outer_all >= min(RING_MIN * ring_area, WIDE_COLOR * area))
+    if not len(ys):
+        return []
+
+    def box(ii, y, x, bw_, bh_):
+        return ii[y + bh_, x + bw_] - ii[y, x + bw_] - ii[y + bh_, x] + ii[y, x]
+
+    outer = outer_all[ys, xs]
+    inner_color = box(color, ys + dy, xs + dx, iw, ih)
+    inner_white = box(white, ys + dy, xs + dx, iw, ih)
+    ring = (outer - inner_color) / ring_area
+    digit = inner_white / (4.0 * iw * ih)
+    ok = (ring >= RING_MIN) & (digit >= DIGIT_MIN) & (digit <= DIGIT_MAX)
+    # 2 桁のレベル (10 以上): 数字 2 つが四角いっぱいに広がるので、「色の枠の中に数字 1 つ」の形にならない。
+    # 四角ぜんたいが「枠の色か数字の白」でほぼ埋まり、その両方がそれなりにあることで見つける
+    outer_white = box(white, ys, xs, bw, bh) / area
+    outer_color = outer / area
+    wide = (outer_color + outer_white >= WIDE_FILL) & (outer_color >= WIDE_COLOR) & (outer_white >= WIDE_WHITE[0]) & (outer_white <= WIDE_WHITE[1])
+    ring = np.where(ok, ring, np.where(wide, (outer_color + outer_white) * 0.5 - 2.0, 0.0))  # 1 桁の形を優先。2 桁の候補は点数を負にして印を付ける
+    keep = np.nonzero(ok | wide)[0]
+    order = keep[np.argsort(-ring[keep], kind="stable")]
+    # 点数の高い順に採る。もう採った四角から NEAR 未満 (縦も横も) の候補は、同じ四角なので捨てる。
+    # 採った四角のまわりに「ここはもう使った」という印を付けておけば、候補ごとに印を見るだけで済む
+    near = NEAR // 2 - 1                                  # 半分の解像度で、「NEAR 未満」に当たるずれ
+    used = np.zeros(outer_all.shape, bool)
+    found = []
+    for y, x, score in zip(ys[order].tolist(), xs[order].tolist(), ring[order].tolist()):
+        if used[y, x]:
+            continue
+        used[max(y - near, 0):y + near + 1, max(x - near, 0):x + near + 1] = True
+        found.append((x * 2, y * 2, score))
+    return found
+
+
+def _find_boxes_slow(color, white):
+    """四角の左上座標 (x, y) とスコアの一覧。color, white は _half で縮めたマスクの積分画像 (_integral 済み)。
     探すのは半分の解像度の上で、返す座標は元の解像度 (2 px 刻み)。"""
     bw, bh, iw, ih = BOX_W // 2, BOX_H // 2, INNER_W // 2, INNER_H // 2
     outer = _box_sums(color, bw, bh)
@@ -89,7 +134,7 @@ def _find_boxes(color, white):
     wide = (outer_color + outer_white >= WIDE_FILL) & (outer_color >= WIDE_COLOR) & (outer_white >= WIDE_WHITE[0]) & (outer_white <= WIDE_WHITE[1])
     ring = np.where(ok, ring, np.where(wide, (outer_color + outer_white) * 0.5 - 2.0, 0.0))  # 1 桁の形を優先。2 桁の候補は点数を負にして印を付ける
     ys, xs = np.nonzero(ok | wide)
-    order = np.argsort(-ring[ys, xs])
+    order = np.argsort(-ring[ys, xs], kind="stable")
     found = []
     for i in order:
         x, y = int(xs[i]) * 2, int(ys[i]) * 2
@@ -343,16 +388,21 @@ def find_units(full_frame, background=None, classify=True, settled=()):
     if not classify:             # 位置だけ欲しいとき (リプレイから学習素材を集めるとき) は、種類の判定を省く
         return units
     # 敵はまとめて判定する (1 体ずつより速い)。「コマではない」と出たもの (エフェクトだけ、など) は捨てる
-    # settled は、種類がもう確定している敵のいる場所 [(col, row), ...]。そこにいる敵は見た目の判定をやり直さない
-    # (自信の無い個体にだけ計算を使う)。"skip" の印を付けて返し、種類は追跡の側が持っているものを使う
-    enemies = []
-    for u in units:
-        if u["side"] != "enemy":
-            continue
-        if any(abs(u["pos"][0] - c) <= SETTLED_DIST and abs(u["pos"][1] - r) <= SETTLED_DIST for c, r in settled):
-            u["skip"] = True
-        else:
-            enemies.append(u)
+    # settled は、今回は見た目を判定しなくてよい敵のいる場所 [(col, row), ...]: 種類がもう確定している敵 (自信の無い
+    # 個体にだけ計算を使う) と、ついさっき判定したばかりの敵 (EnemyTracker.rested)。そこにいる敵は "skip" の印を
+    # 付けて返し、種類は追跡の側が持っているものを使う
+    # 1 つの場所が判定を省かせるのは、いちばん近い 1 体だけ (確定した敵のすぐ隣に別の敵が来ても、そちらは判定する)
+    seen = [u for u in units if u["side"] == "enemy"]
+    near = sorted((max(abs(u["pos"][0] - c), abs(u["pos"][1] - r)), i, j)
+                  for i, u in enumerate(seen) for j, (c, r) in enumerate(settled)
+                  if abs(u["pos"][0] - c) <= SETTLED_DIST and abs(u["pos"][1] - r) <= SETTLED_DIST)
+    used_u, used_s = set(), set()
+    for _d, i, j in near:
+        if i not in used_u and j not in used_s:
+            used_u.add(i)
+            used_s.add(j)
+            seen[i]["skip"] = True
+    enemies = [u for u in seen if not u.get("skip")]
     scores = classify_many([(unit_crop(full_frame, u["x"], u["y"]),
                              background.crop(u["x"], u["y"]) if background else None) for u in enemies])
     for u, sc in zip(enemies, scores):
@@ -386,6 +436,7 @@ class EnemyTracker:
     "vel": [dcol, drow] (タイル / 秒。出たばかりで測れないときは付かない) を付ける。
     """
 
+    LOOK_GAP = 0.06         # 同じ個体の見た目を判定し直すまでの間隔 (秒)
     WINDOW = 0.5            # 速度は、この秒数だけ前の位置と比べて測る
     MAX_SPEED = 3.5         # これより速く動いたことになる対応は、別の個体とみなす (タイル / 秒)
     MATCH_SLACK = 0.6       # 対応を探すときの位置の誤差の許容 (タイル)
@@ -418,6 +469,7 @@ class EnemyTracker:
                 self._observe_motion(now, t, u)
                 continue
             scores = u.pop("_scores", None) or {u["type"]: 1.0}
+            t["looked"] = now
             u["raw_type"] = max(scores, key=scores.get)
             u["age"] = round(now - self._tracks[u["id"]]["born"], 2)     # この個体を見つけてからの秒数
             overlapped = any(abs(x - u["x"]) < self.OVERLAP_DX and 20 < y - u["y"] < self.OVERLAP_DY
@@ -433,6 +485,15 @@ class EnemyTracker:
         for tid in [tid for tid, t in self._tracks.items() if now - t["seen"] > self.LOST_SEC]:
             del self._tracks[tid]
         return enemies
+
+    def rested(self, now, frozen=()):
+        """今回は見た目を判定しなくてよい個体の、今いるはずの場所 [(col, row), ...]。
+        - frozen: 種類が確定している個体の番号
+        - 前に判定してから LOOK_GAP 秒たっていない個体。同じ個体の続いた画面はほとんど同じ絵なので、判定し直しても
+          情報は増えない。見た目の手がかりの重み (belief.py) は、1 周 0.07 秒だった頃の「1 枚あたり」で決めてあるので、
+          その間隔を保つ。周回が速くなっても、判定の回数 (= 計算) も、種類の決まり方も変わらない"""
+        return [(t["pos"][0] + t["vel"][0] * (now - t["seen"]), t["pos"][1] + t["vel"][1] * (now - t["seen"]))
+                for i, t in self._tracks.items() if i in frozen or now - t.get("looked", -9.0) < self.LOOK_GAP]
 
     def _associate(self, now, enemies):
         """今の敵を、覚えている個体に近い順に 1 対 1 で対応づける。対応が無ければ新しい個体。"""

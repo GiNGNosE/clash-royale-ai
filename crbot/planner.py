@@ -148,11 +148,72 @@ def _score(result):
     return score
 
 
+# ── 考え方の設定 ──────────────────────────────────────────────────────────────
+# FULL は省略なし: 候補を 1 つ調べるたびに「何も出さない場合」も計算し直し、同じ候補も何度でも計算し、時間いっぱいまで進める。
+# 下の 3 つは、答えを変えずに計算だけ減らす省略 (tools/think_bench.py で、答えが 1 つも変わらないことを確かめてある):
+#   base_once  何も出さない場合の結果は、同じ盤面なら 1 回だけ計算して使い回す
+#   memo       同じ盤面で同じ手 (カードと場所) を二度きかれたら、前の答えを返す (いくつもの戦術が同じ手を調べる)
+#   quiet_stop タワー以外のユニットがいなくなったら、そこで止める (それ以降は何も起きない)
+FULL = {"base_once": False, "memo": False, "quiet_stop": False}
+DEFAULT = {"base_once": True, "memo": True, "quiet_stop": True}
+SEARCH = dict(DEFAULT)
+STATS = {"runs": 0, "sim_sec": 0.0}      # 模擬戦を回した回数と、進めた秒数 (計測用)
+_BASE, _MEMO = {}, {}
+
+
+def reset():
+    """前の盤面から持ち越しているもの (覚えてある結果) を捨てる。"""
+    _BASE.clear()
+    _MEMO.clear()
+
+
+def _run(arena, until):
+    result = arena.run(until, stop_when_quiet=SEARCH["quiet_stop"])
+    STATS["runs"] += 1
+    STATS["sim_sec"] += result["time"]
+    return result
+
+
+def board_key(ctx):
+    """模擬戦の結果を左右するもの全部 (敵、自分のユニット、タワー、残り時間)。これが同じなら、同じ手の結果も同じ。
+    手札やエリクサーは入らない: 「エリクサーが足りたら何を出すか」の考え直しでも、同じ結果を使い回せる。"""
+    key = ctx.__dict__.get("_board_key")
+    if key is None:
+        key = ctx.__dict__["_board_key"] = (
+            ctx.match_time,
+            tuple((u.get("id"), u["type"], tuple(u.get("pos") or u["tile"]), u.get("level"), u.get("hp"), u.get("eta"),
+                   u.get("age", 9.0) >= 1.0) for u in ctx.enemies),
+            tuple(ctx.own.on_field(ctx.now)), tuple(ctx.own.on_field_hp(ctx.now)),
+            tuple(sorted(ctx.towers.items(), key=lambda kv: kv[0])))
+    return key
+
+
+def base_score(ctx, cards):
+    """何も出さない場合の点数。"""
+    key = board_key(ctx)
+    if not SEARCH["base_once"] or _BASE.get("key") != key:
+        _BASE.update(key=key, score=_score(_run(board(ctx, cards), horizon(ctx))))
+    return _BASE["score"]
+
+
 def evaluate(ctx, cards, plays):
     """plays = [(カード名, (col, row)), ...] を今出した場合の得 (エリクサー換算、コスト込み) と、模擬戦の結果を返す。
     得 = 出した場合の点数 - 何も出さない場合の点数 - カードのコスト。"""
+    if SEARCH["memo"]:
+        key = board_key(ctx)
+        if _MEMO.get("key") != key:
+            _MEMO.clear()
+            _MEMO["key"] = key
+        move = tuple((name, tuple(tile)) for name, tile in plays)
+        if move not in _MEMO:
+            _MEMO[move] = _evaluate(ctx, cards, plays)
+        return _MEMO[move]
+    return _evaluate(ctx, cards, plays)
+
+
+def _evaluate(ctx, cards, plays):
     until = horizon(ctx)
-    base = _score(board(ctx, cards).run(until, stop_when_quiet=False))
+    base = base_score(ctx, cards)
     arena = board(ctx, cards)
     cost = 0
     for i, (name, (col, row)) in enumerate(plays):
@@ -163,7 +224,7 @@ def evaluate(ctx, cards, plays):
         low = 11 if ctx.towers.get(f"enemy_{lane}") == 0 else 17     # 倒したレーンは敵陣の中 (行 11 まで) に置ける
         arena.add("own", card, col + 0.5, max(row, low) + 0.5, level=cards[name].get("level", 9), at=0.3 * i)
         cost += cards[name]["cost"]
-    result = arena.run(until, stop_when_quiet=False)
+    result = _run(arena, until)
     return _score(result) - base - cost, result
 
 

@@ -35,6 +35,44 @@ OLD_RANKED = {"20261206-011554", "20261206-011719", "20261206-012105"}     # 印
 OWN_LINK = 2.5               # 自分のユニット (表示が出ているもの) を、前の記録と同じ個体とみなす距離 (タイル)
 
 
+TACTIC_NAMES = {
+    "defend": "守り", "assist": "守りに加勢", "lure": "中央へ釣る", "pull_building": "建物で釣る", "build": "建物を置く",
+    "cycle": "手札を回す", "cycle_hand": "手札を回す", "counter_pressure": "逆サイドへ圧力", "punish": "相手の隙を突く",
+    "spell_value": "呪文で得を取る", "spell_finisher": "呪文でとどめ", "support_tank": "盾役の後ろに補助",
+    "tank_in_front": "盾役を前に足す", "bridge_push": "橋前から攻める", "pressure_push": "単体で攻める",
+    "tank_push": "盾役から攻める", "avoid_leak": "エリクサーをあふれさせない",
+}
+
+
+SPAWN_NEAR = 4.5             # 兵を出す敵 (小屋、墓石、ネクロマンサー) からこの距離 (マス) の中に現れた兵は、そこから出てきたものとみなす
+SPAWN_MEMORY = 2.5           # 兵を出す敵が、この秒数以内にそこにいた (壊れた直後に出る兵も含める)
+REACQUIRE_SEC = 4.0          # 見失ってからこの秒数以内に、
+REACQUIRE_DIST = 2.0         # この距離 (マス。経った時間ぶんの移動を足す) の中に現れた敵は、同じ個体を見つけ直したものとみなす
+GROUP_NEAR = 5.0             # 同じカードから出たとみなす、敵どうしの距離 (マス)
+
+
+def _group_sightings(sightings):
+    """初めて見えた敵を、カード 1 枚ぶんずつにまとめる (同じ種類・PLAY_GAP 秒以内・GROUP_NEAR マス以内)。"""
+    groups = []
+    for u in sorted(sightings, key=lambda u: u["t"]):
+        for g in reversed(groups):
+            if (g[0]["name"] == u["name"] and u["t"] - g[-1]["t"] <= PLAY_GAP
+                    and ((g[0]["x"] - u["x"]) ** 2 + (g[0]["y"] - u["y"]) ** 2) ** 0.5 <= GROUP_NEAR):
+                g.append(u)
+                break
+        else:
+            groups.append([u])
+    return groups
+
+
+def _plain(reason):
+    """判断の理由の文を、見る人向けに直す: カードやユニットの名前を日本語に、レーンを左右に。"""
+    import re
+    for name in sorted(V.NAMES, key=len, reverse=True):
+        reason = re.sub(rf"(?<![a-z_]){re.escape(name)}(?![a-z_])", V.NAMES[name][1], reason)
+    return reason.replace("left レーン", "左レーン").replace("right レーン", "右レーン").replace("unknown", "不明")
+
+
 def _name_image(match):
     frames = sorted(glob.glob(f"_frames/{match}/*.jpg"))
     if len(frames) < 12:
@@ -203,6 +241,8 @@ def observed(log):
     from crbot.units import EnemyTracker
     from crbot.world import World
     world, own_tracker = World(T.CARDS), EnemyTracker()
+    sightings, spawners = [], []                           # 初めて見えた敵と、兵を出す敵 (小屋など) がいた時刻と場所
+    last_seen = {}                                         # 敵の個体ごとの、最後に見えた時刻と場所
     acts = [r for r in rows if r["type"] == "action" and r.get("ok")]
     for r in states:
         while acts and acts[0]["t"] <= r["t"]:
@@ -223,6 +263,7 @@ def observed(log):
         mine = own_tracker.update(r["t"], [dict(u) for u in r["units"] if u["side"] == "own" and u.get("pos") and not phantom(u, r["t"])])
         world.step(r["t"], enemies, mine, r["towers"])
         est = world.enemy_hp()
+        present = {u["id"] for u in enemies if u.get("id") is not None}
         for u in enemies:
             if u.get("id") is None:
                 continue
@@ -232,6 +273,19 @@ def observed(log):
                 kind = max(votes[u["id"]], key=votes[u["id"]].get)
                 level = max(levels[u["id"]], key=levels[u["id"]].get) if u["id"] in levels else type_level.get(kind, 0)
                 meta[str(uid)] = _meta("enemy", kind, level)
+                # 初めて見えた敵: 「相手が出した」出来事の材料。小屋・墓石・ネクロマンサーのそばに現れた兵は、そこから出てきたもの
+                born = kind in SL.SPAWNED and any(r["t"] - st <= SPAWN_MEMORY and ((x - sx) ** 2 + (y - sy) ** 2) ** 0.5 <= SPAWN_NEAR
+                                                  for st, sx, sy in spawners)
+                # 見失った敵のいた場所の近くに現れたものは、同じ個体を見つけ直しただけ (新しく出されたのではない)
+                again = next((j for j, (lt, lx, ly) in last_seen.items() if j not in present and r["t"] - lt <= REACQUIRE_SEC
+                              and ((x - lx) ** 2 + (y - ly) ** 2) ** 0.5 <= REACQUIRE_DIST + 1.5 * (r["t"] - lt)), None)
+                if again is not None:
+                    del last_seen[again]
+                elif not born and sum(votes[u["id"]].values()) >= 2:      # 1 回しか見えなかったもの (エフェクトなどの見間違い) は数えない
+                    sightings.append({"t": r["t"], "name": kind, "level": level, "x": x, "y": y})
+            last_seen[u["id"]] = (r["t"], x, y)
+            if meta[str(uid)]["name"] in SL.SPAWNERS:
+                spawners.append((r["t"], x, y))
             frac = u.get("hp") if u.get("hp") is not None else est.get(u["id"], 1.0)      # ゲージが読めたらその値、読めなければ見積もり
             us.append([uid, round(x, 2), round(y, 2), int(meta[str(uid)]["max"] * frac), -1, 1])
         for o in world.own_units():
@@ -246,14 +300,31 @@ def observed(log):
                 jumps = m["name"] in ("hog_rider",)
                 e[1], e[2] = (round(v, 2) for v in A.legal(e[1], e[2], m.get("flying") or jumps, fallen, m.get("r", 0.5)))
         frames.append({"t": round(r["t"] + START_OFFSET, 2), "u": us, "s": []})
-    events = [{"t": round(r["t"] + START_OFFSET, 2), "type": "deploy", "side": "own", "name": r["card"], "count": 1,
-               "level": SL.CARDS.get(r["card"], {}).get("level", 9), "col": r["tile"][0], "row": r["tile"][1]}
-              for r in rows if r["type"] == "action" and r.get("ok")]
+    # 出したカードごとに、そのとき bot が選んだ案の理由 (直前の判断の記録) を付ける
+    events, why = [], None
+    for r in rows:
+        if r["type"] == "decision":
+            why = r
+        elif r["type"] == "action" and r.get("ok"):
+            e = {"t": round(r["t"] + START_OFFSET, 2), "type": "deploy", "side": "own", "name": r["card"], "count": 1,
+                 "level": SL.CARDS.get(r["card"], {}).get("level", 9), "col": r["tile"][0], "row": r["tile"][1]}
+            if why is not None and any(name == r["card"] for name, _ in why["plays"]):
+                e["tactic"] = TACTIC_NAMES.get(why["tactic"], why["tactic"])
+                e["why"] = _plain(why["reason"])
+            events.append(e)
+    # 相手が出したカード: 同じ種類の敵が、ほぼ同時に、近くにまとまって現れたら 1 枚ぶんとして数える。
+    # bot に見えるのはレベルの表示が出てから (置かれて 1 秒ほど後) なので、時刻はそのぶん遅れる。呪文は見えないので出ない
+    for g in _group_sightings(sightings):
+        events.append({"t": round(g[0]["t"] + START_OFFSET, 2), "type": "deploy", "side": "enemy", "name": g[0]["name"],
+                       "count": len(g), "level": max((u["level"] for u in g), default=0),
+                       "col": int(sum(u["x"] for u in g) / len(g)), "row": int(sum(u["y"] for u in g) / len(g))})
+    events.sort(key=lambda e: e["t"])
     end = rows[-1] if rows[-1]["type"] == "end" else {}
     seen = sorted({V.NAMES.get(meta[k]["name"], (0, meta[k]["name"]))[1] + (f" (レベル {meta[k]['level']})" if meta[k]["level"] else "")
                    for k in meta if meta[k]["side"] == "enemy" and not meta[k]["tower"]})
     return {"id": Path(log).stem + "_seen", "title": f"試合 {Path(log).stem[9:]}: bot が見た盤面 (通し)",
             "note": "模擬戦ではなく、bot が画面から読み取ったものの再生。名前の横の数字は読み取ったレベル (読めなかった個体は数字なし)。"
+                    " 出来事の「敵が出した」は、bot に新しく見えた敵 (種類は bot の判定。見えるのは置かれて約 1 秒後。呪文は出ない)。"
                     f" 王冠 {end.get('crowns')}。読み取った敵の種類: " + "、".join(seen),
             "duration": frames[-1]["t"], "king_level": 9, "frames": frames, "events": events, "meta": meta, "hands": [dict(h, t=round(h["t"] + START_OFFSET, 2)) for h in hands(rows)], "clock0": 180.0,
             "towers": {k: {"hp": int(v), "max": meta[str(tower_uid[k])]["max"], "damage": meta[str(tower_uid[k])]["max"] - int(v)} for k, v in hp.items()},

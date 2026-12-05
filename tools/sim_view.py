@@ -124,9 +124,10 @@ PAGE = r"""<!doctype html>
   td:first-child, th:first-child { text-align:left; }
   th { color:var(--sub); font-weight:600; font-size:12px; }
   .own { color:var(--own); } .enemy { color:var(--enemy); }
-  #log { height:220px; overflow:auto; font-size:13px; font-variant-numeric:tabular-nums; }
+  #log { height:320px; overflow:auto; font-size:13px; font-variant-numeric:tabular-nums; }
   #log div { padding:1px 0; border-bottom:1px dotted var(--line); }
   #log .t { color:var(--sub); display:inline-block; width:4.2em; }
+  #log .why { display:block; margin:1px 0 3px 4.2em; color:var(--sub); font-size:12px; line-height:1.45; }
   #info { min-height:3.2em; }
   .legend { color:var(--sub); font-size:12px; margin:0; }
   .hand { display:flex; gap:4px; align-items:center; min-height:30px; padding:3px 0; font-size:12px; flex-wrap:nowrap; }
@@ -448,9 +449,11 @@ function panel(snap) {
   }
 }
 
+function esc(v) { return String(v).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c])); }
 function eventText(e) {
   const who = "<span class='" + e.side + "'>" + sideName(e.side) + "</span>", tm = "<span class='t'>" + e.t.toFixed(1) + " 秒</span>";
-  if (e.type === "deploy") return tm + who + "が " + fullName(e.name) + (e.count > 1 ? " " + e.count + " 体" : "") + " (レベル " + e.level + ") を 列 " + e.col + "・行 " + e.row + " に出した";
+  if (e.type === "deploy") return tm + who + "が " + fullName(e.name) + (e.count > 1 ? " " + e.count + " 体" : "") + (e.level ? " (レベル " + e.level + ")" : "") + " を 列 " + e.col + "・行 " + e.row + " に出した"
+    + (e.why ? "<span class='why'>理由 [" + esc(e.tactic || "") + "]: " + esc(e.why) + "</span>" : "");
   if (e.type === "tower_down") return tm + "<b>" + fullName(e.name) + "が壊れた</b>";
   const why = e.cause === "lifetime" ? "寿命で消えた" : e.cause === "kamikaze" ? "攻撃して消えた" : "倒れた";
   return tm + who + "の" + fullName(e.name) + "が" + why;

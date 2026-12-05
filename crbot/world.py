@@ -160,6 +160,13 @@ class World:
             if unit in group:
                 group.remove(unit)
 
+    def unsettled(self, own_seen):
+        """own_seen ("id" つきの自分の表示) のうち、まだ生きている個体と結びついていないもの。
+        見た目の判定 (識別器) が要るのは、これだけ: 結びついた表示は、その個体のものとして追い続ける
+        (個体は別のカードに変わらない) ので、毎回判定し直しても何も変わらない。"""
+        alive = {u.uid for u in self._own()}
+        return [s for s in own_seen if self.bound.get(s.get("id")) not in alive]
+
     def _bind(self, now, own_seen):
         """画面に出ている自分の表示を、盤面の記憶の個体と結びつけ、位置と体力を画面の値に寄せる。
 
@@ -183,10 +190,13 @@ class World:
             if i is None:
                 continue
             uid = self.bound.get(i)
-            if uid in alive and self._too_far(alive[uid], s):
-                del self.bound[i]                 # 歩いて行ける範囲を超えて離れた: この表示は別の個体のものだった
+            if uid is not None and (uid not in alive or self._too_far(alive[uid], s)):
+                # 結びつけていた個体がもういない、または歩いて行ける範囲を超えて離れた: この表示は別の個体のもの
+                del self.bound[i]
                 taken.discard(uid)
                 uid = None
+                if "scores" not in s:
+                    continue                      # 見た目をまだ判定していない表示: 次の周で判定してから結びつけ直す
             if uid not in alive:
                 best = None
                 for u in alive.values():

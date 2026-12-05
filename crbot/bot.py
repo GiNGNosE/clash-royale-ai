@@ -8,11 +8,12 @@
 """
 import dataclasses
 import os
+import pickle
 import time
 from pathlib import Path
 
 from .capture import Capture
-from .cards import read_hand, slot_art
+from .cards import HandReader, slot_art
 from .controller import Controller, card_xy, tile_xy
 from .matchlog import MatchLog
 from .menu import wait_result
@@ -33,7 +34,12 @@ SAME_UNIT_DIST = 1.5              # 着弾前後で、同じ種類の敵がこ�
 # (敵ユニットの見本を増やしたり、後から試合を見返したりするため)
 FRAME_DIR = os.environ.get("CRBOT_FRAMES")
 PRESELECT = os.environ.get("CRBOT_PRESELECT", "1") != "0"    # 次に出すつもりのカードを先に選んでおく (出すときのタップが 1 回で済む)
-PRESELECT_EVERY = 0.5             # 「エリクサーが足りたら何を出すか」を調べ直す間隔 (秒)
+PRESELECT_EVERY = 1.0             # 「エリクサーが足りたら何を出すか」を調べ直す間隔 (秒)。盤面が前に調べたときと同じなら調べ直さない
+SNAP_DIR = os.environ.get("CRBOT_SNAPS", "snaps")    # 判断に使った盤面を保存する場所 (空にすると保存しない)
+SNAP_EVERY_SEC = 0.5              # 盤面を保存する間隔 (カードを出したときの盤面は、これとは別に必ず保存する)
+# タワーの体力が変わりうるのは、相手のユニットが攻撃の届く距離にいるときだけ。いちばん射程の長いユニットの射程に、
+# タワーの大きさと余裕を足した距離より遠ければ、そのタワーは毎回は読まない (0.5 秒おきには読む: 呪文は遠くからでも届く)
+HOT_DIST = max(d.get("range", 0.0) for d in tactics.ENEMY.values()) + 3.0
 FRAME_EVERY_SEC = 1.0
 STALL_SEC = 4.0                   # 対戦中にこの秒数、新しい画面が届かなければ接続切れとみなす
 UNKNOWN_CARD_SEC = 5.0            # 手札のスロットがこの秒数見分けられなければ、知らないカードとみなす
@@ -120,6 +126,42 @@ def _defense_outcome(ep, towers_now, now):
             "tower_damage": damage, "duration": round(now - ep["start"], 1)}
 
 
+def _hot_towers(enemies, own_field, own_spell):
+    """いま体力が変わりうるタワーの名前。自分のタワーは敵のユニットが、敵のタワーは自分のユニットが HOT_DIST 以内に
+    いるもの。own_spell: 自分の呪文が飛んでいる (敵のタワーに当たるかもしれない)。"""
+    hot = set()
+    for key, (tx, ty) in planner.A.TOWER_POS.items():
+        if key.startswith("own"):
+            spots = [u.get("pos") or u["tile"] for u in enemies]
+        else:
+            if own_spell:
+                hot.add(key)
+                continue
+            spots = [(col, row) for _name, col, row in own_field]
+        if any((x - tx) ** 2 + (y - ty) ** 2 <= HOT_DIST ** 2 for x, y in spots):
+            hot.add(key)
+    return hot
+
+
+class Snapshots:
+    """判断に使った盤面 (tactics.Context) を、そのまま保存する。同じ盤面をあとで何度でも考え直せるので、
+    考え方を変えたときに「答えがどれだけ変わるか、どれだけ速くなるか」を、対戦をせずに測れる (tools/think_bench.py)。"""
+
+    def __init__(self, folder, stem):
+        Path(folder).mkdir(parents=True, exist_ok=True)
+        self.path = Path(folder) / f"{stem}.pkl"
+        self._file = open(self.path, "wb")
+
+    def add(self, kind, ctx):
+        """kind: "tick" (決まった間隔で保存した盤面) か "play" (カードを出すと決めたときの盤面)。"""
+        try:
+            pickle.dump({"kind": kind, "t": round(ctx.match_time, 2), "ctx": ctx}, self._file, protocol=pickle.HIGHEST_PROTOCOL)
+            self._file.flush()
+        except Exception as e:                    # 保存に失敗しても対戦は続ける
+            print(f"盤面の保存に失敗: {e!r}", flush=True)
+            self._file = open(os.devnull, "wb")
+
+
 class Laps:
     """判断 1 周の中の、段階ごとの所要時間を集める (どこで遅れているかを調べるため)。"""
 
@@ -174,6 +216,11 @@ def run(cap, ctl, log=print, match_log=None):
     beliefs = belief.Beliefs()                           # 敵の種類を、手がかりを掛け合わせて決める (自信のある個体は判定をやり直さない)
     enemy_squads = squads.Squads()                       # 同時に出た敵を組にして、組の全員を同じ種類にそろえる
     selected, next_preselect = None, 0.0                 # 先に選んであるカード (スロット, 名前)
+    preselect_sig, preselect_want = None, None           # 先に選ぶカードを前に調べたときの盤面と、その答え
+    hand_reader = HandReader()                           # 手札は、変わったときだけ読み直す
+    snaps = next_snap = None
+    if SNAP_DIR:
+        snaps, next_snap = Snapshots(SNAP_DIR, match_log.path.stem if match_log else time.strftime("%Y%m%d-%H%M%S")), 0.0
     barrels = barrel.BarrelWatch()                      # 飛んでくる樽ゴブを見つけて、着地点に現れるゴブリンを先に知らせる
     unknown_units = scout.Scout()                       # 見分けられない敵の写真と動きを記録する
     unknown_since, unknown_saved = {}, set()    # 手札の、見分けられないスロット
@@ -182,6 +229,10 @@ def run(cap, ctl, log=print, match_log=None):
         frame_dir = Path(FRAME_DIR) / time.strftime("%Y%m%d-%H%M%S")
         frame_dir.mkdir(parents=True, exist_ok=True)
     while True:
+        # 同じ画面をもう一度調べても何も変わらない: 新しい画面が届くまで待つ (対戦中は 1 秒に 30 枚届く)
+        wait_until = time.time() + 0.1
+        while cap.count == frames_seen and time.time() < wait_until:
+            time.sleep(0.002)
         laps.start()
         elixir = read_elixir(cap.frame)
         now = time.time()
@@ -190,10 +241,11 @@ def run(cap, ctl, log=print, match_log=None):
             frames_seen, frame_time = cap.count, now
         elif now - frame_time > STALL_SEC:
             raise ConnectionError(f"画面の取り込みが {STALL_SEC:.0f} 秒止まっています")
-        hand = read_hand(cap.frame)
+        hand = hand_reader.read(cap.frame, now, held=selected[0] if selected else None)
         laps.lap("エリクサーと手札を読む")
-        if selected is not None and hand[selected[0]][0] is None and elixir is not None:
-            # 先に選んであるカードは少し持ち上がって表示されるので、絵が読めないことがある。選んだときの名前で補う
+        if selected is not None and elixir is not None:
+            # 先に選んであるカードは少し持ち上がって表示されるので、絵では読まない。選んだときの名前と、エリクサーが
+            # 足りているかどうかで決める (カードに色が付くのは、エリクサーがコスト以上になったとき)
             hand[selected[0]] = [selected[1], elixir >= tactics.CARDS[selected[1]]["cost"]]
         # 知らないカードが手札にある (デッキを入れ替えた): 絵を保存して知らせる。名前を付けて
         # templates/ に置き、tools/build_carddata.py の一覧に足せば、次の試合から使える
@@ -223,9 +275,7 @@ def run(cap, ctl, log=print, match_log=None):
         full = cap.full_frame()
         laps.lap("画面を取り込む")
         background.update(now, full, last_units)
-        settled = [(t["pos"][0] + t["vel"][0] * (now - t["seen"]), t["pos"][1] + t["vel"][1] * (now - t["seen"]))
-                   for i, t in enemy_tracker._tracks.items() if i in beliefs.frozen_ids(enemy_squads)]
-        units = last_units = find_units(full, background, settled=settled)
+        units = last_units = find_units(full, background, settled=enemy_tracker.rested(now, beliefs.frozen_ids(enemy_squads)))
         laps.lap("ユニットを探して見た目を判定")
         if frame_dir and now >= next_frame:
             next_frame = now + FRAME_EVERY_SEC
@@ -237,6 +287,13 @@ def run(cap, ctl, log=print, match_log=None):
         enemy_squads.update(now, enemies, enemy_tracker)
         beliefs.update(now, enemies, enemy_tracker, enemy_squads, enemy_levels)
         laps.lap("追跡・レベル・組・手がかりの掛け合わせ")
+        # タワーの体力: いま変わりうるタワーは毎回読む (続く 2 枚の画面で同じ値なら採用される)。それ以外は 0.5 秒おき
+        before_hp = dict(towers.hp)
+        towers.update(full, now, _hot_towers(enemies, own.on_field(now), bool(pending_spells)))
+        for name, hp in towers.hp.items():
+            if hp is not None and before_hp[name] is not None and hp < before_hp[name]:
+                tower_hit[name] = now
+        laps.lap("タワーの体力を読む")
         enemy_levels.settle(enemies, enemy_tracker)
         planner.legalise(enemies, towers.hp)            # あり得ない位置 (川の中、タワーの上) は、ここで直してから先へ渡す     # 種類ごとのレベルを覚えて使い回す。レベルと合わない判定は直す
         enemy_elixir.update(now, enemies, elixir if played == 0 else None)
@@ -278,32 +335,21 @@ def run(cap, ctl, log=print, match_log=None):
                 log(f"         呪文の結果: {outcome['card']} 見込み {outcome['predicted_value']} → "
                     f"{outcome['killed']} 体 (価値 {outcome['killed_threat']})、タワー {outcome['tower_damage']}。"
                     f"先読み倍率 {learned['lead_scale']}、実績の割合 {learned['value_ratio']}")
-        if now >= next_log:
-            next_log = now + LOG_EVERY_SEC
-            # 続く 2 フレームで読んで、同じ値なら採用される (TowerTracker)。
-            # 間隔を空けると、連続してダメージを受けている間ずっと値が合わず更新が遅れる
-            towers.update(full)
-            seen = cap.count
-            while cap.count == seen and time.time() - now < 0.2:
-                time.sleep(0.005)
-            before_hp = dict(towers.hp)
-            towers.update(cap.full_frame())
-            for name, hp in towers.hp.items():
-                if hp is not None and before_hp[name] is not None and hp < before_hp[name]:
-                    tower_hit[name] = now
-            if match_log:
-                match_log.state(elixir, hand, dict(towers.hp), units, enemy_elixir=round(enemy_elixir.value, 1),
-                                own_field=[[n, round(c, 2), round(r, 2), hp] for (n, c, r), hp in zip(own.on_field(now), own.on_field_hp(now))])   # 自分が出して、まだ場にいるとみなしているカード
-
+        # 自分のユニット: 画面の表示 (レベルの数字) を個体ごとに追いかけ、盤面の記憶の個体と結びつける。
+        # 見た目の判定 (識別器) をするのは、まだどの個体のものか決まっていない表示だけ。結びついた表示は、
+        # その個体のものとして追い続ける (個体は別のカードに変わらない) ので、毎回判定し直しても何も変わらない
         mine = [u for u in units if u["side"] == "own"]
-        for u, sc in zip(mine, classify_many([(unit_crop(full, u["x"], u["y"]), background.crop(u["x"], u["y"])) for u in mine])):
+        own_tracker.update(now, mine)
+        look = mine if own.world is None else board.unsettled(mine)
+        for u, sc in zip(look, classify_many([(unit_crop(full, u["x"], u["y"]), background.crop(u["x"], u["y"])) for u in look])):
             u["scores"] = {k: round(v, 2) for k, v in sorted(sc.items(), key=lambda kv: -kv[1])[:3]}    # 見た目の判定 (出したカードとの照合に使う)
+        for u in mine:
             hp = levels.read_hp(full, u["x"], u["y"], "own")
             if hp is not None:
                 u["hp"] = round(hp, 2)
-        own.observe(now, [u for u in units if u["side"] == "own"], enemies, [k for k, hp in towers.hp.items() if hp == 0])
+        own.observe(now, mine, enemies, [k for k, hp in towers.hp.items() if hp == 0])
         try:
-            board.step(now, enemies, own_tracker.update(now, mine), towers.hp)
+            board.step(now, enemies, mine, towers.hp)
             est = board.enemy_hp()
             for u in enemies:                             # 体力の見積もりを記録にも残す (ゲージが読めない間も、与えたダメージぶん減らした値)
                 if u.get("id") in est:
@@ -312,8 +358,13 @@ def run(cap, ctl, log=print, match_log=None):
             if own.world is not None:
                 log(f"盤面の記憶でエラー: {e!r}。見積もりに切り替えます")
             own.world = None     # 自分のユニット・建物が今も場にいるか、画面で確かめる
+        if now >= next_log:
+            next_log = now + LOG_EVERY_SEC
+            if match_log:
+                match_log.state(elixir, hand, dict(towers.hp), units, enemy_elixir=round(enemy_elixir.value, 1),
+                                own_field=[[n, round(c, 2), round(r, 2), hp] for (n, c, r), hp in zip(own.on_field(now), own.on_field_hp(now))])   # 自分が出して、まだ場にいるとみなしているカード
         incoming = barrels.update(now, full, background, towers.hp, enemies)
-        laps.lap("タワー・味方の読み取り・盤面の記憶・樽")
+        laps.lap("味方の読み取り・盤面の記憶・樽")
         while barrels.events and match_log:               # 樽を検知した時刻と、そのときの手札・エリクサーを記録に残す (反応できたかをあとで調べる)
             ev = barrels.events.pop(0)
             match_log._write("barrel", target=ev["target"], lands_in=ev["lands_in"], elixir=elixir, hand=[n for n, _ in hand])     # 樽が着地すると現れるゴブリン (仮の敵)
@@ -322,25 +373,33 @@ def run(cap, ctl, log=print, match_log=None):
                               enemies=[u for u in units if u["side"] == "enemy"] + incoming, own=own,
                               own_seen=[u for u in units if u["side"] == "own"],
                       last_defend=last_defend, tower_hit=tower_hit)
-        choice, candidates = tactics.decide(ctx)
+        if snaps and now >= next_snap:
+            next_snap = now + SNAP_EVERY_SEC
+            snaps.add("tick", ctx)
+            laps.lap("盤面の保存")
+        choice, candidates = tactics.decide(ctx, dry=True)
         laps.lap("何を出すかの判断 (模擬戦を含む)")
         loops, loop_time = loops + 1, loop_time + (time.time() - now)
         if choice is None:
             # 今は出せるものが無い: 「エリクサーが足りていたら何を出すか」を調べて、そのカードを先に選んでおく。
             # 出せるようになった瞬間に置く場所を 1 回タップするだけで済むので、そのぶん速く出せる
             if PRESELECT and now >= next_preselect:
-                next_preselect = now + PRESELECT_EVERY
-                want, _ = tactics.decide(dataclasses.replace(
-                    ctx, elixir=10, hand=[[n, n is not None] for n, _ in hand]), dry=True)
-                if want is not None and want.plays:
-                    slot, name, _tile = want.plays[0]
-                    if selected != (slot, name):
-                        ctl.tap(*card_xy(slot))
-                        selected = (slot, name)
+                sig = tactics.signature(ctx, elixir=False)
+                if sig != preselect_sig:                 # 盤面が前に調べたときと同じなら、答えも同じ: 調べ直さない
+                    preselect_sig, next_preselect = sig, now + PRESELECT_EVERY
+                    want, _ = tactics.decide(dataclasses.replace(
+                        ctx, elixir=10, hand=[[n, n is not None] for n, _ in hand]), dry=True)
+                    preselect_want = tuple(want.plays[0][:2]) if want is not None and want.plays else None
+                if preselect_want is not None and selected != preselect_want:
+                    ctl.tap(*card_xy(preselect_want[0]))
+                    selected = preselect_want
                 laps.lap("先に選ぶカードの判断 (模擬戦を含む)")
             time.sleep(0.01)
             continue
 
+        if snaps:
+            snaps.add("play", ctx)
+        tactics.commit(ctx, choice)
         log(f"{now - start:5.1f}s  [{choice.tactic}] {choice.reason}")
         if match_log:
             match_log.decision(choice, candidates)
@@ -351,12 +410,16 @@ def run(cap, ctl, log=print, match_log=None):
             else:
                 ctl.play_card(slot, col, row)
             selected = None                      # 出せても出せなくても、選んだ状態は当てにしない (次は選び直す)
+            preselect_sig = None
+            hand_reader.played(slot, time.time())   # このスロットには次のカードが入ってくる: 読み直す
             # 続けて出すカードがあるときは長く待たない (呪文 2 枚の着弾をそろえるため)
             after = _wait_elixir_drop(cap, before, 0.3 if i + 1 < len(choice.plays) else CONFIRM_SEC)
             ok = after is not None and after < before
             if ok:
                 last_elixir = after      # 出した直後はバーが読めないことがある。そのとき「満タンのまま」と思い込まないように
             played, failed = played + ok, failed + (not ok)
+            if hasattr(ctl, "result"):
+                ctl.result(ok)
             if ok and tactics.CARDS[name]["type"] == "spell":
                 pending_spells.append({
                     "card": name, "aim": (col, row), "tactic": choice.tactic, "info": choice.info,

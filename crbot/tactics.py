@@ -1836,17 +1836,36 @@ def decide(ctx, dry=False):
         if p.plays:                  # レベルの高いカードを使う案ほど点数を上げる
             p.score *= sum(level_factor(name) for _, name, _ in p.plays) / len(p.plays)
     proposals.sort(key=lambda p: -p.score)
-    if dry:
-        return (proposals[0] if proposals else None), proposals
-    if proposals:
-        for _, name, _tile in proposals[0].plays:
-            if CARDS[name]["type"] == "building":
-                ctx.own.note_building(real_name(name), ctx.now)
-    if proposals and proposals[0].tactic in ("cycle", "counter_pressure", "lure"):
+    choice = proposals[0] if proposals else None
+    if not dry:
+        commit(ctx, choice)
+    return choice, proposals
+
+
+def commit(ctx, choice):
+    """採用した案 choice を出すことにした、という記録を付ける (建物を置いた、どのレーンに守りを出した、など)。
+    decide(dry=True) で案だけ決めて、あとからこれを呼んでもよい。"""
+    if choice is None:
+        return
+    for _, name, _tile in choice.plays:
+        if CARDS[name]["type"] == "building":
+            ctx.own.note_building(real_name(name), ctx.now)
+    if choice.tactic in ("cycle", "counter_pressure", "lure"):
         ctx.own.last_counter = ctx.now
-    if proposals and proposals[0].tactic in ("defend", "assist", "lure"):
-        for _, name, (col, _row) in proposals[0].plays:
+    if choice.tactic in ("defend", "assist", "lure"):
+        for _, name, (col, _row) in choice.plays:
             if is_troop(name):
-                for lane in proposals[0].lanes or (lane_of(col),):
+                for lane in choice.lanes or (lane_of(col),):
                     ctx.own.note_defense(lane, real_name(name), ctx.now)
-    return (proposals[0] if proposals else None), proposals
+
+
+def signature(ctx, elixir=True):
+    """盤面のあらまし。これが前と同じなら、前に考えた結果はそのまま通用する (考え直しても同じ答えになる)。
+    敵と味方の種類と、2 マス刻みの位置、手札、折れたタワー、(elixir=True なら) エリクサーと出せるカード。"""
+    def cell(x, y):
+        return int(x // 2), int(y // 2)
+    enemies = sorted((u["type"],) + cell(*(u.get("pos") or u["tile"])) for u in ctx.enemies)
+    own = sorted((name,) + cell(col, row) for name, col, row in ctx.own.on_field(ctx.now))
+    hand = tuple((n, ok) if elixir else n for n, ok in ctx.hand)
+    fallen = tuple(sorted(k for k, hp in ctx.towers.items() if hp == 0))
+    return tuple(enemies), tuple(own), hand, fallen, (ctx.elixir if elixir else None)

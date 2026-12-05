@@ -78,31 +78,90 @@ def slot_art(frame, slot, dx=0, dy=0):
     return frame[round(ART_Y0 * SCALE) + dy:round(ART_Y1 * SCALE) + dy, cx - hw:cx + hw]
 
 
-def read_slot(frame, slot):
-    """(カード名, 出せるか) を返す。見分けられなければ (None, False)。"""
+def _match(frame, slot):
+    """スロットの絵を全部の見本と照合する。{"name", "key", "shift", "score"} を返す。見分けられなければ None。
+    key は合った見本 (ミラーなら "mirror")、shift は一番合ったずらし幅。"""
     # スロットごとに絵の位置が数ピクセルずれる。細い線の絵 (矢の雨など) はそれだけで
     # 一致度が落ちるので、少しずつずらした中で一番合うものを採る
-    score, name, art = -1.0, None, None
-    mirror = -1.0
+    score, key, shift = -1.0, None, None
+    mirror, mirror_shift = -1.0, None
     for dx, dy in SHIFTS:
         a = slot_art(frame, slot, dx, dy)
         if _MIRROR_FRAME is not None:
             m = float(_frame_signature(a) @ _MIRROR_FRAME)
             if m > mirror:
-                mirror, mirror_art = m, a
+                mirror, mirror_shift = m, (dx, dy)
         sig = _signature(a)
         for n, t in _TEMPLATES.items():
             sc = float(sig @ t)
             if sc > score:
-                score, name, art = sc, n, a
+                score, key, shift = sc, n, (dx, dy)
     if mirror >= MIRROR_MIN:
-        name, art = "mirror", mirror_art
-    elif score < MATCH_MIN:
+        return {"name": "mirror", "key": "mirror", "shift": mirror_shift, "score": mirror}
+    if score < MATCH_MIN:
+        return None
+    return {"name": key.split("@")[0], "key": key, "shift": shift, "score": score}     # 別の絵で見分けても、カード名は同じ
+
+
+def _ready(frame, slot, shift):
+    """スロットのカードに色が付いているか (= エリクサーが足りて出せるか)。"""
+    a = slot_art(frame, slot, *shift).astype(int)
+    return bool((a.max(axis=2) - a.min(axis=2)).mean() >= READY_SATURATION)
+
+
+def read_slot(frame, slot):
+    """(カード名, 出せるか) を返す。見分けられなければ (None, False)。"""
+    m = _match(frame, slot)
+    if m is None:
         return None, False
-    name = name.split("@")[0]          # 別の絵で見分けても、カード名は同じ
-    a = art.astype(int)
-    saturation = (a.max(axis=2) - a.min(axis=2)).mean()
-    return name, bool(saturation >= READY_SATURATION)
+    return m["name"], _ready(frame, slot, m["shift"])
+
+
+class HandReader:
+    """手札 4 枚を読む。毎回 4 枚とも全部の見本と照合し直すのではなく、前に読んだ結果を使い回す。
+
+    手札の絵が変わるのは、自分がカードを出したときだけ (出したスロットに次のカードが入ってくる)。そこで
+    - カードを出したスロット (played で知らせる) は、SETTLE_SEC の間と、新しいカードが読めるまで、毎回読み直す
+    - それ以外のスロットは、1 周に 1 枚ずつ順番に「前に読んだカードのままか」だけを確かめる (前に合った見本 1 枚と、
+      前に合ったずらし幅で比べる)。合わなくなっていたら、その場で読み直す。出したのに気付けなかった場合でも、
+      4 周 (0.2 秒ほど) のうちに直る
+    - 出せるかどうか (色が付いているか) は、エリクサーで変わるので 4 枚とも毎回見る (これは軽い)
+    - 先に選んであるスロット (held) は、カードが持ち上がって絵がずれるので見ない。名前は覚えているものを返す
+    全部読み直していたときは 1 周 12 ms、これは 1 ms 未満。
+    """
+
+    VERIFY_DROP = 0.15      # 前に読んだときより一致度がこれだけ落ちたら、別のカードになったとみなして読み直す
+    SETTLE_SEC = 1.0        # カードを出したあと、次のカードが入りきるまでの時間 (この間は毎回読み直す)
+
+    def __init__(self):
+        self._slots = [None] * 4          # スロットごとの、前に読んだ結果 (_match の値)
+        self._settle = [0.0] * 4          # この時刻までは毎回読み直す
+        self._turn = 0
+
+    def played(self, slot, now):
+        """slot のカードを出した (出そうとした): このスロットは読み直す。"""
+        self._slots[slot] = None
+        self._settle[slot] = now + self.SETTLE_SEC
+
+    def _same(self, frame, slot, m):
+        a = slot_art(frame, slot, *m["shift"])
+        if m["key"] == "mirror":
+            return float(_frame_signature(a) @ _MIRROR_FRAME) >= MIRROR_MIN
+        return float(_signature(a) @ _TEMPLATES[m["key"]]) >= max(MATCH_MIN, m["score"] - self.VERIFY_DROP)
+
+    def read(self, frame, now, held=None):
+        """4 スロットぶんの [(カード名, 出せるか), ...]。"""
+        self._turn = (self._turn + 1) % 4
+        out = []
+        for slot in range(4):
+            m = self._slots[slot]
+            if slot == held:
+                out.append((m["name"] if m else None, False))     # 出せるかどうかは、呼ぶ側がエリクサーとコストから決める
+                continue
+            if m is None or now < self._settle[slot] or (slot == self._turn and not self._same(frame, slot, m)):
+                m = self._slots[slot] = _match(frame, slot)
+            out.append((m["name"], _ready(frame, slot, m["shift"])) if m else (None, False))
+        return out
 
 
 def slot_score(frame, slot):
