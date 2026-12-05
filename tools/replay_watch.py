@@ -20,7 +20,7 @@ from tools.replay_labels import SLOTS, Y0, Y1, W, H, _norm
 from PIL import Image
 
 REPLAY_DY = 196          # リプレイ画面での盤面の下へのずれ (px)
-MAX_FRAMES = 60          # 1 体につき残す切り抜きの数の上限 (約 4〜6 秒ぶん)
+MAX_FRAMES = 30          # 1 体につき残す切り抜きの数の上限 (縮めずに残すので、枚数は半分にする)
 STILL_SEC = 4.0          # 画面がこれだけ動かなければ、リプレイの終わり
 HAND_EVERY = 0.2         # 相手の手札を読む間隔 (秒)
 
@@ -78,7 +78,7 @@ def watch(out, seconds, deck=None, cap=None):
             if len(t["t"]) < MAX_FRAMES:
                 t["t"].append(now)
                 t["pos"].append(u["pos"])
-                t["x"].append(np.concatenate([crop[::2, ::2], bg[::2, ::2]], axis=2))    # 識別器の入力と同じ形 (52x48、6 チャンネル)
+                t["x"].append(np.concatenate([crop, bg], axis=2))    # 識別器の入力と同じ形 (縮めない 104x96、6 チャンネル)
     if own_cap:
         cap.close()
     ids = [i for i, t in tracks.items() if len(t["t"]) >= 3]
@@ -89,7 +89,7 @@ def watch(out, seconds, deck=None, cap=None):
         start=np.cumsum([0] + [len(tracks[i]["t"]) for i in ids]),
         t=np.concatenate([tracks[i]["t"] for i in ids]) if ids else np.zeros(0),
         pos=np.concatenate([tracks[i]["pos"] for i in ids]) if ids else np.zeros((0, 2)),
-        x=np.concatenate([tracks[i]["x"] for i in ids]) if ids else np.zeros((0, 52, 48, 6), np.uint8))
+        x=np.concatenate([tracks[i]["x"] for i in ids]) if ids else np.zeros((0, 104, 96, 6), np.uint8))
     print(f"{out}: 敵 {len(ids)} 体、切り抜き {sum(len(tracks[i]['t']) for i in ids)} 枚、手札の読み {len(hand_t)} 回、{seen and round(now, 1)} 秒")
 
 

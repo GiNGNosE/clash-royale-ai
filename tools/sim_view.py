@@ -135,6 +135,8 @@ PAGE = r"""<!doctype html>
   .hand .cardchip { border:1px solid var(--line); border-radius:6px; padding:2px 6px; background:var(--panel); white-space:nowrap; }
   .hand .cardchip.e { border-color:var(--enemy); } .hand .cardchip.o { border-color:var(--own); }
   .hand .cardchip.off { opacity:.45; }
+  .hand .elixir { background:#c93ad6; color:#fff; font-weight:800; border-radius:50% 50% 50% 50% / 60% 60% 40% 40%; min-width:24px; height:24px; display:inline-flex; align-items:center; justify-content:center; padding:0 5px; white-space:nowrap; }
+  .hand .elixir small { font-size:8px; font-weight:600; margin-left:2px; opacity:.9; }
   .hand .next { font-size:10px; color:var(--sub); padding:1px 4px; border:1px dashed var(--line); border-radius:5px; white-space:nowrap; }
 </style>
 </head>
@@ -303,8 +305,11 @@ function rings(u, strong) {
 }
 
 // 手札の表示: その時刻に分かっている、相手 (上) と自分 (下) の手札 4 枚と、次に来るカード。分からない枠は「?」
-function chips(side, cards, next, who) {
-  let h = "<span class='who'>" + who + "</span><span class='next'>次: " + (next ? shortName(next) : "?") + "</span>";
+function chips(side, cards, next, who, elixir, guessed) {
+  let h = "<span class='who'>" + who + "</span>";
+  // エリクサー: 本物と同じ紫のしずくに数字。相手の値は bot の推定なので「推定」と添える
+  if (elixir != null) h += "<span class='elixir' title='" + (guessed ? "bot の推定" : "画面から読んだ値") + "'>" + elixir + (guessed ? "<small>推定</small>" : "") + "</span>";
+  h += "<span class='next'>次: " + (next ? shortName(next) : "?") + "</span>";
   for (const c of cards) {
     const name = c && c[0] ? shortName(c[0]) : "?";
     h += "<span class='cardchip " + side + (c && c[1] === false ? " off" : "") + "'>" + name + "</span>";
@@ -320,8 +325,8 @@ function drawHands() {
   const h = hs[lo];
   if (h === sc.shownHand) return;
   sc.shownHand = h;
-  $("handE").innerHTML = chips("e", h.e, h.en, "相手");
-  $("handO").innerHTML = chips("o", h.o, h.on, "自分");
+  $("handE").innerHTML = chips("e", h.e, h.en, "相手", h.ee, true);
+  $("handO").innerHTML = chips("o", h.o, h.on, "自分", h.oe, false);
 }
 
 function draw() {

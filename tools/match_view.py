@@ -138,10 +138,12 @@ def hands(rows):
             last_seen[kind] = r["t"]
         _, own_next = _cycle(own_deck, own_plays)
         e_hand, e_next = _cycle(enemy_deck, enemy_plays)
-        entry = {"t": round(r["t"], 2), "o": [[n, bool(ok)] for n, ok in r["hand"]], "on": own_next,
+        ee = r.get("enemy_elixir")
+        entry = {"t": round(r["t"], 2), "oe": r.get("elixir"), "ee": None if ee is None else round(ee),      # エリクサー: 自分は読んだ値、相手は推定
+                 "o": [[n, bool(ok)] for n, ok in r["hand"]], "on": own_next,
                  "e": ([[n, None] for n in e_hand] + [[None, None]] * 4)[:4] if len(enemy_deck) == 8 else
                       ([[n, None] for n in e_hand[:4]] + [[None, None]] * 4)[:4], "en": e_next}
-        if not out or any(entry[k] != out[-1][k] for k in ("o", "on", "e", "en")):
+        if not out or any(entry[k] != out[-1][k] for k in ("o", "on", "e", "en", "oe", "ee")):
             out.append(entry)
     return out
 
