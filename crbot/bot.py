@@ -16,7 +16,7 @@ from .controller import Controller
 from .matchlog import MatchLog
 from .menu import wait_result
 from .state import read_elixir
-from . import learning, tactics
+from . import learning, menu, tactics
 from .towers import TowerTracker
 from .units import Background, EnemyTracker, find_units
 
@@ -159,8 +159,11 @@ def run(cap, ctl, log=print, match_log=None):
                 path = UNKNOWN_CARD_DIR / f"{time.strftime('%Y%m%d-%H%M%S')}-slot{slot}.png"
                 Image.fromarray(slot_art(cap.frame, slot)).save(path)
                 print(f"手札に知らないカードがあります (スロット {slot + 1})。絵を保存しました: {path}", flush=True)
-        if elixir is None and any(name for name, _ in hand):
+        if elixir is None and menu.identify(cap.frame) == "result":
+            break                # 結果画面が出た: 対戦は終わり
+        if elixir is None and sum(1 for name, _ in hand if name) >= 2:
             # 手札は見えているのにバーが読めない: 満タンの表示がバーに重なっている
+            # (1 枚だけ見えた程度では信用しない: 結果画面の後ろで動く絵が、たまたまカードに似て見えることがある)
             elixir = 10 if last_elixir >= 9 else last_elixir
         if elixir is None:
             if now - last_seen > BATTLE_END_SEC:
