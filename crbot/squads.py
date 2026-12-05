@@ -14,6 +14,7 @@ BORN_GAP = 0.8          # 現れた時刻の差がこれ以内なら、同時に
 NEAR = 6.0              # 同じ組とみなす、現れた場所の近さ (タイル)
 LINE_ROWS = 1.5         # 横一列に出るカード (親衛隊) 用: 現れた行の差がこれ以内なら、離れていても同じ組
 MIN_SQUAD = 2
+SETTLE_SEC = 1.0        # 現れてからこの秒数は、組の人数がまだ固まっていないとみなす
 IGNORE = {"unknown", "none"}
 
 _MAX = None
@@ -28,6 +29,45 @@ def max_count(kind):
     return _MAX.get(kind, 1)
 
 
+_RULES = None
+
+
+def _rules():
+    """ゲームのデータから: 種類ごとの「カードで出るときの最小の体数」と「その種類を 1 体ずつ出す元 (建物や、倒れると出すユニット)」。
+    例: バーバリアンはカードなら必ず 5 体。1 体だけ現れるのは、攻城バーバリアンが壊れたときか、バーバリアンの小屋から。"""
+    global _RULES
+    if _RULES is None:
+        from . import arena_sim as A
+        data = json.loads((Path(__file__).parent.parent / "data" / "cards_stats.json").read_text())
+        least, source = {}, {}
+        for t in data["troop"]:
+            if t.get("summon_character"):
+                least.setdefault(t["summon_character"], []).append(int(t.get("summon_number") or 1))
+            if t.get("summon_character_second"):
+                least.setdefault(t["summon_character_second"], []).append(int(t.get("summon_character_second_count") or 1))
+        for group in ("characters", "building"):
+            for c in data[group]:
+                for key in ("spawn_character", "death_spawn_character"):
+                    if c.get(key):
+                        source.setdefault(c[key], set()).add(A._NAME_OF.get(c.get("name"), c.get("name")))
+        _RULES = ({k: min(v) for k, v in least.items()}, source, A)
+    return _RULES
+
+
+def min_group(kind):
+    """種類 kind がカードで出るときの、最小の体数 (データに無ければ 1)。"""
+    least, _, A = _rules()
+    card = A.ALIASES.get(kind, kind)
+    return least.get(A.CARDS[card][1], 1) if card in A.CARDS else 1
+
+
+def spawners(kind):
+    """種類 kind を 1 体ずつ出しうる元の種類 (建物や、倒れると出すユニット) の名前の集まり。"""
+    _, source, A = _rules()
+    card = A.ALIASES.get(kind, kind)
+    return source.get(A.CARDS[card][1], set()) if card in A.CARDS else set()
+
+
 class Squads:
     def __init__(self):
         self._born = {}          # 個体の番号 → (現れた時刻, 現れた場所)
@@ -35,6 +75,7 @@ class Squads:
         self._members = {}       # 組の番号 → {"ids": [...], "level": レベル (まだ読めていなければ None), "t": 時刻}
         self._level = {}         # 個体の番号 → 読めたレベル
         self._votes = {}         # 個体の番号 → 種類ごとの判定の合計 (追跡器からの写し)
+        self._types = set()      # この試合で見た敵の種類 (兵を出す元がいるかの判定に使う)
         self._next = 1
 
     def update(self, now, enemies, tracker):
@@ -65,25 +106,48 @@ class Squads:
             for ids in parts.values():
                 size = len(ids)                   # 組の人数は、これまでに見えた延べ数 (倒された分も含む)
                 seen = [i for i in ids if i in live]
-                if size < MIN_SQUAD or not seen:
-                    continue
+                if not seen or now - squad["t"] < SETTLE_SEC:
+                    continue                      # 出た直後は、まだ仲間が見え切っていないことがある
                 pool = {}
                 for i in ids:
                     for kind, score in self._votes.get(i, {}).items():
-                        if kind not in IGNORE and max_count(kind) >= size:
+                        if kind not in IGNORE and self._possible(kind, size):
                             pool[kind] = pool.get(kind, 0.0) + score
+                if size < MIN_SQUAD:
+                    # 1 体だけの組: いまの判定が「あり得る」ならそのまま。あり得ない (1 体だけのババ、親衛隊など) なら、
+                    # あり得る候補の中でいちばん確からしいものに直す。候補が無ければ「不明」
+                    i = seen[0]
+                    if live[i]["type"] not in IGNORE and not self._possible(live[i]["type"], size):
+                        live[i]["type"] = max(pool, key=pool.get) if pool else "unknown"
+                        live[i]["regrouped"] = True
+                    continue
                 if not pool:
                     continue
                 kind = max(pool, key=pool.get)
                 for i in seen:
                     live[i]["type"] = kind
                     live[i]["squad"] = size
+        for u in live.values():
+            if u["type"] not in IGNORE:
+                self._types.add(u["type"])
         for sid in [s for s, q in self._members.items() if now - q["t"] > 60.0 and not any(i in live for i in q["ids"])]:
             for i in self._members.pop(sid)["ids"]:
                 self._born.pop(i, None)
                 self._squad.pop(i, None)
                 self._level.pop(i, None)
                 self._votes.pop(i, None)
+
+    def _possible(self, kind, size):
+        """同時に現れた size 体の組が、種類 kind であり得るか (カードの体数の決まりから)。
+        - 1 枚で出る最大の体数より多ければ、あり得ない
+        - カードで出る最小の体数の半分にも満たなければ、あり得ない (5 体で出るはずのババが 1 体だけ、など)。
+          ただし、その種類を 1 体ずつ出す元 (小屋、ネクロマンサー、攻城バーバリアンなど) をこの試合で見ていれば、あり得る"""
+        if max_count(kind) < size:
+            return False
+        least = min_group(kind)
+        if size * 2 >= least:
+            return True
+        return bool(spawners(kind) & self._types)
 
     def _join(self, i, u):
         t, pos = self._born[i]
