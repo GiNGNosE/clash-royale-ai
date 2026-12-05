@@ -52,7 +52,7 @@ COSTS = {"goblin_hut": 4, "archers": 3, "spear_goblins": 2, "goblins": 2,
          "bats": 2, "fire_spirit": 1, "bomb_tower": 4, "skeleton_dragons": 4, "zap": 2,
          "barbarians": 5, "bomber": 2, "cannon": 3, "hog_rider": 4}
 # 見分けられる敵ユニットの種類 → (データ上のキャラ名, そのカードのコスト, 1 枚で出る体数)。
-# 相手のレベルは分からないので、レアリティごとの 3 段階目のレベルの値を目安にする
+# 相手のレベルは読んでいないので、ENEMY_LEVEL と仮定した値を使う
 ENEMIES = {
     "goblin": ("Goblin", 2, 4),
     "giant": ("Giant", 5, 1),
@@ -75,7 +75,7 @@ ENEMIES = {
     "electro_spirit": ("ElectroSpirit", 1, 1),
     "witch": ("Witch", 5, 1),      # ネクロマンサー。歩きながらスケルトンを出し続ける
 }
-ENEMY_LEVEL_INDEX = 2
+ENEMY_LEVEL = 8        # 相手のカードのレベルの仮定 (画面のレベル表示は 6〜8 が多い。自分のキングレベル - 1 を目安に)
 # 種類を見分けられない敵と、建物 (小屋) に仮定する値
 ENEMY_DEFAULTS = {
     "unknown": {"damage": 100, "hit_speed": 1.2, "splash": 0.0, "range": 1.2, "hits_air": True, "threat": 2.0, "hp": 600, "speed": 1.0, "count": 1, "flying": False, "buildings_only": False},
@@ -85,6 +85,7 @@ ENEMY_DEFAULTS = {
     "cannon": {"cost": 3, "threat": 0.0, "hp": 500, "speed": 0.0, "count": 1, "flying": False, "buildings_only": False},
     "goblin_hut": {"cost": 4, "threat": 0.0, "hp": 800, "speed": 0.0, "count": 1, "flying": False, "buildings_only": False},
 }
+KING_LEVEL = 9         # 自分のキングレベル (タワーのレベル)。デッキ画面の王冠の数字
 FIRST_LEVEL = {"Common": 1, "Rare": 3, "Epic": 6, "Legendary": 9}   # レアリティごとの最初の表示レベル
 
 
@@ -176,7 +177,8 @@ def main():
     for key, (name, cost, count) in ENEMIES.items():
         c = chars[name]
         pr = projs.get(c["projectile"]) if c["projectile"] else None
-        damage = (pr or c)["damage_per_level"][ENEMY_LEVEL_INDEX]
+        li = max(0, ENEMY_LEVEL - FIRST_LEVEL[c["rarity"]])
+        damage = (pr or c)["damage_per_level"][li]
         splash = ((pr.get("radius") if pr else c.get("area_damage_radius")) or 0) / 1000
         enemies[key] = {
             "damage": damage,                          # 1 回の攻撃のダメージ
@@ -187,7 +189,7 @@ def main():
             "hits_air": bool(c["attacks_air"]),
             "threat": round(cost / count, 2),          # 1 体あたりエリクサー何個ぶんか
             "count": count,                            # 1 枚で出る体数
-            "hp": c["hitpoints_per_level"][ENEMY_LEVEL_INDEX],
+            "hp": c["hitpoints_per_level"][li],
             "speed": c["speed"] / 60,
             "flying": c["flying_height"] > 0,
             "buildings_only": bool(c["target_only_buildings"]),
@@ -195,6 +197,15 @@ def main():
     enemies["battle_ram"]["speed"] = 1.5       # 歩きと突進の中間 (データは歩きの速さだけ)
     path = Path(__file__).parent.parent / "crbot" / "enemydata.json"
     path.write_text(json.dumps(enemies, indent=2) + "\n")
+    print(f"wrote {path}")
+
+    # 自分のプリンセスタワーの火力 (守りの模擬戦で、タワーが一緒に撃つぶん)
+    tower = buildings["PrincessTower"]
+    hit = projs[tower["projectile"]]["damage_per_level"][KING_LEVEL - 1]
+    path = Path(__file__).parent.parent / "crbot" / "towerdata.json"
+    path.write_text(json.dumps({"level": KING_LEVEL, "princess_damage": hit, "princess_hit_speed": tower["hit_speed"] / 1000,
+                                "princess_dps": round(hit / (tower["hit_speed"] / 1000), 1),
+                                "princess_range": tower["range"] / 1000}, indent=2) + "\n")
     print(f"wrote {path}")
 
 

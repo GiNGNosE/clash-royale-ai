@@ -130,7 +130,9 @@ COVER_LOSS = 1.0              # 今の守りで受けるタワーのダメージ
 DUEL_TIME_COST = 0.1          # 守りが 1 秒長引くことの損 (エリクサー換算。タワーのダメージとは別に、手がふさがるぶん)
 DUEL_LEFT_COST = 2.0          # 倒しきれずに残った敵の脅威 1 あたりの損
 DUEL_ALIVE_GAIN = 0.3         # 生き残ったユニットの価値 (コストに対する割合)
-TOWER_DPS = 60                # プリンセスタワーが 1 秒に与えるダメージのおおよそ
+# 自分のプリンセスタワーが 1 秒に与えるダメージ (towerdata.json、tools/build_carddata.py がキングレベルから作る)
+_tower_file = _HERE / "towerdata.json"
+TOWER_DPS = json.loads(_tower_file.read_text())["princess_dps"] if _tower_file.exists() else 60
 DEFENDER_LIFE = 8.0           # 守りに出したユニットを「まだ守っている」とみなす秒数
 PULL_TILE = {"left": (8, 21), "right": (9, 21)}   # 誘導用の建物を置く場所 (中央、川から 4 マス)
 ESCORT_ENGAGE_ROW = 18        # 盾役に付いて来た補助がこの row まで来たら (橋を渡りきったら) 補助を倒しに行く
@@ -147,6 +149,7 @@ LURE_ENGAGE_ROW = 20          # 敵がこの row まで来たら釣りに出る 
 LURE_LATEST_ROW = 22          # 敵がこの row を過ぎたら、もうタワーを殴り始めるので釣れない
 PRESSURE_KEEP = 3             # 圧力カードを単体で出すとき、守りのカード 1 枚ぶんとして残すエリクサー
 PUNISH_KEEP = 3               # 攻められている最中に橋前攻めをするなら、守り用にこれだけエリクサーを残す
+REINFORCE_ARRIVE_SEC = 5.0    # 橋前から出した加勢が、敵タワーのまわりの戦いに届くまでのおおよその秒数
 REINFORCE_GUARD_ROW = 12      # 攻めの加勢で「相手の守り」と数えるのは、この row より奥 (敵タワーのまわり) にいる敵
 REINFORCE_KILL_SEC = 6.0      # 加勢に出すのは、相手の守りをこの秒数以内に倒せるカードだけ
 BRIDGE_CORNER = 1             # 橋の正面の列から、外側の角までの列数
@@ -449,14 +452,19 @@ def covered(ctx, lane, enemies):
     return not r["left"] and r["tower_damage"] <= COVER_LOSS * learning.damage_per_elixir(LEARNED)
 
 
-def duel_cost(name, enemies):
-    """カード name でその敵を受けたときの「損」の目安 (エリクサー換算、小さいほど良い守り)。
-    カードのコスト + その間にタワーが受けるダメージ (自分の対戦実績の「エリクサー 1 個 = 何ダメージ」で換算)
+def duel_loss(result, spent=0):
+    """模擬戦の結果を「損」(エリクサー換算、小さいほど良い) に直す。spent は新しく出すカードのコスト。
+    使うコスト + その間にタワーが受けるダメージ (自分の対戦実績の「エリクサー 1 個 = 何ダメージ」で換算)
     + 片付くまでの時間 + 倒しきれずに残る敵の脅威 - 生き残るぶん (次の攻めや守りに使える)。"""
-    r = duel(name, enemies)
-    cost = CARDS[name]["cost"]
-    return (cost + r["tower_damage"] / learning.damage_per_elixir(LEARNED) + DUEL_TIME_COST * r["time"]
-            + DUEL_LEFT_COST * r["left"] - DUEL_ALIVE_GAIN * r["alive"] * cost), r
+    return (spent + result["tower_damage"] / learning.damage_per_elixir(LEARNED) + DUEL_TIME_COST * result["time"]
+            + DUEL_LEFT_COST * result["left"] - DUEL_ALIVE_GAIN * result["alive"] * spent)
+
+
+def duel_cost(name, enemies, already=()):
+    """カード name を足してその敵を受けたときの (損, 模擬戦の結果)。already は、もう場に出してある守り
+    (カード名の一覧)。name が None なら「何も出さない」(場の味方とタワーだけで受ける) 場合。"""
+    r = duel(list(already) + ([name] if name else []), enemies)
+    return duel_loss(r, CARDS[name]["cost"] if name else 0), r
 
 
 def main_type(units):
@@ -873,9 +881,13 @@ def defend(ctx):
             # 後ろに控えている敵 (範囲攻撃のウィザードなど) も相手に含める。損が一番小さいカードを選ぶ
             field_ = targets + [u for u in attackers(ctx) if lane_of(u["tile"][0]) == lane
                                 and u["tile"][1] >= SPLASH_WATCH_ROW and all(u is not x for x in targets)]
-            rated = {sn: duel_cost(sn[1], field_) for sn in pool}
+            already = ctx.own.defending(lane, ctx.now) + ctx.own.standing_buildings(ctx.now)
+            rated = {sn: duel_cost(sn[1], field_, already) for sn in pool}
             slot, name = min(pool, key=lambda sn: rated[sn][0])
             result = rated[(slot, name)][1]
+            # 「何も出さない」も候補: 場の味方とタワーだけで受けた方が、どのカードを足すより損が小さければ出さない
+            if duel_cost(None, field_, already)[0] <= rated[(slot, name)][0]:
+                continue
             secs = result["time"]
             if CARDS[name]["range"] >= RANGED_MIN:
                 tile = ranged_tile(name, cx, cy)
@@ -968,6 +980,11 @@ def support_tank(ctx):
             # (例: ガーゴイルで守られているところにウィザード)
             guards = [u for u in attackers(ctx) if lane_of(u["tile"][0]) == lane and u["tile"][1] <= REINFORCE_GUARD_ROW]
             if not guards:
+                continue
+            # 加勢が着く前に、いま殴っている味方だけでタワーが落ちるなら出さない (着いた頃には殴る相手がいない)
+            hp_left = ctx.towers.get(target)
+            there = sum(CARDS[n]["dps"] for n, ln, r in active if ln == lane and r < SUPPORT_TANK_MIN_ROW and is_troop(n))
+            if hp_left is not None and hp_left <= there * REINFORCE_ARRIVE_SEC:
                 continue
             for slot, name in ctx.ready_offense("troop"):
                 if not can_tank(tank, name) or support_value(name) < SUPPORT_MIN or shredded(name, ctx, lane, 0):

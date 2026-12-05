@@ -3,6 +3,7 @@
 数字は明るい色の文字なので、明るい画素のかたまりを 1 文字ずつ切り出し、
 templates/digits/ の数字画像と照合する。
 """
+import time
 from pathlib import Path
 
 import numpy as np
@@ -147,11 +148,16 @@ class TowerTracker:
     - 同じ値が 2 回続けて読めたら採用する (1 回だけの読み違いを捨てる)
     - HP は増えないので、今より大きい値は基本的に採用しない。ただし同じ値が何度も続けて
       読めたら、こちらが低く読み違えていたとみなして直す
-    - プリンセスタワーの数字が続けて消えたら破壊 (0) とみなし、以後は 0 のまま変えない
+    - プリンセスタワーの数字が MISSING_SEC 秒のあいだ消え続けたら破壊 (0) とみなす
+      (エフェクトや吹き出しが数字に重なって一瞬読めないだけ、ということがあるので、時間で判断する)。
+      破壊とみなした後でも、3 桁以上の HP が何度も続けて読めたら、見誤りだったとして元に戻す
     - キングタワーは無傷の間は数字が出ないので、一度も読めていなければ None のまま
     """
 
-    MISSING_LIMIT = 4
+    MISSING_SEC = 3.0      # 数字がこの秒数消え続けたら破壊とみなす
+    RESTORE_MIN = 100      # 破壊とみなしたタワーを元に戻すのは、これ以上の値が続けて読めたときだけ
+                           # (跡地に立ったユニットのレベル表示は 1〜2 桁なので、それは拾わない)
+    RESTORE_AFTER = 6      # 何回続けて読めたら元に戻すか
     CORRECT_AFTER = 4      # 今より大きい値がこの回数続けて読めたら採用する
     SMALL = 10             # これ未満の値は読み違いを疑う
     SMALL_FROM = 400       # 直前の HP がこれ以下なら、小さな値も本物として受け入れる
@@ -160,19 +166,30 @@ class TowerTracker:
         self.hp = {name: None for name in REGIONS}
         self._pending = dict(self.hp)
         self._repeat = {name: 0 for name in REGIONS}
-        self._missing = {name: 0 for name in REGIONS}
+        self._missing = {name: None for name in REGIONS}     # 数字が消え始めた時刻 (見えていれば None)
 
-    def update(self, full_frame):
+    def update(self, full_frame, now=None):
+        now = time.time() if now is None else now
         for name, value in read_towers(full_frame).items():
-            if self.hp[name] == 0:          # 破壊済み。跡地に立ったユニットのレベル表示を読んでしまうので無視
+            if self.hp[name] == 0:          # 破壊済みとみなしている。跡地のユニットのレベル表示は無視するが、
+                # まともな HP が続けて読めるなら見誤りだったので元に戻す
+                if value is not None and value >= self.RESTORE_MIN:
+                    self._repeat[name] = self._repeat[name] + 1 if value == self._pending[name] else 1
+                    self._pending[name] = value
+                    if self._repeat[name] >= self.RESTORE_AFTER:
+                        self.hp[name], self._missing[name] = value, None
+                else:
+                    self._repeat[name], self._pending[name] = 0, None
                 continue
             if value == UNREADABLE:         # 数字はある。今回は読めなかっただけなので何も変えない
                 self._pending[name] = None
+                self._missing[name] = None
                 continue
             if value is None:
-                self._missing[name] += 1
+                if self._missing[name] is None:
+                    self._missing[name] = now
                 self._pending[name] = None
-                if (self._missing[name] >= self.MISSING_LIMIT and self.hp[name]
+                if (now - self._missing[name] >= self.MISSING_SEC and self.hp[name]
                         and not name.endswith("king")):
                     self.hp[name] = 0
                 continue
@@ -180,7 +197,7 @@ class TowerTracker:
             # 直前の HP がそれに近い小ささでなければ捨てる (最初の読み取りが小さい場合も捨てる)
             if value < self.SMALL and (self.hp[name] is None or self.hp[name] > self.SMALL_FROM):
                 continue
-            self._missing[name] = 0
+            self._missing[name] = None
             self._repeat[name] = self._repeat[name] + 1 if value == self._pending[name] else 1
             self._pending[name] = value
             lower = self.hp[name] is None or value <= self.hp[name]

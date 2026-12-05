@@ -63,7 +63,7 @@
     "buildings_only": false
   },
   "goblin": {
-    "damage": 56,
+    "damage": 90,
     "hit_speed": 1.1,
     "kamikaze": false,
     "splash": 0.0,
@@ -71,13 +71,13 @@
     "hits_air": false,
     "threat": 0.5,
     "count": 4,
-    "hp": 95,
+    "hp": 152,
     "speed": 2.0,
     "flying": false,
     "buildings_only": false
   },
   "giant": {
-    "damage": 145,
+    "damage": 192,
     "hit_speed": 1.5,
     "kamikaze": false,
     "splash": 0.0,
@@ -85,13 +85,13 @@
     "hits_air": false,
     "threat": 5.0,
     "count": 1,
-    "hp": 2335,
+    "hp": 3088,
     "speed": 0.75,
     "flying": false,
     "buildings_only": true
   },
   "minions": {
-    "damage": 55,
+    "damage": 88,
     "hit_speed": 1.0,
     "kamikaze": false,
     "splash": 0.0,
@@ -99,13 +99,13 @@
     "hits_air": true,
     "threat": 1.0,
     "count": 3,
-    "hp": 108,
+    "hp": 173,
     "speed": 1.5,
     "flying": true,
     "buildings_only": false
   },
   "knight": {
-    "damage": 95,
+    "damage": 152,
     "hit_speed": 1.2,
     "kamikaze": false,
     "splash": 0.0,
@@ -113,13 +113,13 @@
     "hits_air": false,
     "threat": 3.0,
     "count": 1,
-    "hp": 834,
+    "hp": 1331,
     "speed": 1.0,
     "flying": false,
     "buildings_only": false
   },
   "archers": {
-    "damage": 50,
+    "damage": 81,
     "hit_speed": 0.9,
     "kamikaze": false,
     "splash": 0.0,
@@ -127,13 +127,13 @@
     "hits_air": true,
     "threat": 1.5,
     "count": 2,
-    "hp": 143,
+    "hp": 229,
     "speed": 1.0,
     "flying": false,
     "buildings_only": false
   },
   "mini_pekka": {
-    "damage": 411,
+    "damage": 544,
     "hit_speed": 1.6,
     "kamikaze": false,
     "splash": 0.0,
@@ -141,13 +141,13 @@
     "hits_air": false,
     "threat": 4.0,
     "count": 1,
-    "hp": 776,
+    "hp": 1027,
     "speed": 1.5,
     "flying": false,
     "buildings_only": false
   },
   "skeleton": {
-    "damage": 38,
+    "damage": 61,
     "hit_speed": 1.0,
     "kamikaze": false,
     "splash": 0.0,
@@ -155,13 +155,13 @@
     "hits_air": false,
     "threat": 0.33,
     "count": 3,
-    "hp": 38,
+    "hp": 61,
     "speed": 1.5,
     "flying": false,
     "buildings_only": false
   },
   "bomber": {
-    "damage": 105,
+    "damage": 167,
     "hit_speed": 1.8,
     "kamikaze": false,
     "splash": 1.5,
@@ -169,13 +169,13 @@
     "hits_air": false,
     "threat": 2.0,
     "count": 1,
-    "hp": 157,
+    "hp": 250,
     "speed": 1.0,
     "flying": false,
     "buildings_only": false
   },
   "wizard": {
-    "damage": 160,
+    "damage": 212,
     "hit_speed": 1.4,
     "kamikaze": false,
     "splash": 1.5,
@@ -183,13 +183,13 @@
     "hits_air": true,
     "threat": 5.0,
     "count": 1,
-    "hp": 411,
+    "hp": 544,
     "speed": 1.0,
     "flying": false,
     "buildings_only": false
   },
   "valkyrie": {
-    "damage": 152,
+    "damage": 201,
     "hit_speed": 1.5,
     "kamikaze": false,
     "splash": 2.0,
@@ -197,13 +197,13 @@
     "hits_air": false,
     "threat": 4.0,
     "count": 1,
-    "hp": 1089,
+    "hp": 1440,
     "speed": 1.0,
     "flying": false,
     "buildings_only": false
   },
   "musketeer": {
-    "damage": 124,
+    "damage": 164,
     "hit_speed": 1.0,
     "kamikaze": false,
     "splash": 0.0,
@@ -211,13 +211,13 @@
     "hits_air": true,
     "threat": 4.0,
     "count": 1,
-    "hp": 411,
+    "hp": 544,
     "speed": 1.0,
     "flying": false,
     "buildings_only": false
   },
   "barbarian": {
-    "damage": 90,
+    "damage": 144,
     "hit_speed": 1.3,
     "kamikaze": false,
     "splash": 0.0,
@@ -225,13 +225,13 @@
     "hits_air": false,
     "threat": 1.0,
     "count": 5,
-    "hp": 317,
+    "hp": 505,
     "speed": 1.0,
     "flying": false,
     "buildings_only": false
   },
   "hog_rider": {
-    "damage": 181,
+    "damage": 240,
     "hit_speed": 1.6,
     "kamikaze": false,
     "splash": 0.0,
@@ -239,13 +239,13 @@
     "hits_air": false,
     "threat": 4.0,
     "count": 1,
-    "hp": 968,
+    "hp": 1280,
     "speed": 2.0,
     "flying": false,
     "buildings_only": true
   },
   "battle_ram": {
-    "damage": 163,
+    "damage": 216,
     "hit_speed": 0.4,
     "kamikaze": true,
     "splash": 0.0,
@@ -253,13 +253,13 @@
     "hits_air": false,
     "threat": 4.0,
     "count": 1,
-    "hp": 551,
+    "hp": 729,
     "speed": 1.5,
     "flying": false,
     "buildings_only": true
   },
   "bat": {
-    "damage": 38,
+    "damage": 61,
     "hit_speed": 1.3,
     "kamikaze": false,
     "splash": 0.0,
@@ -267,13 +267,13 @@
     "hits_air": true,
     "threat": 0.4,
     "count": 5,
-    "hp": 38,
+    "hp": 61,
     "speed": 2.0,
     "flying": true,
     "buildings_only": false
   },
   "skeleton_dragon": {
-    "damage": 76,
+    "damage": 121,
     "hit_speed": 1.9,
     "kamikaze": false,
     "splash": 0.8,
@@ -281,7 +281,7 @@
     "hits_air": true,
     "threat": 2.0,
     "count": 2,
-    "hp": 266,
+    "hp": 424,
     "speed": 1.5,
     "flying": true,
     "buildings_only": false
@@ -315,7 +315,7 @@
     "buildings_only": false
   },
   "electro_spirit": {
-    "damage": 47,
+    "damage": 75,
     "hit_speed": 0.3,
     "kamikaze": true,
     "splash": 0.0,
@@ -323,7 +323,7 @@
     "hits_air": true,
     "threat": 1.0,
     "count": 1,
-    "hp": 108,
+    "hp": 173,
     "speed": 2.0,
     "flying": false,
     "buildings_only": false
