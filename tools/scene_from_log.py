@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 from crbot import arena_sim as A
+from crbot import planner
 
 CARDS = json.loads(Path("crbot/carddata.json").read_text())
 SPAWNERS = {"witch", "tombstone", "goblin_hut", "goblin_cage"}
@@ -24,10 +25,21 @@ BEFORE_SEC = 14.0            # 開始より前に出した自分のカードを�
 
 
 def _sim_card(name):
-    if name == "unknown":
-        return "knight"          # 見分けられなかった敵も、いないことにはしない (bot の模擬戦と同じ代役)
     name = A.ALIASES.get(name, name)
     return name if name in A.CARDS else None
+
+
+def _was_hurt(states, action, card, until):
+    """出したカード action のユニットが、until までの間に傷ついた姿 (自分のレベル表示) で画面に見えたことがあるか。"""
+    col = action["tile"][0] + 0.5
+    for r in states:
+        if not action["t"] + 1.0 <= r["t"] <= until:
+            continue
+        row = max(action["tile"][1] + 0.5 - card["speed"] * (r["t"] - action["t"] - 1.0), 8.0)
+        if any(u["side"] == "own" and u.get("pos") and ((u["pos"][0] - col) ** 2 + (u["pos"][1] - row) ** 2) ** 0.5 <= STILL_THERE
+               for u in r["units"]):
+            return True
+    return False
 
 
 def make(log, t0, dur, title=None):
@@ -57,7 +69,8 @@ def make(log, t0, dur, title=None):
             if not first and placed.get(u["type"], 0) >= now_n:
                 continue
             placed[u["type"]] = placed.get(u["type"], 0) + 1
-            card = _sim_card(u["type"])
+            # 見分けられなかった敵は、bot の模擬戦と同じ代役を置く (群れならゴブリン、単独ならナイト)
+            card = planner.stand_in(u, [v for v in r["units"] if v["side"] == "enemy"])
             if card is None:
                 missing.add(u["type"])
                 continue
@@ -88,10 +101,12 @@ def make(log, t0, dur, title=None):
                 # 開始時点の画面に、そのあたりに自分のユニットが見えていなければ、もう倒されている。
                 # 見えていれば、歩いた見積もりではなく実際に見えた位置に置く
                 near = min(mine, key=lambda p: (p[0] - col) ** 2 + (p[1] - row) ** 2, default=None)
-                if near is None or ((near[0] - col) ** 2 + (near[1] - row) ** 2) ** 0.5 > STILL_THERE:
-                    continue
-                mine.remove(near)
-                col, row = near
+                if near is not None and ((near[0] - col) ** 2 + (near[1] - row) ** 2) ** 0.5 <= STILL_THERE:
+                    mine.remove(near)
+                    col, row = near
+                elif _was_hurt(states, r, c, start["t"]):
+                    continue             # 傷ついた姿が一度見えていて、今は見えない: 倒された
+                # 一度も表示が出ていない (自分のユニットの表示は傷つくまで出ない): 無傷で歩いているとみなし、見積もりの位置に置く
             at = 0.0
         deploy.append({"t": round(at, 1), "side": "own", "card": card, "level": c.get("level", 9),
                        "col": round(col, 1), "row": round(row, 1)})
@@ -99,7 +114,7 @@ def make(log, t0, dur, title=None):
     towers = {k: v for k, v in start["towers"].items() if v is not None}
     left = max(0, int(180 - start["t"]))
     scene = {"title": title or f"実戦 {Path(log).stem[9:]} 残り {left // 60}:{left % 60:02d} ごろ",
-             "note": "実際の試合の一場面を写したもの。敵の種類は識別器の判定のまま (誤りを含む)。見分けられなかった敵はナイトで代用。"
+             "note": "実際の試合の一場面を写したもの。敵の種類は識別器の判定のまま (誤りを含む)。見分けられなかった敵は代役 (群れならゴブリン、単独ならナイト)。"
                      + (f" 模擬戦に無い種類は入っていない: {', '.join(sorted(missing))}。" if missing else ""),
              "duration": dur, "king_level": {"own": 9, "enemy": 9}, "towers": towers,
              "deploy": sorted(deploy, key=lambda d: d["t"])}

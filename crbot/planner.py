@@ -16,6 +16,8 @@ HORIZON_SEC = 35.0           # 先まで進める秒数の上限 (後ろから�
 WIN_VALUE = 40.0             # キングタワーを落とす (= 試合に勝つ) ことの価値
 HORIZON_MIN = 6.0            # 残り時間がほとんど無くても、最低これだけは進める
 REGULATION_SEC = 180.0
+UNKNOWN_SWARM = "goblins"    # 固まって現れた見分けられない敵の代役 (1 体ぶん)
+SWARM_DIST, SWARM_MIN = 3.0, 3   # この距離の中に、自分を含めてこの数以上の見分けられない敵がいれば群れとみなす
 UNKNOWN_AS = "knight"        # 見分けられない敵の代わりに置く、中くらいの強さの地上ユニット (無視するよりずっと近い)
 ENEMY_LEVEL = 8              # 相手のカードのレベルの仮定 (画面の数字がまだ読めていない個体に使う)
 KING_LEVEL = {"own": 9, "enemy": 9}
@@ -24,9 +26,19 @@ KING_LEVEL = {"own": 9, "enemy": 9}
 def _card(name):
     """bot の種類名を、模擬戦のカード名に直す。模擬戦が知らない種類は None。"""
     name = A.ALIASES.get(name, name)
-    if name == "unknown":
-        return UNKNOWN_AS        # 見分けられない敵を「いない」ことにはしない
     return name if name in A.CARDS else None
+
+
+def stand_in(u, enemies):
+    """敵 u を模擬戦に置くときのカード名。見分けられない敵 ("unknown") も「いない」ことにはせず、代役を置く:
+    近くに見分けられない敵が何体も固まっていれば、1 枚で何体も出る小型ユニットの群れ (ゴブリン相当)、
+    単独なら中くらいの強さの地上ユニット (ナイト相当)。1 枚のカードの強さはだいたい同じなので、体数が多いほど 1 体は弱い。"""
+    if u["type"] != "unknown":
+        return _card(u["type"])
+    px, py = u.get("pos") or u["tile"]
+    crowd = sum(1 for v in enemies if v["type"] == "unknown"
+                and (((v.get("pos") or v["tile"])[0] - px) ** 2 + ((v.get("pos") or v["tile"])[1] - py) ** 2) ** 0.5 <= SWARM_DIST)
+    return UNKNOWN_SWARM if crowd >= SWARM_MIN else UNKNOWN_AS
 
 
 def horizon(ctx):
@@ -53,7 +65,7 @@ def board(ctx, cards):
         arena._bury()                # 折れたタワーを片付け、キングタワーを起こす
         arena.over = False
     for u in ctx.enemies:
-        name = _card(u["type"])
+        name = stand_in(u, ctx.enemies)
         if name is None:
             continue
         col, row = u.get("pos") or (u["tile"][0] + 0.5, u["tile"][1] + 0.5)

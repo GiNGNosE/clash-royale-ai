@@ -1,6 +1,6 @@
 {
  "title": "実戦 225623 残り 0:31 ごろ",
- "note": "実際の試合の一場面を写したもの。敵の種類は識別器の判定のまま (誤りを含む)。見分けられなかった敵はナイトで代用。 自タワーの被害 (左/右): 実際 527/0、模擬戦 2385/2534。",
+ "note": "実際の試合の一場面を写したもの。敵の種類は識別器の判定のまま (誤りを含む)。見分けられなかった敵は代役 (群れならゴブリン、単独ならナイト)。 自タワーの被害 (左/右): 実際 527/0、模擬戦 2385/2534。",
  "duration": 22.0,
  "king_level": {
   "own": 9,
@@ -34,7 +34,7 @@
   {
    "t": 0.0,
    "side": "enemy",
-   "card": "knight",
+   "card": "goblins",
    "level": 8,
    "col": 14.2,
    "row": 8.7,
@@ -61,7 +61,7 @@
   {
    "t": 0.0,
    "side": "enemy",
-   "card": "knight",
+   "card": "goblins",
    "level": 8,
    "col": 14.2,
    "row": 10.5,
@@ -79,7 +79,7 @@
   {
    "t": 0.0,
    "side": "enemy",
-   "card": "knight",
+   "card": "goblins",
    "level": 8,
    "col": 12.2,
    "row": 10.1,
@@ -97,7 +97,7 @@
   {
    "t": 0.0,
    "side": "enemy",
-   "card": "knight",
+   "card": "goblins",
    "level": 8,
    "col": 14.2,
    "row": 9.8,
@@ -115,7 +115,7 @@
   {
    "t": 0.0,
    "side": "enemy",
-   "card": "knight",
+   "card": "goblins",
    "level": 8,
    "col": 15.7,
    "row": 11.6,
@@ -133,7 +133,7 @@
   {
    "t": 0.0,
    "side": "enemy",
-   "card": "knight",
+   "card": "goblins",
    "level": 8,
    "col": 16.2,
    "row": 10.7,
@@ -142,7 +142,7 @@
   {
    "t": 0.0,
    "side": "enemy",
-   "card": "knight",
+   "card": "goblins",
    "level": 8,
    "col": 16.2,
    "row": 8.4,
@@ -164,6 +164,14 @@
    "level": 8,
    "col": 8.5,
    "row": 21.5
+  },
+  {
+   "t": 0.0,
+   "side": "own",
+   "card": "witch",
+   "level": 10,
+   "col": 6.5,
+   "row": 25.5
   },
   {
    "t": 0.6,
