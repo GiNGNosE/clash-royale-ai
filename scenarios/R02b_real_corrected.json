@@ -1,0 +1,51 @@
+{
+ "title": "実戦 225000 残り 2:43 (リプレイを見て正しい敵を入れ直した版)",
+ "note": "リプレイで確認した内容: 敵はババ 5 体 (レベル 10) とスケルトン部隊 15 体 (レベル 7)。こちらは墓石があり、敵がタワーに着いてからウィザード、続いてコウモリ。実際は左タワーが約 14 秒後に折れた。",
+ "duration": 22,
+ "king_level": {
+  "own": 9,
+  "enemy": 9
+ },
+ "deploy": [
+  {
+   "t": 0,
+   "side": "own",
+   "card": "tombstone",
+   "level": 8,
+   "col": 9.5,
+   "row": 21.5
+  },
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "barbarians",
+   "level": 10,
+   "col": 3.5,
+   "row": 11.0
+  },
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "skeleton_army",
+   "level": 7,
+   "col": 3.5,
+   "row": 9.5
+  },
+  {
+   "t": 9.5,
+   "side": "own",
+   "card": "wizard",
+   "level": 8,
+   "col": 3.5,
+   "row": 23.5
+  },
+  {
+   "t": 11.5,
+   "side": "own",
+   "card": "bats",
+   "level": 9,
+   "col": 3.5,
+   "row": 23.5
+  }
+ ]
+}

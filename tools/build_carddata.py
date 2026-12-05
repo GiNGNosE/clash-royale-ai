@@ -55,6 +55,7 @@ COSTS = {"goblin_hut": 4, "archers": 3, "spear_goblins": 2, "goblins": 2,
          "barbarians": 5, "bomber": 2, "cannon": 3, "hog_rider": 4, "witch": 5, "baby_dragon": 4}
 # 見分けられる敵ユニットの種類 → (データ上のキャラ名, そのカードのコスト, 1 枚で出る体数)。
 # 相手のレベルは読んでいないので、ENEMY_LEVEL と仮定した値を使う
+SPEED_SCALE = 1.17     # 実戦の画面で測った歩く速さは、データの値 (÷60) の約 1.17 倍 (arena_sim と同じ補正)
 ENEMIES = {
     "goblin": ("Goblin", 2, 4),
     "giant": ("Giant", 5, 1),
@@ -149,7 +150,7 @@ def main():
             "hit_speed": c["hit_speed"] / 1000,
             "dps": round(damage / (c["hit_speed"] / 1000) * count, 1),
             "range": c["range"] / 1000,                 # タイル
-            "speed": c["speed"] / 60,                   # タイル / 秒
+            "speed": round(c["speed"] / 60 * SPEED_SCALE, 3),                   # タイル / 秒
             "flying": c["flying_height"] > 0,
             "hits_air": bool(c["attacks_air"]),
             "buildings_only": bool(c["target_only_buildings"]),
@@ -196,7 +197,7 @@ def main():
             "threat": round(cost / count, 2),          # 1 体あたりエリクサー何個ぶんか
             "count": count,                            # 1 枚で出る体数
             "hp": c["hitpoints_per_level"][li],
-            "speed": c["speed"] / 60,
+            "speed": round(c["speed"] / 60 * SPEED_SCALE, 3),
             "flying": c["flying_height"] > 0,
             "buildings_only": bool(c["target_only_buildings"]),
         }

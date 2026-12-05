@@ -72,7 +72,7 @@
     "threat": 0.5,
     "count": 4,
     "hp": 152,
-    "speed": 2.0,
+    "speed": 2.34,
     "flying": false,
     "buildings_only": false
   },
@@ -86,7 +86,7 @@
     "threat": 5.0,
     "count": 1,
     "hp": 3088,
-    "speed": 0.75,
+    "speed": 0.877,
     "flying": false,
     "buildings_only": true
   },
@@ -100,7 +100,7 @@
     "threat": 1.0,
     "count": 3,
     "hp": 173,
-    "speed": 1.5,
+    "speed": 1.755,
     "flying": true,
     "buildings_only": false
   },
@@ -114,7 +114,7 @@
     "threat": 3.0,
     "count": 1,
     "hp": 1331,
-    "speed": 1.0,
+    "speed": 1.17,
     "flying": false,
     "buildings_only": false
   },
@@ -128,7 +128,7 @@
     "threat": 1.5,
     "count": 2,
     "hp": 229,
-    "speed": 1.0,
+    "speed": 1.17,
     "flying": false,
     "buildings_only": false
   },
@@ -142,7 +142,7 @@
     "threat": 4.0,
     "count": 1,
     "hp": 1027,
-    "speed": 1.5,
+    "speed": 1.755,
     "flying": false,
     "buildings_only": false
   },
@@ -156,7 +156,7 @@
     "threat": 0.33,
     "count": 3,
     "hp": 61,
-    "speed": 1.5,
+    "speed": 1.755,
     "flying": false,
     "buildings_only": false
   },
@@ -170,7 +170,7 @@
     "threat": 2.0,
     "count": 1,
     "hp": 250,
-    "speed": 1.0,
+    "speed": 1.17,
     "flying": false,
     "buildings_only": false
   },
@@ -184,7 +184,7 @@
     "threat": 5.0,
     "count": 1,
     "hp": 544,
-    "speed": 1.0,
+    "speed": 1.17,
     "flying": false,
     "buildings_only": false
   },
@@ -198,7 +198,7 @@
     "threat": 4.0,
     "count": 1,
     "hp": 1440,
-    "speed": 1.0,
+    "speed": 1.17,
     "flying": false,
     "buildings_only": false
   },
@@ -212,7 +212,7 @@
     "threat": 4.0,
     "count": 1,
     "hp": 544,
-    "speed": 1.0,
+    "speed": 1.17,
     "flying": false,
     "buildings_only": false
   },
@@ -226,7 +226,7 @@
     "threat": 1.0,
     "count": 5,
     "hp": 505,
-    "speed": 1.0,
+    "speed": 1.17,
     "flying": false,
     "buildings_only": false
   },
@@ -240,7 +240,7 @@
     "threat": 3.0,
     "count": 2,
     "hp": 1011,
-    "speed": 1.5,
+    "speed": 1.755,
     "flying": false,
     "buildings_only": false
   },
@@ -254,7 +254,7 @@
     "threat": 4.0,
     "count": 1,
     "hp": 1280,
-    "speed": 2.0,
+    "speed": 2.34,
     "flying": false,
     "buildings_only": true
   },
@@ -282,7 +282,7 @@
     "threat": 0.4,
     "count": 5,
     "hp": 61,
-    "speed": 2.0,
+    "speed": 2.34,
     "flying": true,
     "buildings_only": false
   },
@@ -296,7 +296,7 @@
     "threat": 2.0,
     "count": 2,
     "hp": 424,
-    "speed": 1.5,
+    "speed": 1.755,
     "flying": true,
     "buildings_only": false
   },
@@ -310,7 +310,7 @@
     "threat": 7.0,
     "count": 1,
     "hp": 2843,
-    "speed": 0.75,
+    "speed": 0.877,
     "flying": false,
     "buildings_only": false
   },
@@ -324,7 +324,7 @@
     "threat": 4.0,
     "count": 1,
     "hp": 871,
-    "speed": 1.5,
+    "speed": 1.755,
     "flying": true,
     "buildings_only": false
   },
@@ -338,7 +338,7 @@
     "threat": 3.0,
     "count": 1,
     "hp": 632,
-    "speed": 1.0,
+    "speed": 1.17,
     "flying": true,
     "buildings_only": false
   },
@@ -352,7 +352,7 @@
     "threat": 6.0,
     "count": 1,
     "hp": 2316,
-    "speed": 0.75,
+    "speed": 0.877,
     "flying": false,
     "buildings_only": true
   },
@@ -366,7 +366,7 @@
     "threat": 6.0,
     "count": 1,
     "hp": 2522,
-    "speed": 1.0,
+    "speed": 1.17,
     "flying": false,
     "buildings_only": true
   },
@@ -380,7 +380,7 @@
     "threat": 1.0,
     "count": 1,
     "hp": 173,
-    "speed": 2.0,
+    "speed": 2.34,
     "flying": false,
     "buildings_only": false
   },
@@ -394,7 +394,7 @@
     "threat": 5.0,
     "count": 1,
     "hp": 634,
-    "speed": 1.0,
+    "speed": 1.17,
     "flying": false,
     "buildings_only": false
   }

@@ -64,6 +64,7 @@ BLOCK_LATERAL = 0.6       # 自分より重い味方が真正面 (横ずれが�
 RAM_SPEED_FACTOR = 1.5    # 攻城バーバリアンの速さ: 歩き (データ) と突進 (2 倍) の中間
 JITTER = 0.03             # 出す位置に付ける小さなばらつき (真正面でぶつかって動けなくなるのを防ぐ)
 CHAIN_RADIUS = 2.5        # エレクトロスピリットの連鎖を「この半径の範囲攻撃」とみなす (データは 4.0 マス以内を 9 体まで)
+SPEED_SCALE = 1.17        # 歩く速さの補正: 実戦の画面で測った速さは、データの値 (÷60) の約 1.17 倍だった (8 種類で 1.16〜1.19 倍)
 EDGE = 0.3                # アリーナの端からこれより外へは出ない
 # 距離の測り方: 射程も視界も「中心どうしの距離 - 両方の半径」で比べる (体の端から端まで)。
 # 最初の攻撃: 相手が射程に入ってから (攻撃間隔 - load_time) 秒後。歩いている間に load_time ぶんは構え終わっている。
@@ -156,7 +157,7 @@ def unit_stats(cname, level):
         damage = float(c["damage_per_level"][i])
         splash = (c.get("area_damage_radius") or 0) / 1000
         melee_area = splash > 0
-    speed = (c.get("speed") or 0) / 60
+    speed = (c.get("speed") or 0) / 60 * SPEED_SCALE
     kamikaze = bool(c.get("kamikaze"))
     if kamikaze and c.get("damage_special") and c.get("damage"):
         damage *= c["damage_special"] / c["damage"]          # 攻城バーバリアン: いつも突進で当たるとみなす

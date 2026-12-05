@@ -33,22 +33,6 @@
    "count": 1
   },
   {
-   "t": 0.0,
-   "side": "own",
-   "card": "bats",
-   "level": 9,
-   "col": 13.5,
-   "row": 8.0
-  },
-  {
-   "t": 0.0,
-   "side": "own",
-   "card": "knight",
-   "level": 9,
-   "col": 10.5,
-   "row": 21.6
-  },
-  {
    "t": 5.5,
    "side": "own",
    "card": "baby_dragon",

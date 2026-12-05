@@ -84,14 +84,6 @@
    "row": 21.5
   },
   {
-   "t": 0.0,
-   "side": "own",
-   "card": "wizard",
-   "level": 8,
-   "col": 10.5,
-   "row": 25.0
-  },
-  {
    "t": 0.9,
    "side": "own",
    "card": "bats",
@@ -117,15 +109,6 @@
    "count": 1
   },
   {
-   "t": 9.9,
-   "side": "enemy",
-   "card": "minions",
-   "level": 8,
-   "col": 13.5,
-   "row": 25.5,
-   "count": 1
-  },
-  {
    "t": 10.9,
    "side": "enemy",
    "card": "wizard",
@@ -135,30 +118,12 @@
    "count": 1
   },
   {
-   "t": 12.0,
-   "side": "enemy",
-   "card": "valkyrie",
-   "level": 8,
-   "col": 12.3,
-   "row": 19.9,
-   "count": 1
-  },
-  {
    "t": 12.6,
    "side": "own",
    "card": "tombstone",
    "level": 8,
    "col": 9.5,
    "row": 21.5
-  },
-  {
-   "t": 18.9,
-   "side": "enemy",
-   "card": "mini_pekka",
-   "level": 8,
-   "col": 12.6,
-   "row": 7.8,
-   "count": 1
   }
  ]
 }

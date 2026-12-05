@@ -14,14 +14,6 @@
   {
    "t": 0.0,
    "side": "own",
-   "card": "hog_rider",
-   "level": 9,
-   "col": 0.5,
-   "row": 8.0
-  },
-  {
-   "t": 0.0,
-   "side": "own",
    "card": "tombstone",
    "level": 8,
    "col": 9.5,
@@ -127,33 +119,6 @@
    "count": 1
   },
   {
-   "t": 2.2,
-   "side": "enemy",
-   "card": "minions",
-   "level": 8,
-   "col": 4.9,
-   "row": 11.0,
-   "count": 1
-  },
-  {
-   "t": 2.7,
-   "side": "enemy",
-   "card": "barbarians",
-   "level": 8,
-   "col": 3.8,
-   "row": 12.8,
-   "count": 1
-  },
-  {
-   "t": 3.2,
-   "side": "enemy",
-   "card": "barbarians",
-   "level": 8,
-   "col": 3.8,
-   "row": 13.9,
-   "count": 1
-  },
-  {
    "t": 3.7,
    "side": "enemy",
    "card": "barbarians",
@@ -212,15 +177,6 @@
    "level": 8,
    "col": 2.6,
    "row": 24.2,
-   "count": 1
-  },
-  {
-   "t": 11.0,
-   "side": "enemy",
-   "card": "minions",
-   "level": 8,
-   "col": 3.9,
-   "row": 23.2,
    "count": 1
   },
   {

@@ -18,6 +18,7 @@ CARDS = json.loads(Path("crbot/carddata.json").read_text())
 SPAWNERS = {"witch", "tombstone", "goblin_hut", "goblin_cage"}
 SPAWNED = {"skeleton", "goblin", "goblin_brute"}
 NAME_BOX = (95, 100, 520, 165)   # 対戦画面で相手の名前が出る場所 (実画面座標)
+STILL_THERE = 6.0            # 前に出した自分のユニットを、見積もりの位置からこの距離までに見えた自分のユニットと結びつける (タイル)
 BEFORE_SEC = 14.0            # 開始より前に出した自分のカードを、どこまでさかのぼって場に置くか
 
 
@@ -35,6 +36,8 @@ def make(log, t0, dur, title=None):
         if r["t"] < start["t"]:
             seen.update(u.get("id") for u in r["units"] if u["side"] == "enemy")
     spawner = False
+    placed = {}                  # 種類 → これまでに場面へ置いた数
+    mine = [list(u["pos"]) for u in start["units"] if u["side"] == "own" and u.get("pos")]   # 開始時点で見えている自分のユニット
     for r in states:
         if not start["t"] <= r["t"] <= t0 + dur:
             continue
@@ -45,6 +48,12 @@ def make(log, t0, dur, title=None):
             if not first and u.get("id") in seen:
                 continue
             seen.add(u.get("id"))
+            # 追跡が途切れて番号が付け直された個体を、新しく出た敵として数えない:
+            # その種類が「同時に見えた数」を超えて増えたときだけ、新しい敵として足す
+            now_n = sum(1 for v in r["units"] if v["side"] == "enemy" and v["type"] == u["type"])
+            if not first and placed.get(u["type"], 0) >= now_n:
+                continue
+            placed[u["type"]] = placed.get(u["type"], 0) + 1
             card = _sim_card(u["type"])
             if card is None:
                 missing.add(u["type"])
@@ -69,9 +78,16 @@ def make(log, t0, dur, title=None):
                 continue
             if c["type"] == "troop":
                 row = max(row - c["speed"] * max(0.0, -at - 1.0), 8.0)
+                # 開始時点の画面に、そのあたりに自分のユニットが見えていなければ、もう倒されている。
+                # 見えていれば、歩いた見積もりではなく実際に見えた位置に置く
+                near = min(mine, key=lambda p: (p[0] - col) ** 2 + (p[1] - row) ** 2, default=None)
+                if near is None or ((near[0] - col) ** 2 + (near[1] - row) ** 2) ** 0.5 > STILL_THERE:
+                    continue
+                mine.remove(near)
+                col, row = near
             at = 0.0
         deploy.append({"t": round(at, 1), "side": "own", "card": card, "level": c.get("level", 9),
-                       "col": col, "row": round(row, 1)})
+                       "col": round(col, 1), "row": round(row, 1)})
     end = min(states, key=lambda r: abs(r["t"] - (t0 + dur)))
     towers = {k: v for k, v in start["towers"].items() if v is not None}
     left = max(0, int(180 - start["t"]))
