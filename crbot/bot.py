@@ -6,13 +6,14 @@
 対戦中の状態 (エリクサー、手札、タワー HP、ユニットの位置)、選んだ戦術とその理由、
 出したカードを logs/ に記録する。
 """
+import dataclasses
 import os
 import time
 from pathlib import Path
 
 from .capture import Capture
 from .cards import read_hand, slot_art
-from .controller import Controller
+from .controller import Controller, card_xy, tile_xy
 from .matchlog import MatchLog
 from .menu import wait_result
 from .state import read_elixir
@@ -31,6 +32,8 @@ SAME_UNIT_DIST = 1.5              # 着弾前後で、同じ種類の敵がこ�
 # 環境変数 CRBOT_FRAMES にフォルダを指定すると、対戦中の画面を FRAME_EVERY_SEC ごとに JPEG で保存する
 # (敵ユニットの見本を増やしたり、後から試合を見返したりするため)
 FRAME_DIR = os.environ.get("CRBOT_FRAMES")
+PRESELECT = os.environ.get("CRBOT_PRESELECT", "1") != "0"    # 次に出すつもりのカードを先に選んでおく (出すときのタップが 1 回で済む)
+PRESELECT_EVERY = 0.5             # 「エリクサーが足りたら何を出すか」を調べ直す間隔 (秒)
 FRAME_EVERY_SEC = 1.0
 STALL_SEC = 4.0                   # 対戦中にこの秒数、新しい画面が届かなければ接続切れとみなす
 UNKNOWN_CARD_SEC = 5.0            # 手札のスロットがこの秒数見分けられなければ、知らないカードとみなす
@@ -136,6 +139,7 @@ def run(cap, ctl, log=print, match_log=None):
     enemy_elixir = tactics.EnemyElixir(time.time())     # 相手のエリクサーの推定
     enemy_levels = levels.LevelVotes()                   # 敵のレベルを画面の数字から読む (模擬戦の体力・攻撃力に使う)
     enemy_squads = squads.Squads()                       # 同時に出た敵を組にして、組の全員を同じ種類にそろえる
+    selected, next_preselect = None, 0.0                 # 先に選んであるカード (スロット, 名前)
     barrels = barrel.BarrelWatch()                      # 飛んでくる樽ゴブを見つけて、着地点に現れるゴブリンを先に知らせる
     unknown_units = scout.Scout()                       # 見分けられない敵の写真と動きを記録する
     unknown_since, unknown_saved = {}, set()    # 手札の、見分けられないスロット
@@ -152,6 +156,9 @@ def run(cap, ctl, log=print, match_log=None):
         elif now - frame_time > STALL_SEC:
             raise ConnectionError(f"画面の取り込みが {STALL_SEC:.0f} 秒止まっています")
         hand = read_hand(cap.frame)
+        if selected is not None and hand[selected[0]][0] is None and elixir is not None:
+            # 先に選んであるカードは少し持ち上がって表示されるので、絵が読めないことがある。選んだときの名前で補う
+            hand[selected[0]] = [selected[1], elixir >= tactics.CARDS[selected[1]]["cost"]]
         # 知らないカードが手札にある (デッキを入れ替えた): 絵を保存して知らせる。名前を付けて
         # templates/ に置き、tools/build_carddata.py の一覧に足せば、次の試合から使える
         for slot, (name, _) in enumerate(hand):
@@ -252,6 +259,17 @@ def run(cap, ctl, log=print, match_log=None):
         choice, candidates = tactics.decide(ctx)
         loops, loop_time = loops + 1, loop_time + (time.time() - now)
         if choice is None:
+            # 今は出せるものが無い: 「エリクサーが足りていたら何を出すか」を調べて、そのカードを先に選んでおく。
+            # 出せるようになった瞬間に置く場所を 1 回タップするだけで済むので、そのぶん速く出せる
+            if PRESELECT and now >= next_preselect:
+                next_preselect = now + PRESELECT_EVERY
+                want, _ = tactics.decide(dataclasses.replace(
+                    ctx, elixir=10, hand=[[n, n is not None] for n, _ in hand]), dry=True)
+                if want is not None and want.plays:
+                    slot, name, _tile = want.plays[0]
+                    if selected != (slot, name):
+                        ctl.tap(*card_xy(slot))
+                        selected = (slot, name)
             time.sleep(0.01)
             continue
 
@@ -260,7 +278,11 @@ def run(cap, ctl, log=print, match_log=None):
             match_log.decision(choice, candidates)
         for i, (slot, name, (col, row)) in enumerate(choice.plays):
             before = read_elixir(cap.frame) or elixir
-            ctl.play_card(slot, col, row)
+            if selected == (slot, name):
+                ctl.tap(*tile_xy(col, row))      # もう選んである: 置く場所をタップするだけ
+            else:
+                ctl.play_card(slot, col, row)
+            selected = None                      # 出せても出せなくても、選んだ状態は当てにしない (次は選び直す)
             # 続けて出すカードがあるときは長く待たない (呪文 2 枚の着弾をそろえるため)
             after = _wait_elixir_drop(cap, before, 0.3 if i + 1 < len(choice.plays) else CONFIRM_SEC)
             ok = after is not None and after < before

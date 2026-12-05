@@ -13,3 +13,4 @@ bench/*.pkl
 audit_units/
 opponents/
 sim_view/
+data/card_art/

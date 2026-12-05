@@ -1772,8 +1772,9 @@ def _outplanned(ctx, p):
     return gain <= 0 or (other is not None and other[0] - gain > PLAN_MARGIN)
 
 
-def decide(ctx):
-    """全戦術の案を集めて (採用する案 or None, 全案の一覧) を返す。"""
+def decide(ctx, dry=False):
+    """全戦術の案を集めて (採用する案 or None, 全案の一覧) を返す。
+    dry=True は「もし〜なら何を出すか」を調べるだけの呼び出し: 出したことの記録 (建物、守り) を付けない。"""
     ctx.own.see_hand(ctx.hand)
     _DECK_NOW.clear()
     _DECK_NOW.update(ctx.own.deck)
@@ -1796,6 +1797,8 @@ def decide(ctx):
         if p.plays:                  # レベルの高いカードを使う案ほど点数を上げる
             p.score *= sum(level_factor(name) for _, name, _ in p.plays) / len(p.plays)
     proposals.sort(key=lambda p: -p.score)
+    if dry:
+        return (proposals[0] if proposals else None), proposals
     if proposals:
         for _, name, _tile in proposals[0].plays:
             if CARDS[name]["type"] == "building":
