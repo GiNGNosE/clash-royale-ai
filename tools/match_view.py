@@ -43,6 +43,33 @@ def _name_image(match):
     return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
 
 
+def theme(match):
+    """その試合のアリーナの色合い (芝の 2 色、敵陣の 2 色、川、橋) を、保存してある画面から測る。画面が無ければ None。
+    アリーナごとに雰囲気が違う (氷、草原など) ので、ビューアの盤面も同じ色で描く。"""
+    import numpy as np
+    from crbot.controller import tile_xy
+    frames = sorted(glob.glob(f"_frames/{match}/*.jpg"))
+    if len(frames) < 8:
+        return None
+    # ユニットが写り込んでも影響しないよう、何枚かの画面の中央値を取る
+    stack = np.median(np.stack([np.asarray(Image.open(f).convert("RGB")) for f in frames[2:len(frames):max(1, len(frames) // 7)][:7]]), axis=0)
+
+    def tone(tiles):
+        px = []
+        for c, r in tiles:
+            x, y = tile_xy(c, r)
+            px.append(stack[y - 6:y + 7, x - 6:x + 7].reshape(-1, 3))
+        v = np.median(np.concatenate(px), axis=0)
+        return "#%02x%02x%02x" % tuple(int(k) for k in v)
+
+    own = [(c, r) for r in range(18, 23) for c in (6, 7, 8, 9, 10, 11)]
+    enemy = [(c, r) for r in range(9, 14) for c in (6, 7, 8, 9, 10, 11)]
+    return {"light": tone([t for t in own if sum(t) % 2 == 0]), "dark": tone([t for t in own if sum(t) % 2 == 1]),
+            "elight": tone([t for t in enemy if sum(t) % 2 == 0]), "edark": tone([t for t in enemy if sum(t) % 2 == 1]),
+            "river": tone([(c, 15) for c in (7, 8, 9, 10)] + [(c, 16) for c in (7, 8, 9, 10)]),
+            "bridge": tone([(3, 15), (3, 16), (14, 15), (14, 16)])}
+
+
 def _meta(side, name, level):
     """再生に必要な、ユニットの性質。模擬戦が知っている種類ならその性能、知らなければ仮の値。"""
     base = {"side": side, "name": name, "max": 1, "r": 0.5, "range": 0.0, "sight": 0.0, "flying": False, "building": False,
@@ -239,7 +266,8 @@ def observed(log):
 def match(log):
     name = Path(log).stem
     opponent = _name_image(name)
-    scenes = [dict(observed(log), opponent=opponent)]
+    look = theme(name)
+    scenes = [dict(observed(log), opponent=opponent, theme=look)]
     last = scenes[0]["duration"] - START_OFFSET
     all_hands = hands([json.loads(l) for l in open(log)])     # 記録の時刻のまま (区切りの切り出しに使う)
     tower_levels = {m["name"]: m["level"] for m in scenes[0]["meta"].values() if m.get("tower")}
@@ -261,6 +289,7 @@ def match(log):
         for uid, m in seg["meta"].items():                 # タワーのレベルは、通し再生で決めたものを使う
             if m.get("tower") and m["name"] in tower_levels:
                 m["level"] = tower_levels[m["name"]]
+        seg["theme"] = look
         seg["clock0"] = 180.0 - START_OFFSET - t0
         scenes.append(seg)
         t += SEGMENT

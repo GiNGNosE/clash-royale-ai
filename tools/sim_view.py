@@ -253,20 +253,21 @@ function drawField() {
   ctx.fillStyle = "#f4f1ea"; ctx.fillRect(0, 0, w + PAD, h + PAD);
   // 芝は本物と同じ市松模様。川の向こう (敵陣) は少し暗く
   for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
-    const enemy = r < DATA.river[0], light = (r + c) % 2 === 0;
-    ctx.fillStyle = enemy ? (light ? "#8cc152" : "#84b94b") : (light ? "#9bd05f" : "#92c857");
+    const enemy = r < DATA.river[0], light = (r + c) % 2 === 0, th = sc.theme;      // 試合のアリーナから測った色 (無ければ草原)
+    ctx.fillStyle = th ? (enemy ? (light ? th.elight : th.edark) : (light ? th.light : th.dark))
+                       : (enemy ? (light ? "#8cc152" : "#84b94b") : (light ? "#9bd05f" : "#92c857"));
     ctx.fillRect(X(c), Y(r), S + 0.5, S + 0.5);
   }
   // 川と岸
   const ry = Y(DATA.river[0]), rh = (DATA.river[1] - DATA.river[0]) * S;
   ctx.fillStyle = "#6b5a3e"; ctx.fillRect(X(0), ry - 3, w, rh + 6);
-  ctx.fillStyle = "#3fa7e0"; ctx.fillRect(X(0), ry, w, rh);
+  ctx.fillStyle = sc.theme ? sc.theme.river : "#3fa7e0"; ctx.fillRect(X(0), ry, w, rh);
   ctx.fillStyle = "rgba(255,255,255,0.18)"; ctx.fillRect(X(0), ry + rh * 0.25, w, rh * 0.12);
   // 橋 (木の板)
   for (const bx of DATA.bridges) {
     const x0 = X(bx - DATA.bridge_half), bw = DATA.bridge_half * 2 * S;
     ctx.fillStyle = "#8a6238"; ctx.fillRect(x0 - 2, ry - 5, bw + 4, rh + 10);
-    ctx.fillStyle = "#c4975c"; ctx.fillRect(x0, ry - 3, bw, rh + 6);
+    ctx.fillStyle = sc.theme ? sc.theme.bridge : "#c4975c"; ctx.fillRect(x0, ry - 3, bw, rh + 6);
     ctx.strokeStyle = "rgba(90,60,30,0.6)"; ctx.lineWidth = 1; ctx.beginPath();
     for (let k = 1; k < 5; k++) { const y = ry - 3 + (rh + 6) * k / 5; ctx.moveTo(x0, y); ctx.lineTo(x0 + bw, y); }
     ctx.stroke();
