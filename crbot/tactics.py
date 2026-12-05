@@ -378,14 +378,15 @@ def duel(names, enemies, tower_dps=None):
             dps = c.get("dps", 0)
             ours.append({"hp": float(c["hp"]), "damage": dps, "every": 1.0, "splash": bool(c.get("splash")),
                          "hits_air": bool(c.get("hits_air")), "flying": False, "range": c.get("range", 0.0),
-                         "next": DEPLOY_SEC + 0.5, "building": True})
+                         "next": DEPLOY_SEC + 0.5, "building": True, "once": False})
             continue
         if c["type"] != "troop":
             continue
         for _ in range(c["count"]):
             ours.append({"hp": float(c["hp"]), "damage": c["damage"], "every": c["hit_speed"],
                          "splash": bool(c.get("splash")), "hits_air": c["hits_air"], "flying": c["flying"],
-                         "range": c["range"], "next": DEPLOY_SEC + c["hit_speed"] / 2, "building": False})
+                         "range": c["range"], "next": DEPLOY_SEC + c["hit_speed"] / 2, "building": False,
+                         "once": bool(c.get("kamikaze"))})
     reach = max((o["range"] for o in ours), default=0.0)
     foes = []
     for u in enemies:
@@ -397,6 +398,7 @@ def duel(names, enemies, tower_dps=None):
         foes.append({"hp": float(d["hp"]), "threat": d["threat"], "damage": d.get("damage", 100),
                      "every": d.get("hit_speed", 1.2), "splash": bool(d.get("splash")), "flying": d["flying"],
                      "troops": not d["buildings_only"], "hits_air": d.get("hits_air", True),
+                     "once": bool(d.get("kamikaze")),      # 1 回攻撃したら消える敵 (スピリット系)
                      # 射程の長い敵は、こちらが出現する 1 秒の間にも撃ってくる (遠距離の範囲攻撃が怖い理由)。
                      # 近接の敵は、向きを変えて近づくぶん遅れる
                      "next": head + d.get("hit_speed", 1.2) / 2 + (0.0 if d.get("range", 1.2) >= RANGED_MIN else DEPLOY_SEC)})
@@ -416,6 +418,8 @@ def duel(names, enemies, tower_dps=None):
             targets = [f for f in foes if f["hp"] > 0 and (o["hits_air"] or not f["flying"])]
             for f in (targets[:DUEL_SPLASH_TARGETS] if o["splash"] else targets[:1]):
                 f["hp"] -= o["damage"]
+            if o["once"] and targets:
+                o["hp"] = 0.0                          # 1 回攻撃して消えるユニット
         for f in foes:
             if f["hp"] <= 0 or t < f["next"]:
                 continue
@@ -424,9 +428,10 @@ def duel(names, enemies, tower_dps=None):
             up = [o for o in ours if o["hp"] > 0 and (f["troops"] or o["building"]) and (f["hits_air"] or not o["flying"])]
             if not up:
                 tower_damage += f["damage"]            # 相手をするユニットがいない敵は、タワーを殴る
-                continue
             for o in (up[:DUEL_SPLASH_TARGETS] if f["splash"] else up[:1]):
                 o["hp"] -= f["damage"]
+            if f["once"]:
+                f["hp"] = 0.0                          # 1 回攻撃して消える敵
         t += DUEL_STEP
     left = sum(f["threat"] for f in foes if f["hp"] > 0)
     return {"time": round(t, 1), "left": left, "alive": sum(o["hp"] > 0 for o in ours) / total,

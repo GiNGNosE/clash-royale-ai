@@ -72,6 +72,7 @@ ENEMIES = {
     "skeleton_dragon": ("SkeletonDragon", 4, 2),
     "pekka": ("Pekka", 7, 1),
     "baby_dragon": ("BabyDragon", 4, 1),
+    "electro_spirit": ("ElectroSpirit", 1, 1),
     "witch": ("Witch", 5, 1),      # ネクロマンサー。歩きながらスケルトンを出し続ける
 }
 ENEMY_LEVEL_INDEX = 2
@@ -147,6 +148,7 @@ def main():
             "buildings_only": bool(c["target_only_buildings"]),
             "splash": splash / 1000,                    # 範囲攻撃の半径 (タイル)。0 なら 1 体ずつ攻撃する
             "jumps_river": bool(c.get("jump_enabled")),  # 川を飛び越えられる (橋を通らなくてよい)
+            "kamikaze": bool(c.get("kamikaze")),        # 1 回攻撃したら消える
         }
     # 攻城バーバリアン: 建物へ突進して 1 回だけ体当たりし (突進中はダメージ 2 倍)、壊れるとバーバリアン 2 体が出る。
     # データの数字のままだと「0.4 秒ごとに殴り続けるユニット」になってしまうので、実際の働きに合わせて直す:
@@ -179,6 +181,7 @@ def main():
         enemies[key] = {
             "damage": damage,                          # 1 回の攻撃のダメージ
             "hit_speed": c["hit_speed"] / 1000,        # 攻撃の間隔 (秒)
+            "kamikaze": bool(c.get("kamikaze")),       # 1 回攻撃したら消える (スピリット系、攻城バーバリアン)
             "splash": splash,                          # 範囲攻撃の半径 (0 なら 1 体ずつ)
             "range": c["range"] / 1000,
             "hits_air": bool(c["attacks_air"]),

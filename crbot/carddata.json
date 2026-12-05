@@ -14,7 +14,8 @@
     "hits_air": false,
     "buildings_only": false,
     "splash": 0.0,
-    "jumps_river": false
+    "jumps_river": false,
+    "kamikaze": false
   },
   "tombstone": {
     "type": "building",
@@ -38,7 +39,8 @@
     "hits_air": false,
     "buildings_only": true,
     "splash": 0.0,
-    "jumps_river": false
+    "jumps_river": false,
+    "kamikaze": true
   },
   "valkyrie": {
     "type": "troop",
@@ -55,7 +57,8 @@
     "hits_air": false,
     "buildings_only": false,
     "splash": 2.0,
-    "jumps_river": false
+    "jumps_river": false,
+    "kamikaze": false
   },
   "goblin_cage": {
     "type": "building",
@@ -79,7 +82,8 @@
     "hits_air": false,
     "buildings_only": false,
     "splash": 0.0,
-    "jumps_river": false
+    "jumps_river": false,
+    "kamikaze": false
   },
   "minions": {
     "type": "troop",
@@ -96,7 +100,8 @@
     "hits_air": true,
     "buildings_only": false,
     "splash": 0.0,
-    "jumps_river": false
+    "jumps_river": false,
+    "kamikaze": false
   },
   "arrows": {
     "type": "spell",
@@ -129,7 +134,8 @@
     "hits_air": true,
     "buildings_only": false,
     "splash": 0.0,
-    "jumps_river": false
+    "jumps_river": false,
+    "kamikaze": false
   },
   "spear_goblins": {
     "type": "troop",
@@ -146,7 +152,8 @@
     "hits_air": true,
     "buildings_only": false,
     "splash": 0.0,
-    "jumps_river": false
+    "jumps_river": false,
+    "kamikaze": false
   },
   "goblins": {
     "type": "troop",
@@ -163,7 +170,8 @@
     "hits_air": false,
     "buildings_only": false,
     "splash": 0.0,
-    "jumps_river": false
+    "jumps_river": false,
+    "kamikaze": false
   },
   "giant": {
     "type": "troop",
@@ -180,7 +188,8 @@
     "hits_air": false,
     "buildings_only": true,
     "splash": 0.0,
-    "jumps_river": false
+    "jumps_river": false,
+    "kamikaze": false
   },
   "mini_pekka": {
     "type": "troop",
@@ -197,7 +206,8 @@
     "hits_air": false,
     "buildings_only": false,
     "splash": 0.0,
-    "jumps_river": false
+    "jumps_river": false,
+    "kamikaze": false
   },
   "musketeer": {
     "type": "troop",
@@ -214,7 +224,8 @@
     "hits_air": true,
     "buildings_only": false,
     "splash": 0.0,
-    "jumps_river": false
+    "jumps_river": false,
+    "kamikaze": false
   },
   "fireball": {
     "type": "spell",
@@ -240,7 +251,8 @@
     "hits_air": true,
     "buildings_only": false,
     "splash": 1.5,
-    "jumps_river": false
+    "jumps_river": false,
+    "kamikaze": false
   },
   "hog_rider": {
     "type": "troop",
@@ -257,7 +269,8 @@
     "hits_air": false,
     "buildings_only": true,
     "splash": 0.0,
-    "jumps_river": true
+    "jumps_river": true,
+    "kamikaze": false
   },
   "bats": {
     "type": "troop",
@@ -274,7 +287,8 @@
     "hits_air": true,
     "buildings_only": false,
     "splash": 0.0,
-    "jumps_river": false
+    "jumps_river": false,
+    "kamikaze": false
   },
   "fire_spirit": {
     "type": "troop",
@@ -291,7 +305,8 @@
     "hits_air": true,
     "buildings_only": false,
     "splash": 2.3,
-    "jumps_river": false
+    "jumps_river": false,
+    "kamikaze": true
   },
   "bomb_tower": {
     "type": "building",
@@ -319,7 +334,8 @@
     "hits_air": true,
     "buildings_only": false,
     "splash": 0.8,
-    "jumps_river": false
+    "jumps_river": false,
+    "kamikaze": false
   },
   "zap": {
     "type": "spell",
@@ -345,7 +361,8 @@
     "hits_air": false,
     "buildings_only": false,
     "splash": 0.0,
-    "jumps_river": false
+    "jumps_river": false,
+    "kamikaze": false
   },
   "bomber": {
     "type": "troop",
@@ -362,7 +379,8 @@
     "hits_air": false,
     "buildings_only": false,
     "splash": 1.5,
-    "jumps_river": false
+    "jumps_river": false,
+    "kamikaze": false
   },
   "cannon": {
     "type": "building",
