@@ -1,0 +1,51 @@
+{
+ "title": "敵ジャイ+ネクロ vs 墓石 → ウィザード → ベビードラゴン",
+ "note": "大きな攻めを 3 枚で受ける。見る点: ネクロのスケルトンをウィザードが処理できるか、ジャイが墓石に寄るか、タワーの被害。",
+ "duration": 50,
+ "king_level": {
+  "own": 9,
+  "enemy": 9
+ },
+ "deploy": [
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "giant",
+   "level": 8,
+   "col": 3.5,
+   "row": 10.5
+  },
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "witch",
+   "level": 8,
+   "col": 3.5,
+   "row": 7.5
+  },
+  {
+   "t": 6,
+   "side": "own",
+   "card": "tombstone",
+   "level": 8,
+   "col": 8.5,
+   "row": 21.5
+  },
+  {
+   "t": 10,
+   "side": "own",
+   "card": "wizard",
+   "level": 8,
+   "col": 7.5,
+   "row": 25.5
+  },
+  {
+   "t": 13,
+   "side": "own",
+   "card": "baby_dragon",
+   "level": 10,
+   "col": 5.5,
+   "row": 23.5
+  }
+ ]
+}

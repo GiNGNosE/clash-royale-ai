@@ -1,0 +1,35 @@
+{
+ "title": "こちらのホグ+コウモリ vs 敵ナイト",
+ "note": "ホグに少し遅れてコウモリを付ける。見る点: コウモリがホグに追い付くか、敵ナイトがどちらを殴るか。",
+ "duration": 25,
+ "king_level": {
+  "own": 9,
+  "enemy": 9
+ },
+ "deploy": [
+  {
+   "t": 0,
+   "side": "own",
+   "card": "hog_rider",
+   "level": 9,
+   "col": 0.5,
+   "row": 17.5
+  },
+  {
+   "t": 1,
+   "side": "own",
+   "card": "bats",
+   "level": 9,
+   "col": 2.5,
+   "row": 18.5
+  },
+  {
+   "t": 3,
+   "side": "enemy",
+   "card": "knight",
+   "level": 8,
+   "col": 4.5,
+   "row": 8.5
+  }
+ ]
+}

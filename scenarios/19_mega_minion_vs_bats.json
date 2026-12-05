@@ -1,0 +1,27 @@
+{
+ "title": "敵メガガーゴイル vs コウモリ",
+ "note": "見る点: コウモリ 5 体で落とせるか、何体残るか。",
+ "duration": 25,
+ "king_level": {
+  "own": 9,
+  "enemy": 9
+ },
+ "deploy": [
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "mega_minion",
+   "level": 8,
+   "col": 3.5,
+   "row": 13.5
+  },
+  {
+   "t": 3,
+   "side": "own",
+   "card": "bats",
+   "level": 9,
+   "col": 4.5,
+   "row": 22.5
+  }
+ ]
+}

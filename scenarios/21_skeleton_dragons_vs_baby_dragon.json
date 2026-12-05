@@ -1,0 +1,27 @@
+{
+ "title": "敵スケルトンドラゴン 2 体 vs ベビードラゴン",
+ "note": "空同士の撃ち合い。見る点: どちらが残るか、タワーの援護の効き方。",
+ "duration": 30,
+ "king_level": {
+  "own": 9,
+  "enemy": 9
+ },
+ "deploy": [
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "skeleton_dragons",
+   "level": 8,
+   "col": 3.5,
+   "row": 12.5
+  },
+  {
+   "t": 3,
+   "side": "own",
+   "card": "baby_dragon",
+   "level": 10,
+   "col": 5.5,
+   "row": 23.5
+  }
+ ]
+}

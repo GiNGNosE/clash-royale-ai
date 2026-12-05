@@ -1,0 +1,27 @@
+{
+ "title": "敵攻城バーバリアン vs 中央の墓石",
+ "note": "見る点: 突進が墓石に吸われるか、中のバーバリアン 2 体の行き先。",
+ "duration": 35,
+ "king_level": {
+  "own": 9,
+  "enemy": 9
+ },
+ "deploy": [
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "battle_ram",
+   "level": 8,
+   "col": 3.5,
+   "row": 12.5
+  },
+  {
+   "t": 2,
+   "side": "own",
+   "card": "tombstone",
+   "level": 8,
+   "col": 8.5,
+   "row": 21.5
+  }
+ ]
+}

@@ -1,0 +1,27 @@
+{
+ "title": "敵ホグ vs コウモリ",
+ "note": "安い空のユニットで受ける。見る点: タワーを何回殴られるか。",
+ "duration": 25,
+ "king_level": {
+  "own": 9,
+  "enemy": 9
+ },
+ "deploy": [
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "hog_rider",
+   "level": 8,
+   "col": 3.5,
+   "row": 13.5
+  },
+  {
+   "t": 1.0,
+   "side": "own",
+   "card": "bats",
+   "level": 9,
+   "col": 3.5,
+   "row": 23.5
+  }
+ ]
+}

@@ -282,6 +282,10 @@ def _side(side):
 SIDE_NAME = ("own", "enemy")
 
 
+# 対戦画面で実際に読めたタワーの体力 (キングレベル → 体力)。無いレベルは、レベル 9 の比でデータの値を直す
+TOWER_HP_SEEN = {"princess": {8: 2352, 9: 2534}, "king": {9: 4008}}
+
+
 class Arena:
     """模擬戦 1 回ぶんの場。同じ seed・同じ配置なら、いつも同じ結果になる。"""
 
@@ -313,6 +317,12 @@ class Arena:
             side = _side(side_name)
             cname = "KingTower" if which == "king" else "PrincessTower"
             u = self._make(side, unit_stats(cname, king_level[side_name]), TOWER_POS[key][0], TOWER_POS[key][1], 0.0)
+            # 公開データ (2023 年) のタワー体力は今のゲームと合わない。対戦画面で読めた値に合わせる
+            kind = "king" if which == "king" else "princess"
+            seen = TOWER_HP_SEEN[kind]
+            lv = king_level[side_name]
+            hp = seen.get(lv) or round(u.hp * seen[9] / unit_stats(cname, 9)["hp"])
+            u.hp = u.maxhp = float(hp)
             u.tower = 2 if which == "king" else 1
             u.active = which != "king"
             u.name = key

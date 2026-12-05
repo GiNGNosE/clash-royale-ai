@@ -1,0 +1,27 @@
+{
+ "title": "敵ガーゴイル 3 体 vs ベビードラゴン",
+ "note": "見る点: 範囲攻撃で 3 体まとめて落とせるか。",
+ "duration": 25,
+ "king_level": {
+  "own": 9,
+  "enemy": 9
+ },
+ "deploy": [
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "minions",
+   "level": 8,
+   "col": 3.5,
+   "row": 13.5
+  },
+  {
+   "t": 3,
+   "side": "own",
+   "card": "baby_dragon",
+   "level": 10,
+   "col": 4.5,
+   "row": 23.5
+  }
+ ]
+}

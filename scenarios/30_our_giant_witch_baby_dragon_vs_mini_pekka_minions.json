@@ -1,0 +1,51 @@
+{
+ "title": "こちらのジャイ+ネクロ+ベビードラゴン vs 敵ミニペッカ+ガーゴイル",
+ "note": "今のデッキの攻め。後ろから組んで橋を渡る。見る点: ネクロとベビードラゴンがジャイの後ろに付いて行けるか、敵の守りにどれだけ削られるか。",
+ "duration": 55,
+ "king_level": {
+  "own": 9,
+  "enemy": 9
+ },
+ "deploy": [
+  {
+   "t": 0,
+   "side": "own",
+   "card": "giant",
+   "level": 10,
+   "col": 3.5,
+   "row": 29.5
+  },
+  {
+   "t": 8,
+   "side": "own",
+   "card": "witch",
+   "level": 10,
+   "col": 3.5,
+   "row": 24.5
+  },
+  {
+   "t": 11,
+   "side": "own",
+   "card": "baby_dragon",
+   "level": 10,
+   "col": 3.5,
+   "row": 26.5
+  },
+  {
+   "t": 16,
+   "side": "enemy",
+   "card": "mini_pekka",
+   "level": 8,
+   "col": 4.5,
+   "row": 9.5
+  },
+  {
+   "t": 18,
+   "side": "enemy",
+   "card": "minions",
+   "level": 8,
+   "col": 3.5,
+   "row": 7.5
+  }
+ ]
+}

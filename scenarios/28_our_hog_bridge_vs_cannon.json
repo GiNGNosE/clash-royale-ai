@@ -1,0 +1,27 @@
+{
+ "title": "こちらのホグ (橋の正面) vs 敵の大砲 (中央)",
+ "note": "場面 8 の比較用。橋の正面から出したホグが、中央の大砲に引かれるか。",
+ "duration": 20,
+ "king_level": {
+  "own": 9,
+  "enemy": 9
+ },
+ "deploy": [
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "cannon",
+   "level": 8,
+   "col": 8.5,
+   "row": 10.5
+  },
+  {
+   "t": 1,
+   "side": "own",
+   "card": "hog_rider",
+   "level": 9,
+   "col": 3.5,
+   "row": 17.5
+  }
+ ]
+}

@@ -1,0 +1,27 @@
+{
+ "title": "敵メガガーゴイル vs ウィザード",
+ "note": "見る点: ウィザードが射程の外から先に撃てるか。",
+ "duration": 25,
+ "king_level": {
+  "own": 9,
+  "enemy": 9
+ },
+ "deploy": [
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "mega_minion",
+   "level": 8,
+   "col": 3.5,
+   "row": 13.5
+  },
+  {
+   "t": 3,
+   "side": "own",
+   "card": "wizard",
+   "level": 8,
+   "col": 6.5,
+   "row": 24.5
+  }
+ ]
+}

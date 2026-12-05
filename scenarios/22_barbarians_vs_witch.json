@@ -1,0 +1,27 @@
+{
+ "title": "敵バーバリアン 5 体 vs ネクロマンサー",
+ "note": "見る点: ネクロマンサーのスケルトンが盾になって時間を稼げるか。",
+ "duration": 35,
+ "king_level": {
+  "own": 9,
+  "enemy": 9
+ },
+ "deploy": [
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "barbarians",
+   "level": 8,
+   "col": 3.5,
+   "row": 13.5
+  },
+  {
+   "t": 3,
+   "side": "own",
+   "card": "witch",
+   "level": 10,
+   "col": 6.5,
+   "row": 25.5
+  }
+ ]
+}

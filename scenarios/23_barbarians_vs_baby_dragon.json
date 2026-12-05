@@ -1,0 +1,27 @@
+{
+ "title": "敵バーバリアン 5 体 vs ベビードラゴン",
+ "note": "バーバリアンは空を殴れない。見る点: ベビードラゴンの範囲攻撃で何秒かかるか、その間タワーが受けるダメージ。",
+ "duration": 35,
+ "king_level": {
+  "own": 9,
+  "enemy": 9
+ },
+ "deploy": [
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "barbarians",
+   "level": 8,
+   "col": 3.5,
+   "row": 13.5
+  },
+  {
+   "t": 3,
+   "side": "own",
+   "card": "baby_dragon",
+   "level": 10,
+   "col": 4.5,
+   "row": 22.5
+  }
+ ]
+}

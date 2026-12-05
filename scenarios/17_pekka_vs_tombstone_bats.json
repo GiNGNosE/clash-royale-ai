@@ -1,0 +1,35 @@
+{
+ "title": "敵ペッカ vs 中央の墓石 → コウモリ",
+ "note": "ペッカは建物狙いではない。中央の墓石とスケルトンに引かれるか、コウモリで削りきれるか。",
+ "duration": 40,
+ "king_level": {
+  "own": 9,
+  "enemy": 9
+ },
+ "deploy": [
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "pekka",
+   "level": 8,
+   "col": 3.5,
+   "row": 12.5
+  },
+  {
+   "t": 4,
+   "side": "own",
+   "card": "tombstone",
+   "level": 8,
+   "col": 8.5,
+   "row": 21.5
+  },
+  {
+   "t": 8,
+   "side": "own",
+   "card": "bats",
+   "level": 9,
+   "col": 6.5,
+   "row": 22.5
+  }
+ ]
+}

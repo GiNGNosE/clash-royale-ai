@@ -328,6 +328,20 @@
     "flying": true,
     "buildings_only": false
   },
+  "royal_giant": {
+    "damage": 231,
+    "hit_speed": 1.7,
+    "kamikaze": false,
+    "splash": 0.0,
+    "range": 5.0,
+    "hits_air": false,
+    "threat": 6.0,
+    "count": 1,
+    "hp": 2316,
+    "speed": 0.75,
+    "flying": false,
+    "buildings_only": true
+  },
   "goblin_giant": {
     "damage": 133,
     "hit_speed": 1.5,

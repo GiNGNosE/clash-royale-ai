@@ -1,0 +1,27 @@
+{
+ "title": "敵マスケ (橋) vs ナイトを直接かぶせる",
+ "note": "遠距離の敵に近接を真上から出す。見る点: マスケがタワーではなくナイトを撃つか。",
+ "duration": 30,
+ "king_level": {
+  "own": 9,
+  "enemy": 9
+ },
+ "deploy": [
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "musketeer",
+   "level": 8,
+   "col": 3.5,
+   "row": 13.5
+  },
+  {
+   "t": 4,
+   "side": "own",
+   "card": "knight",
+   "level": 9,
+   "col": 3.5,
+   "row": 17.5
+  }
+ ]
+}

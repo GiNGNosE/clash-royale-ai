@@ -1,0 +1,27 @@
+{
+ "title": "敵バルキリー vs ナイト (タワーの前)",
+ "note": "見る点: タワーと一緒に戦ってナイトが勝てるか。",
+ "duration": 35,
+ "king_level": {
+  "own": 9,
+  "enemy": 9
+ },
+ "deploy": [
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "valkyrie",
+   "level": 8,
+   "col": 3.5,
+   "row": 13.5
+  },
+  {
+   "t": 4,
+   "side": "own",
+   "card": "knight",
+   "level": 9,
+   "col": 4.5,
+   "row": 23.5
+  }
+ ]
+}

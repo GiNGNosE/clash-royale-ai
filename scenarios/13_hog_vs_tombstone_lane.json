@@ -1,0 +1,27 @@
+{
+ "title": "敵ホグ vs 墓石をレーン寄りに置いた場合",
+ "note": "墓石を中央 (場面 2〜4) ではなくレーン寄りに置く。見る点: ホグが墓石に寄るまでの時間と、右のタワーが届かなくなること。",
+ "duration": 25,
+ "king_level": {
+  "own": 9,
+  "enemy": 9
+ },
+ "deploy": [
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "hog_rider",
+   "level": 8,
+   "col": 3.5,
+   "row": 13.5
+  },
+  {
+   "t": 0.5,
+   "side": "own",
+   "card": "tombstone",
+   "level": 8,
+   "col": 4.5,
+   "row": 21.5
+  }
+ ]
+}

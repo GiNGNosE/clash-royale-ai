@@ -1,0 +1,27 @@
+{
+ "title": "敵ホグ vs ナイトだけ (建物なし)",
+ "note": "建物が無いとき、ナイトを進路に置いてどれだけタワーを殴られるか。見る点: ホグはナイトを無視してタワーへ行くか。",
+ "duration": 25,
+ "king_level": {
+  "own": 9,
+  "enemy": 9
+ },
+ "deploy": [
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "hog_rider",
+   "level": 8,
+   "col": 3.5,
+   "row": 13.5
+  },
+  {
+   "t": 1.0,
+   "side": "own",
+   "card": "knight",
+   "level": 9,
+   "col": 3.5,
+   "row": 22.5
+  }
+ ]
+}

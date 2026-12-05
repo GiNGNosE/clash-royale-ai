@@ -1,0 +1,43 @@
+{
+ "title": "敵ゴブリンジャイアント+ガーゴイル vs 墓石 → ウィザード",
+ "note": "見る点: ゴブリンジャイアントが墓石に曲がるか、ウィザードがガーゴイルをまとめて落とせるか。",
+ "duration": 45,
+ "king_level": {
+  "own": 9,
+  "enemy": 9
+ },
+ "deploy": [
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "goblin_giant",
+   "level": 8,
+   "col": 3.5,
+   "row": 10.5
+  },
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "minions",
+   "level": 8,
+   "col": 3.5,
+   "row": 7.5
+  },
+  {
+   "t": 6,
+   "side": "own",
+   "card": "tombstone",
+   "level": 8,
+   "col": 8.5,
+   "row": 21.5
+  },
+  {
+   "t": 9,
+   "side": "own",
+   "card": "wizard",
+   "level": 8,
+   "col": 7.5,
+   "row": 25.5
+  }
+ ]
+}

@@ -1,0 +1,35 @@
+{
+ "title": "左右に分かれた攻め vs 中央のウィザード",
+ "note": "左にナイト、右にガーゴイル。中央のウィザードが両方に届くか。",
+ "duration": 35,
+ "king_level": {
+  "own": 9,
+  "enemy": 9
+ },
+ "deploy": [
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "knight",
+   "level": 8,
+   "col": 3.5,
+   "row": 13.5
+  },
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "minions",
+   "level": 8,
+   "col": 14.5,
+   "row": 13.5
+  },
+  {
+   "t": 4,
+   "side": "own",
+   "card": "wizard",
+   "level": 8,
+   "col": 8.5,
+   "row": 25.5
+  }
+ ]
+}
