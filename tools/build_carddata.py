@@ -27,13 +27,15 @@ DECK = {
     "archers": ("troop", "Archer", 8, 2),
     "spear_goblins": ("troop", "SpearGoblin", 4, 3),
     "goblins": ("troop", "Goblin", 4, 4),
-    "giant": ("troop", "Giant", 9, 1),
+    "giant": ("troop", "Giant", 10, 1),
     "mini_pekka": ("troop", "MiniPekka", 4, 1),
     "musketeer": ("troop", "Musketeer", 5, 1),
     "fireball": ("spell", "FireballSpell", 3, 1),
     "wizard": ("troop", "Wizard", 8, 1),
-    "hog_rider": ("troop", "HogRider", 8, 1),
-    "bats": ("troop", "Bat", 8, 5),
+    "hog_rider": ("troop", "HogRider", 9, 1),
+    "witch": ("troop", "Witch", 10, 1),
+    "baby_dragon": ("troop", "BabyDragon", 10, 1),
+    "bats": ("troop", "Bat", 9, 5),
     "fire_spirit": ("troop", "FireSpirits", 7, 1),
     "bomb_tower": ("building", "BombTower", 7, 1),
     "skeleton_dragons": ("troop", "SkeletonDragon", 7, 2),
@@ -50,7 +52,7 @@ COSTS = {"goblin_hut": 4, "archers": 3, "spear_goblins": 2, "goblins": 2,
          "valkyrie": 4, "goblin_cage": 4, "skeletons": 1,
          "tombstone": 3, "battle_ram": 4, "wizard": 5, "inferno_tower": 5,
          "bats": 2, "fire_spirit": 1, "bomb_tower": 4, "skeleton_dragons": 4, "zap": 2,
-         "barbarians": 5, "bomber": 2, "cannon": 3, "hog_rider": 4}
+         "barbarians": 5, "bomber": 2, "cannon": 3, "hog_rider": 4, "witch": 5, "baby_dragon": 4}
 # 見分けられる敵ユニットの種類 → (データ上のキャラ名, そのカードのコスト, 1 枚で出る体数)。
 # 相手のレベルは読んでいないので、ENEMY_LEVEL と仮定した値を使う
 ENEMIES = {
