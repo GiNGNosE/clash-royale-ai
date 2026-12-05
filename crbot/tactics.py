@@ -54,6 +54,9 @@ TANK_SOAK_MIN = 8.0           # 攻めの盾役は「体力 ÷ 火力」がこ�
                               # ジャイアント 24、ナイト 10、ミニペッカ 3
 SUPPORT_MIN = 90              # 攻めの補助にするのは、補助としての価値がこれ以上のカードだけ
                               # (ナイトは 72 で対象外。火力の出る遠距離・飛行・高火力の近接が対象)
+FRAGILE_HP = 300              # 1 体の体力がこれ未満のユニットは、攻めの補助としての価値を割り引く
+SPLASH_SUPPORT = 1.5          # 範囲攻撃のユニットの、攻めの補助としての価値に掛ける
+FLYING_SUPPORT_ROW = 19       # 飛んでいる速い補助は、盾役がこの row (橋の手前) まで進んでから付ける
 CATCHUP = 0.5                 # 速い補助が盾役に追い付いてよい地点。0.5 = 敵タワーまでの道のりの半分
                               # (1.0 にするとタワーに着くまで追い付かない = かなり後ろに置く)
 TIGHT_GAP = 1.0               # 盾役と近接ユニット (ゴブリンなど) の間隔。密着しているほど強い
@@ -272,7 +275,9 @@ def support_value(name):
     """後ろから火力を出す役としての価値。遠距離と飛行は盾の後ろで殴られにくいので高く見る。"""
     c = CARDS[name]
     safe = c["range"] >= 3 or c["flying"]
-    return c["dps"] * (1.3 if safe else 1.0)
+    # 範囲攻撃は相手の守りの群れをまとめて削れるので高く、1 体が脆いユニット (範囲攻撃や呪文 1 回で消える) は低く見る
+    sturdy = min(1.0, (c["hp"] / FRAGILE_HP) ** 0.5)
+    return c["dps"] * (1.3 if safe else 1.0) * (SPLASH_SUPPORT if c.get("splash") else 1.0) * sturdy
 
 
 def kill_time(name, targets):
@@ -683,17 +688,17 @@ def formation_gap(follower):
 
 
 def support_row(tank, tank_row, support, front=BRIDGE_ROW):
-    """補助を置く row。盾役より速い補助は、道のりの CATCHUP 地点まで追い付かない距離だけ後ろに置く。
-    それだけ後ろに下がれない (自陣の端を超える) なら None を返す: まだ出さずに待つ。
+    """補助を置く row: 盾役のすぐ後ろ (近接は密着、遠距離は少し離す)。
+
+    地上の補助は盾役より速くても、同じ道で後ろにつかえるので追い越さない。遠く後ろから出すと、
+    着く頃には盾役がやられていて援護にならないので、必ずすぐ後ろに付ける。
+    飛んでいる速い補助 (コウモリなど) だけは盾役の上を越えて先に行ってしまうので、
+    盾役が橋に着くまでは出さずに待つ (None を返す)。
     """
-    v_tank, v_sup = CARDS[tank]["speed"], CARDS[support]["speed"]
-    time_to_tower = max(0.0, tank_row - ENEMY_TOWER_ROW) / v_tank
-    # 追い付くまでに詰まる距離 + 並んだときに空けたい間隔 (近接は密着、遠距離は離す)
-    gap = formation_gap(support) + max(0.0, v_sup - v_tank) * time_to_tower * CATCHUP
-    row = tank_row + gap
-    if row > BACK_ROW + 1:
+    c = CARDS[support]
+    if c["flying"] and c["speed"] > CARDS[tank]["speed"] and tank_row > FLYING_SUPPORT_ROW:
         return None
-    return min(max(round(row), front), BACK_ROW)
+    return min(max(round(tank_row + formation_gap(support)), front), BACK_ROW)
 
 
 def support_tank(ctx):
@@ -740,8 +745,7 @@ def support_tank(ctx):
                 continue                     # 置き場所の近くに敵がいる。攻めの補助としては出さない
             score = WEIGHTS["support_tank"] * (support_value(name) / 100)
             if best is None or score > best.score:
-                speed = ("盾役より速いので追い越さない距離を空けて" if CARDS[name]["speed"] > CARDS[tank]["speed"]
-                         else "すぐ後ろの")
+                speed = "すぐ後ろの"
                 best = Proposal("support_tank", score,
                                 f"{lane} レーンで {tank} (体力 {CARDS[tank]['hp']}) が前を進んでいる (row {row:.0f} 付近)。"
                                 f"{name} (体力 {CARDS[name]['hp']}) は {tank} を盾にできる。{speed} row {behind} に付ける",
@@ -838,7 +842,10 @@ def tank_in_front(ctx):
     active = ctx.own.active(ctx.now)
     for lane in ("left", "right"):
         front = front_row(ctx, lane)
-        group = [(n, r) for n, ln, r in active if ln == lane and r >= front]
+        # 盾を付ける相手は、攻めの補助として働くユニットだけ。守りに出したスケルトンのような
+        # 脆いユニットが残っていても、それを軸に攻めは組まない
+        group = [(n, r) for n, ln, r in active if ln == lane and r >= front
+                 and is_troop(n) and support_value(n) >= SUPPORT_MIN]
         if not group:
             continue
         front_name, lead_row = min(group, key=lambda nr: nr[1])       # 一番前にいる味方
