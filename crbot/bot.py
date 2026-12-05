@@ -369,7 +369,7 @@ def run(cap, ctl, log=print, match_log=None):
             ev = barrels.events.pop(0)
             match_log._write("barrel", target=ev["target"], lands_in=ev["lands_in"], elixir=elixir, hand=[n for n, _ in hand])     # 樽が着地すると現れるゴブリン (仮の敵)
         ctx = tactics.Context(now=now, elixir=elixir, hand=hand, towers=dict(towers.hp),
-                              enemy_elixir=enemy_elixir.value, match_time=now - start,
+                              enemy_elixir=enemy_elixir.value, match_time=now - start, enemy_deck=list(beliefs.deck),
                               enemies=[u for u in units if u["side"] == "enemy"] + incoming, own=own,
                               own_seen=[u for u in units if u["side"] == "own"],
                       last_defend=last_defend, tower_hit=tower_hit)

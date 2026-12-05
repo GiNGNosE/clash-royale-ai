@@ -12,7 +12,7 @@ import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import learning, planner
+from . import learning, planner, threat
 
 _HERE = Path(__file__).parent
 CARDS = json.loads((_HERE / "carddata.json").read_text())
@@ -285,13 +285,132 @@ def attack_options(ctx, cards):
     return out
 
 
+THREAT_GATE = True            # 攻めの案を、脅威の見積もり (threat.py) で測って、得にならないものを捨てる
+PLAN_MIN_SEC = 3.0            # 出したユニットが橋に着くまでこれ以上かかるなら、その間に貯まるエリクサーで足す補助も込みで測る
+SUPPORT_BEHIND = 3.0          # そのとき補助を置く場所: 先頭の何マス後ろか
+GUARD_NAMES = {"swarm": "群れの守り", "single": "硬い単体の守り", "building": "建物", None: "何も出さない"}
+
+
+def lane_target(ctx, lane):
+    """lane から攻めたときに殴るタワー: プリンセスタワーが残っていればそれ、折れていればキングタワー。"""
+    if ctx.towers.get(f"enemy_{lane}") == 0:
+        k = threat.TOWER["king"]
+        return {"row": planner.A.TOWER_POS["enemy_king"][1], "hp": float(ctx.towers.get("enemy_king") or k["hp"]),
+                "dps": k["dps"], "range": k["range"]}
+    t = threat.TOWER["princess"]
+    return {"row": planner.A.TOWER_POS[f"enemy_{lane}"][1], "hp": float(ctx.towers.get(f"enemy_{lane}") or t["hp"]),
+            "dps": t["dps"], "range": t["range"]}
+
+
+def attack_group(ctx, lane, ahead=0.0):
+    """lane にいる自分のユニット (建物以外) を、脅威の見積もり用の性能の一覧にする。ahead 秒後の位置で (橋の手前までは進める)。"""
+    per_unit = getattr(ctx.own, "world", None) is not None     # 盤面の記憶からは 1 体ずつ来る
+    out = []
+    for (name, col, row), hp in zip(ctx.own.on_field(ctx.now), ctx.own.on_field_hp(ctx.now)):
+        if name not in CARDS or not is_troop(name) or lane_of(col) != lane:
+            continue
+        if ahead:
+            row = max(min(row, BRIDGE_ROW + 0.5), row - CARDS[name]["speed"] * ahead)
+        out += [threat.unit(name, CARDS, row, hp) for _ in range(1 if per_unit else CARDS[name]["count"])]
+    return out
+
+
+def lane_guards(ctx, lane):
+    """lane の敵陣側にもう出ている相手の守り (ユニットと建物): [{"hp", "dps", "building"}, ...]。"""
+    out = []
+    for u in ctx.enemies:
+        x, y = u.get("pos") or (u["tile"][0] + 0.5, u["tile"][1] + 0.5)
+        if "eta" in u or lane_of(x) != lane or y > RIVER_ROW:
+            continue
+        d = ENEMY.get(u["type"]) or ENEMY["unknown"]
+        frac = u.get("hp_est") if u.get("hp_est") is not None else u.get("hp")
+        out.append({"hp": d["hp"] * (1.0 if frac is None else max(frac, 0.02)),
+                    "dps": (d.get("damage") or 0) / max(d.get("hit_speed") or 1.0, 0.1),
+                    "building": u["type"] in ENEMY_BUILDINGS})
+    return out
+
+
+def enemy_has_building(ctx):
+    """相手が建物を持っていると分かっているか (今場にあるか、この試合で見たか)。"""
+    return (any(u["type"] in ENEMY_BUILDINGS for u in ctx.enemies)
+            or any(t in ENEMY_BUILDINGS for t in getattr(ctx, "enemy_deck", ()) or ()))
+
+
+def attack_gain(ctx, plays):
+    """plays = [(スロット, カード名, (col, row)), ...] を攻めとして出したときの得 (エリクサー換算) を、脅威の見積もりで測る。
+
+    得 = 出したあとの一団の価値 - 出す前の一団の価値 - コスト。価値は threat.assess: 相手が平均的な守りを、こちらの得が
+    最小になるように出してきたときに残るもの (入ったダメージの価値 + 相手に使わせたエリクサー)。
+    後ろから出すカード (橋に着くまで PLAN_MIN_SEC 以上かかる) は、着くまでに貯まるエリクサーで手札から足せる補助も込みで測る
+    (その間は相手のエリクサーも同じだけ貯まるので、それも入る)。待つとあふれるエリクサーは、コストから引く。
+    ユニットを 1 枚も含まない案 (呪文だけなど) は None。
+    返すのは {"gain", "damage", "spend", "guard", "free", "elixir", "follow": 足す予定の補助, "note": 理由の文}。"""
+    troops = [(name, tile) for _, name, tile in plays if name in CARDS and is_troop(name)]
+    if not troops:
+        return None
+    per = learning.damage_per_elixir(LEARNED)
+    p = threat.params(LEARNED)
+    building = enemy_has_building(ctx)
+    cost = sum(CARDS[name]["cost"] for _, name, _ in plays if name in CARDS)
+    total, main, follow = 0.0, None, []
+    for lane in ("left", "right"):
+        new = [(name, tile) for name, tile in troops if lane_of(tile[0]) == lane]
+        if not new:
+            continue
+        tower, guards = lane_target(ctx, lane), lane_guards(ctx, lane)
+
+        def added(rows=None):
+            return [threat.unit(name, CARDS, (tile[1] + 0.5 + CARDS[name]["speed"] * threat.DEPLOY_SEC) if rows is None else rows)
+                    for name, tile in new for _ in range(CARDS[name]["count"])]
+        before = threat.assess(attack_group(ctx, lane), tower, ctx.enemy_elixir, per, guards, building, p)
+        after = threat.assess(attack_group(ctx, lane) + added(), tower, ctx.enemy_elixir, per, guards, building, p)
+        gain = after["value"] - before["value"]
+        # 後ろから出すなら、橋に着く頃の姿で測り直す: そのときまでに貯まるエリクサーで、手札の補助を後ろに足せる
+        wait = max(max(tile[1] + 0.5 - (BRIDGE_ROW + 0.5), 0.0) / CARDS[name]["speed"] + threat.DEPLOY_SEC for name, tile in new)
+        if wait >= PLAN_MIN_SEC:
+            budget = min(10.0, ctx.elixir - cost + wait / threat.REGEN_SEC)
+            foe = None if ctx.enemy_elixir is None else min(10.0, ctx.enemy_elixir + wait / threat.REGEN_SEC)
+            group = attack_group(ctx, lane, wait) + added(BRIDGE_ROW + 0.5)
+            planned = threat.assess(group, tower, foe, per, guards, building, p)
+            extra, used = [], {name for _, name, _ in plays}
+            while True:
+                picks = []
+                for name, _ok in ctx.hand:
+                    if not name or name in used or name not in CARDS or not is_troop(name) or CARDS[name]["cost"] > budget:
+                        continue
+                    more = [threat.unit(name, CARDS, BRIDGE_ROW + 0.5 + SUPPORT_BEHIND) for _ in range(CARDS[name]["count"])]
+                    r = threat.assess(group + more, tower, foe, per, guards, building, p)
+                    picks.append((r["value"] - planned["value"] - CARDS[name]["cost"], name, more, r))
+                if not picks or max(picks, key=lambda k: k[0])[0] <= 0:
+                    break
+                _, name, more, planned = max(picks, key=lambda k: k[0])
+                group, budget = group + more, budget - CARDS[name]["cost"]
+                used.add(name)
+                extra.append(name)
+            plan_gain = planned["value"] - before["value"] - sum(CARDS[n]["cost"] for n in extra)
+            if plan_gain > gain:
+                gain, after, follow = plan_gain, planned, follow + extra
+        total += gain
+        main = after if main is None or after["value"] > main["value"] else main
+    free = threat.leak(ctx.elixir)
+    out = dict(main, gain=round(total - max(0.0, cost - free), 2), follow=follow)
+    out["note"] = (f"脅威の見積もり: 得 {out['gain']:+.1f} (相手のエリクサー {main['elixir']:.0f} の想定で、相手が "
+                   f"{GUARD_NAMES[main['guard']]}{'に ' + str(main['spend']) + ' 使う' if main['spend'] else ''}と、"
+                   f"タワーに入るのは {main['damage']:.0f}。何も出されなければ {main['free']:.0f}"
+                   + (f"。橋に着く頃に {'、'.join(follow)} を後ろに足す計画" if follow else "")
+                   + (f"。待つとあふれる {free:.1f} はコストから引いた" if free > 0 else "") + ")")
+    return out
+
+
 def plan_attack(ctx, cards):
-    """cards のうち、模擬戦で一番得になる出し方を (得, (スロット, カード名, タイル), 結果) で返す。無ければ None。
-    得は「出した場合」と「何も出さない場合」の差 (敵タワーへのダメージ、落とせるタワー、こちらの被害) からコストを引いたもの。"""
-    try:
-        return planner.best(ctx, CARDS, attack_options(ctx, cards))
-    except Exception:
-        return None                  # 模擬戦が盤面を写せなかったときは、攻めの案を出さない
+    """cards のうち、いちばん得になる出し方を (得, (スロット, カード名, タイル), 見積もり) で返す。無ければ None。
+    得は脅威の見積もり (attack_gain): 相手が平均的な守りを出してくる前提で、どれだけ入り、相手に何エリクサー使わせるか。"""
+    best = None
+    for opt in attack_options(ctx, cards):
+        j = attack_gain(ctx, [opt])
+        if j is not None and (best is None or j["gain"] > best[0]):
+            best = (j["gain"], opt, dict(j, tower_damage={"enemy": int(j["damage"])}))
+    return best
 
 
 def bridge_tile(name, lane, front):
@@ -820,6 +939,7 @@ class Context:
     own_seen: list = field(default_factory=list)       # 画面に見えている自分のユニット (ダメージを受けたものだけ見える)
     enemy_elixir: float = None                         # 相手のエリクサーの推定 (分からなければ None)
     match_time: float = 0.0                            # 試合開始からの秒数
+    enemy_deck: list = field(default_factory=list)     # この試合で確かめた、相手のカードの種類
 
     def ready(self, kind=None):
         """今出せるカード: [(スロット, カード名), ...]。kind は "troop" か "spell"。"""
@@ -1265,8 +1385,7 @@ def pressure_push(ctx):
         return None
     gain, (slot, name, tile), result = plan
     return Proposal("pressure_push", WEIGHTS["pressure_push"] * lone_pressure(name) / 150,
-                    f"エリクサー {ctx.elixir}。模擬戦で {name} を {tile} から出すのが一番得 (エリクサー {gain:+.1f} ぶん、"
-                    f"敵タワーへの見込みダメージ {result['tower_damage']['enemy']})",
+                    f"エリクサー {ctx.elixir}。{name} を {tile} から出すのが、攻めの中で一番得",
                     [(slot, name, tile)], info={"sim_gain": round(gain, 1)})
 
 
@@ -1738,8 +1857,7 @@ def punish(ctx):
         return None
     gain, (slot, name, tile), result = plan
     return Proposal("punish", WEIGHTS["punish"] * (1.3 - 0.1 * ctx.enemy_elixir),
-                    f"相手のエリクサーは推定 {ctx.enemy_elixir:.1f} で、守りを出せない。模擬戦で {name} を {tile} から出すのが"
-                    f"一番得 (エリクサー {gain:+.1f} ぶん、敵タワーへの見込みダメージ {result['tower_damage']['enemy']})",
+                    f"相手のエリクサーは推定 {ctx.enemy_elixir:.1f} で、守りを出しにくい。{name} を {tile} から出すのが、攻めの中で一番得",
                     [(slot, name, tile)], info={"sim_gain": round(gain, 1)})
 
 
@@ -1791,24 +1909,33 @@ def reserve(ctx):
                                               f"そのぶんを守り用に取っておく")
 
 
-def _outplanned(ctx, p):
-    """攻めを組む案 p (盾役を前に置く、後ろから展開する) を、模擬戦で確かめる。
-    同じカードをほかの場所から出した方が PLAN_MARGIN 以上得なら、この案は捨てる
-    (例: 倒したレーンの奥のキングタワーへ盾役を足すより、落とせそうな反対側のタワーへ向かった方が得)。
-    得がマイナス (出してもタワーに届かない、など) の案も捨てる。"""
-    if p.tactic not in PLANNED_TACTICS or len(p.plays) != 1:
-        return False
-    slot, name, tile = p.plays[0]
-    if name not in CARDS or CARDS[name]["type"] != "troop":
-        return False
-    try:
-        gain, _ = planner.evaluate(ctx, CARDS, [(name, tile)])
-        other = planner.best(ctx, CARDS, attack_options(ctx, [(slot, name)]))
-    except Exception:
-        return False
-    if gain is None:
-        return False
-    return gain <= 0 or (other is not None and other[0] - gain > PLAN_MARGIN)
+ATTACK_TACTICS = OFFENSE | {"counter_pressure"}      # 攻めとして出す案 (脅威の見積もりで測る)
+
+
+def _judge_attacks(ctx, proposals):
+    """攻めの案を、脅威の見積もりで測る。得にならない案は捨て、残った案には見積もりを理由に書き足す。
+    攻めを組む案 (盾役を前に置く、後ろから展開する) は、同じカードをほかの場所から出した方が PLAN_MARGIN 以上得なら捨てる。
+    攻めの案が複数残ったら、得がいちばん大きいものを先頭にする (同じ物差しで比べられるので)。"""
+    kept, judged = [], []
+    for p in proposals:
+        j = attack_gain(ctx, p.plays) if p.tactic in ATTACK_TACTICS else None
+        if j is None:
+            kept.append(p)
+            continue
+        if j["gain"] <= 0:
+            continue
+        if p.tactic in PLANNED_TACTICS and len(p.plays) == 1:
+            other = plan_attack(ctx, [p.plays[0][:2]])
+            if other is not None and other[0] - j["gain"] > PLAN_MARGIN:
+                continue
+        p.reason += "。" + j["note"]
+        p.info = dict(p.info, threat={k: j[k] for k in ("gain", "damage", "spend", "guard", "free", "elixir", "follow")})
+        kept.append(p)
+        judged.append((j["gain"], p))
+    if len(judged) >= 2:
+        best = max(judged, key=lambda g: g[0])[1]
+        best.score = max(p.score for _, p in judged) * 1.001
+    return kept
 
 
 def decide(ctx, dry=False):
@@ -1820,7 +1947,8 @@ def decide(ctx, dry=False):
     set_mirror(ctx.own, ctx.elixir)
     ctx.held = held = reserve(ctx)
     proposals = [p for p in (t(ctx) for t in TACTICS) if p is not None]
-    proposals = [p for p in proposals if not _outplanned(ctx, p)]
+    if THREAT_GATE:
+        proposals = _judge_attacks(ctx, proposals)
     if held:
         name, cost, why = held
         kept = []
@@ -1835,6 +1963,7 @@ def decide(ctx, dry=False):
         p.plays = [(slot, name, free_tile(*tile) if is_troop(name) else tile) for slot, name, tile in p.plays]
         if p.plays:                  # レベルの高いカードを使う案ほど点数を上げる
             p.score *= sum(level_factor(name) for _, name, _ in p.plays) / len(p.plays)
+        p.score *= LEARNED.get("trust", {}).get(p.tactic, 1.0)      # 人の評価で動く、戦術ごとの信頼 (tools/feedback.py)
     proposals.sort(key=lambda p: -p.score)
     choice = proposals[0] if proposals else None
     if not dry:

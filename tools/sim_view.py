@@ -127,6 +127,11 @@ PAGE = r"""<!doctype html>
   #log { height:320px; overflow:auto; font-size:13px; font-variant-numeric:tabular-nums; }
   #log div { padding:1px 0; border-bottom:1px dotted var(--line); }
   #log .t { color:var(--sub); display:inline-block; width:4.2em; }
+  #log .marks { display:block; margin:0 0 4px 4.2em; }
+  #log .marks button { font-size:11px; padding:1px 6px; margin-right:4px; border:1px solid var(--line); background:var(--panel); border-radius:10px; cursor:pointer; color:var(--sub); }
+  #log .marks button.on { color:#fff; border-color:transparent; }
+  #log .marks button.on.good { background:var(--accent); }
+  #log .marks button.on.bad { background:var(--enemy); }
   #log .why { display:block; margin:1px 0 3px 4.2em; color:var(--sub); font-size:12px; line-height:1.45; }
   #info { min-height:3.2em; }
   .legend { color:var(--sub); font-size:12px; margin:0; }
@@ -178,6 +183,9 @@ PAGE = r"""<!doctype html>
     <div class="card">
       <h2>出来事</h2>
       <div id="log"></div>
+      <p class="legend">自分の手に評価を付けると、下の欄に出ます。まとめてコピーして Claude に渡すと、判断の重みに反映されます。</p>
+      <textarea id="marks" readonly rows="3" style="width:100%;font:12px ui-monospace,monospace;"></textarea>
+      <button onclick="navigator.clipboard.writeText($('marks').value)">評価をコピー</button>
     </div>
     <div class="card">
       <p class="legend">青 = 自分、赤 = 敵。丸 = ユニット、二重の輪 = 飛んでいるユニット、四角 = 建物とタワー。
@@ -449,11 +457,20 @@ function panel(snap) {
   }
 }
 
+// 自分の手への評価: 良い手で理由も正しい / 良い手だが理由が違う / 悪い手。付けた評価は下の欄に 1 行ずつ出るので、コピーして渡す
+const MARKS = [["good+", "良い手・理由も正しい"], ["good", "良い手だが理由が違う"], ["bad", "悪い手"]];
+const marks = {};
+function mark(k, m) {
+  if (marks[k] === m) delete marks[k]; else marks[k] = m;
+  $("marks").value = Object.keys(marks).map(x => x + " " + marks[x]).join("\n");
+  logCount = -1; draw();
+}
 function esc(v) { return String(v).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c])); }
 function eventText(e) {
   const who = "<span class='" + e.side + "'>" + sideName(e.side) + "</span>", tm = "<span class='t'>" + e.t.toFixed(1) + " 秒</span>";
   if (e.type === "deploy") return tm + who + "が " + fullName(e.name) + (e.count > 1 ? " " + e.count + " 体" : "") + (e.level ? " (レベル " + e.level + ")" : "") + " を 列 " + e.col + "・行 " + e.row + " に出した"
-    + (e.why ? "<span class='why'>理由 [" + esc(e.tactic || "") + "]: " + esc(e.why) + "</span>" : "");
+    + (e.why ? "<span class='why'>理由 [" + esc(e.tactic || "") + "]: " + esc(e.why) + "</span>" : "")
+    + (e.k ? "<span class='marks'>" + MARKS.map(m => "<button class='" + (marks[e.k] === m[0] ? "on " + (m[0] === "bad" ? "bad" : "good") : "") + "' onclick=\"mark('" + e.k + "','" + m[0] + "')\">" + m[1] + "</button>").join("") + "</span>" : "");
   if (e.type === "tower_down") return tm + "<b>" + fullName(e.name) + "が壊れた</b>";
   const why = e.cause === "lifetime" ? "寿命で消えた" : e.cause === "kamikaze" ? "攻撃して消えた" : "倒れた";
   return tm + who + "の" + fullName(e.name) + "が" + why;

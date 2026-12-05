@@ -308,6 +308,7 @@ def observed(log):
         elif r["type"] == "action" and r.get("ok"):
             e = {"t": round(r["t"] + START_OFFSET, 2), "type": "deploy", "side": "own", "name": r["card"], "count": 1,
                  "level": SL.CARDS.get(r["card"], {}).get("level", 9), "col": r["tile"][0], "row": r["tile"][1]}
+            e["k"] = f"{Path(log).stem}@{r['t']:.2f}:{r['card']}"       # 評価を付けるときの名札 (試合・時刻・カード)
             if why is not None and any(name == r["card"] for name, _ in why["plays"]):
                 e["tactic"] = TACTIC_NAMES.get(why["tactic"], why["tactic"])
                 e["why"] = _plain(why["reason"])

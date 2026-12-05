@@ -114,6 +114,7 @@ def think(item, wish=False):
     (答え, 所要時間, 模擬戦の回数, 模擬戦で進めた秒数) を返す。"""
     import dataclasses
     ctx = pickle.loads(item["ctx"])
+    ctx.__dict__.setdefault("enemy_deck", [])        # 古い盤面には無い項目
     if wish:
         ctx = dataclasses.replace(ctx, elixir=10, hand=[[n, n is not None] for n, _ in ctx.hand])
     planner.STATS.update(runs=0, sim_sec=0.0)

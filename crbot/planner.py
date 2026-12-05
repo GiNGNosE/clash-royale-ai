@@ -10,6 +10,7 @@
 """
 from . import arena_sim as A
 from . import learning
+from . import threat
 
 CROWN_VALUE = 8.0            # タワー 1 本を落とすことの価値 (エリクサー換算)。ダメージの換算とは別に足す
 HORIZON_SEC = 35.0           # 先まで進める秒数の上限 (後ろから出した盾役が敵タワーを殴り始めるまで入る長さ)
@@ -154,8 +155,11 @@ def _score(result):
 #   base_once  何も出さない場合の結果は、同じ盤面なら 1 回だけ計算して使い回す
 #   memo       同じ盤面で同じ手 (カードと場所) を二度きかれたら、前の答えを返す (いくつもの戦術が同じ手を調べる)
 #   quiet_stop タワー以外のユニットがいなくなったら、そこで止める (それ以降は何も起きない)
-FULL = {"base_once": False, "memo": False, "quiet_stop": False}
-DEFAULT = {"base_once": True, "memo": True, "quiet_stop": True}
+#   fight      模擬戦で進めるのは、いま盤面にいるユニット同士の戦いが片付くところ (FIGHT_SEC) まで。そこで生き残った
+#              ユニットは、そのまま 35 秒歩かせてタワーを殴らせる (= 相手も自分も何も出さない前提) のではなく、
+#              脅威の見積もり (threat.py: 相手が平均的な守りを出してくる前提) で価値を測る。これは答えを変える
+FULL = {"base_once": False, "memo": False, "quiet_stop": False, "fight": False}
+DEFAULT = {"base_once": True, "memo": True, "quiet_stop": True, "fight": True}
 SEARCH = dict(DEFAULT)
 STATS = {"runs": 0, "sim_sec": 0.0}      # 模擬戦を回した回数と、進めた秒数 (計測用)
 _BASE, _MEMO = {}, {}
@@ -168,19 +172,41 @@ def reset():
 
 
 def _run(arena, until):
-    result = arena.run(until, stop_when_quiet=SEARCH["quiet_stop"])
+    if SEARCH["fight"]:
+        # いま盤面にいるユニット同士の戦いが片付くところまで進める
+        for i in range(int(round((until - arena.t) / arena.dt))):
+            arena.step()
+            if arena.over or (i % 5 == 4 and _settled(arena)):
+                break
+        result = arena.result()
+    else:
+        result = arena.run(until, stop_when_quiet=SEARCH["quiet_stop"])
     STATS["runs"] += 1
     STATS["sim_sec"] += result["time"]
     return result
 
 
+def _settled(arena):
+    """戦いが片付いたか: どちらかの陣営に (タワーと建物以外の) ユニットがいなくなった。
+    または FIGHT_SEC たっても、敵味方のユニットが CONTACT マス以内に 1 組もいない (別々のレーンを進んでいて、ぶつからない)。"""
+    if arena._queue:
+        return False
+    own = [u for u in arena.sides[0] if not u.tower and not u.building and u.hp > 0.0]
+    foe = [u for u in arena.sides[1] if not u.tower and not u.building and u.hp > 0.0]
+    if not own or not foe:
+        return True
+    if arena.t < FIGHT_SEC:
+        return False
+    return not any((a.x - b.x) ** 2 + (a.y - b.y) ** 2 <= CONTACT ** 2 for a in own for b in foe)
+
+
 def board_key(ctx):
     """模擬戦の結果を左右するもの全部 (敵、自分のユニット、タワー、残り時間)。これが同じなら、同じ手の結果も同じ。
-    手札やエリクサーは入らない: 「エリクサーが足りたら何を出すか」の考え直しでも、同じ結果を使い回せる。"""
+    手札は入らない。"""
     key = ctx.__dict__.get("_board_key")
     if key is None:
         key = ctx.__dict__["_board_key"] = (
-            ctx.match_time,
+            ctx.match_time, ctx.elixir, ctx.enemy_elixir,
             tuple((u.get("id"), u["type"], tuple(u.get("pos") or u["tile"]), u.get("level"), u.get("hp"), u.get("eta"),
                    u.get("age", 9.0) >= 1.0) for u in ctx.enemies),
             tuple(ctx.own.on_field(ctx.now)), tuple(ctx.own.on_field_hp(ctx.now)),
@@ -188,11 +214,68 @@ def board_key(ctx):
     return key
 
 
+FIGHT_SEC = 12.0             # これだけ進めても敵味方がぶつかっていなければ、そこで止める (守りの模擬戦 duel と同じ長さ)
+CONTACT = 7.0                # 敵味方のユニットがこの距離 (マス) 以内にいれば、まだ戦いの途中
+_BACK = {}
+
+
+def _card_of(cards, unit_name):
+    """模擬戦のユニット名 (bat など) を、bot のカード名 (bats など) に直す。分からなければ None。"""
+    if not _BACK:
+        for name, c in cards.items():
+            card = _card(name)
+            if card is not None and c.get("type") == "troop":
+                _BACK.setdefault(A.unit_stats(A.CARDS[card][1], c.get("level", 9))["name"], name)
+    return _BACK.get(unit_name)
+
+
+def until(ctx):
+    return horizon(ctx)
+
+
+def outcome(ctx, cards, result, spent=0):
+    """模擬戦の結果の点数。fight の設定なら、戦いが片付いたあとに生き残ったユニットの価値を足し引きする:
+    自分のユニットは、敵のタワーへ向かう攻めとして (相手が守りを出す前提で) どれだけの価値があるか。
+    敵のユニットは、こちらのタワーへ向かう攻めとして (こちらが残りのエリクサーで守る前提で) どれだけの価値があるか。"""
+    score = _score(result)
+    if not SEARCH["fight"]:
+        return score
+    per = learning.damage_per_elixir()
+    p = threat.params()
+    passed = result["time"] / threat.REGEN_SEC
+    foe = None if ctx.enemy_elixir is None else min(10.0, ctx.enemy_elixir + passed)
+    mine = min(10.0, max(ctx.elixir - spent, 0) + passed)
+    for lane, lo, hi in (("left", 0.0, 9.0), ("right", 9.0, 18.1)):
+        ours = [threat.unit(_card_of(cards, u["name"]), cards, u["row"], u["frac"]) for u in result["units"]
+                if u["side"] == "own" and lo <= u["col"] < hi and _card_of(cards, u["name"])]
+        if ours:
+            guards = [{"hp": max(float(u["hp"]), 1.0), "building": not threat.ENEMY.get(u["name"], {}).get("speed"),
+                       "dps": (threat.ENEMY.get(u["name"], {}).get("damage") or 0) / max(threat.ENEMY.get(u["name"], {}).get("hit_speed") or 1.0, 0.1)}
+                      for u in result["units"] if u["side"] == "enemy" and lo <= u["col"] < hi and u["row"] <= A.ROWS / 2]
+            score += threat.assess(ours, _target(result, "enemy", lane), foe, per, guards, p=p)["value"]
+        theirs = [threat.enemy_unit(u["name"], A.ROWS - u["row"], u["frac"]) for u in result["units"]
+                  if u["side"] == "enemy" and lo <= u["col"] < hi and threat.ENEMY.get(u["name"], {}).get("speed")]
+        if theirs:
+            score -= threat.assess(theirs, _target(result, "own", lane), mine, per, p=p)["value"]
+    return score
+
+
+def _target(result, side, lane):
+    """模擬戦のあと、side の lane のタワー (折れていればキングタワー) を、攻める側から見た形で返す。"""
+    tower = result["towers"][f"{side}_{lane}"]
+    kind, key = "princess", f"{side}_{lane}"
+    if tower["hp"] <= 0:
+        kind, key, tower = "king", f"{side}_king", result["towers"][f"{side}_king"]
+    row = A.TOWER_POS[key][1]
+    return {"row": row if side == "enemy" else A.ROWS - row, "hp": max(float(tower["hp"]), 1.0),
+            "dps": threat.TOWER[kind]["dps"], "range": threat.TOWER[kind]["range"]}
+
+
 def base_score(ctx, cards):
     """何も出さない場合の点数。"""
     key = board_key(ctx)
     if not SEARCH["base_once"] or _BASE.get("key") != key:
-        _BASE.update(key=key, score=_score(_run(board(ctx, cards), horizon(ctx))))
+        _BASE.update(key=key, score=outcome(ctx, cards, _run(board(ctx, cards), until(ctx))))
     return _BASE["score"]
 
 
@@ -212,7 +295,6 @@ def evaluate(ctx, cards, plays):
 
 
 def _evaluate(ctx, cards, plays):
-    until = horizon(ctx)
     base = base_score(ctx, cards)
     arena = board(ctx, cards)
     cost = 0
@@ -224,8 +306,8 @@ def _evaluate(ctx, cards, plays):
         low = 11 if ctx.towers.get(f"enemy_{lane}") == 0 else 17     # 倒したレーンは敵陣の中 (行 11 まで) に置ける
         arena.add("own", card, col + 0.5, max(row, low) + 0.5, level=cards[name].get("level", 9), at=0.3 * i)
         cost += cards[name]["cost"]
-    result = _run(arena, until)
-    return _score(result) - base - cost, result
+    result = _run(arena, until(ctx))
+    return outcome(ctx, cards, result, cost) - base - cost, result
 
 
 def best(ctx, cards, options):
