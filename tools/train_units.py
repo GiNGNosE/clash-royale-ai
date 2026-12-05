@@ -22,6 +22,7 @@ from crbot.unitnet import SIZE, UnitNet, to_tensor
 SAMPLES = Path("samples")
 OUT = Path("crbot/templates/units_cnn.pt")
 EPOCHS = 30
+MODELS = 3               # 種を変えて学習する個数 (判定は平均)
 MIN_SAMPLES = 2          # これより見本が少ない種類は学習しない
 
 
@@ -56,6 +57,24 @@ def main():
     weight = 1.0 / np.sqrt(counts[labels])
     weight /= weight.sum()
     device = "mps" if torch.backends.mps.is_available() else "cpu"
+    # 学習のたびに結果が少しぶれるので、種を変えて MODELS 個学習し、判定のときは平均を取る
+    states = []
+    for k in range(MODELS):
+        torch.manual_seed(k)
+        rng = np.random.default_rng(k)
+        states.append(train_one(classes, images, labels, weight, device, rng))
+    nets = []
+    for st in states:
+        n = UnitNet(len(classes))
+        n.load_state_dict(st)
+        nets.append(n.eval())
+    torch.save({"classes": classes, "states": states, "size": SIZE}, OUT)
+    print(f"保存: {OUT}")
+    score(nets, classes)
+
+
+def train_one(classes, images, labels, weight, device, rng):
+    data = images
     net = UnitNet(len(classes)).to(device)
     opt = torch.optim.AdamW(net.parameters(), lr=2e-3, weight_decay=1e-3)
     steps = EPOCHS * (len(data) // 64)
@@ -73,9 +92,10 @@ def main():
         sched.step()
         if step % 200 == 0:
             print(f"  {step}/{steps} loss {loss.item():.3f}", flush=True)
-    net.eval().to("cpu")
-    torch.save({"classes": classes, "state": net.state_dict(), "size": SIZE}, OUT)
-    print(f"保存: {OUT}")
+    return {k: v.cpu() for k, v in net.state_dict().items()}
+
+
+def score(nets, classes):
     # 試験用データで採点
     bench = json.loads(Path("bench/unit_labels.json").read_text())
     ok = total = 0
@@ -85,7 +105,8 @@ def main():
         if not path.exists():
             continue
         with torch.no_grad():
-            p = torch.softmax(net(to_tensor(*load(path))[None]), 1)[0]
+            x = to_tensor(*load(path))[None]
+            p = torch.stack([torch.softmax(n(x), 1)[0] for n in nets]).mean(0)
         pred = classes[int(p.argmax())]
         truth = b["truth"]
         total += 1

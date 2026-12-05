@@ -205,10 +205,13 @@ def _load_net():
         import torch
         from .unitnet import UnitNet
         saved = torch.load(path, map_location="cpu")
-        net = UnitNet(len(saved["classes"]))
-        net.load_state_dict(saved["state"])
+        nets = []
+        for state in saved.get("states") or [saved["state"]]:     # 種を変えて学習した複数個 (判定は平均)
+            net = UnitNet(len(saved["classes"]))
+            net.load_state_dict(state)
+            nets.append(net.eval())
         torch.set_num_threads(2)
-        return net.eval(), saved["classes"]
+        return nets, saved["classes"]
     except Exception:
         return None, []
 
@@ -230,7 +233,8 @@ def classify_many(pairs):
     import torch
     from .unitnet import to_tensor
     with torch.no_grad():
-        probs = torch.softmax(_NET(torch.stack([to_tensor(*pairs[i]) for i in ok])), 1).numpy()
+        x = torch.stack([to_tensor(*pairs[i]) for i in ok])
+        probs = torch.stack([torch.softmax(net(x), 1) for net in _NET]).mean(0).numpy()
     for i, p in zip(ok, probs):
         scores = {name: float(v) for name, v in zip(_NET_CLASSES, p) if v >= 0.03}
         none = scores.pop("none", 0.0)
