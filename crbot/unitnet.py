@@ -4,6 +4,8 @@ import torch
 from torch import nn
 
 SIZE = (52, 48)      # ネットワークに入れる大きさ (高さ, 幅)。切り出し 104x96 を半分にしたもの
+# 縮めない 104x96 と比べた結果 (tools/compare_resolution.py、3 回ずつの平均): 人が正解を付けた試験で 77.4% → 80.9%。
+# ただし計算が約 3 倍 (12 体で 11 ms → 35 ms) になり、盤面を 1 秒に 15 回見る速さを保てないので、半分のままにしている。
 
 
 def to_tensor(crop, bg):
