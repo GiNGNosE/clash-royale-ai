@@ -195,6 +195,7 @@ def run(cap, ctl, log=print, match_log=None):
                                        others=[u for u in units if u["side"] == "own"])
         enemy_levels.update(full, enemies)
         enemy_squads.update(now, enemies, enemy_tracker)
+        enemy_levels.settle(enemies, enemy_tracker)     # 種類ごとのレベルを覚えて使い回す。レベルと合わない判定は直す
         enemy_elixir.update(now, enemies)
         unknown_units.observe(now, enemies, full, background)
         # 防衛の区切り: レーンの自陣に敵が入ったら始め、いなくなって少し経ったら結果をまとめる

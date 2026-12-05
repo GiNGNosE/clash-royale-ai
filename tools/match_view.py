@@ -50,6 +50,69 @@ def _meta(side, name, level):
     return base
 
 
+TOWER_HP = {"princess": {7: 2184, 8: 2352, 9: 2534}, "king": {9: 4008}}     # 画面で確かめた、レベルごとのタワーの最初の体力
+LEVEL_STEP = 1.0774          # 上の実測から: 1 レベルごとの体力の伸び (princess 8→9)。表に無いレベルはこれで延ばす
+PLAY_GAP = 0.8               # 同じ種類の敵がこの秒数以内に続けて現れたら、1 枚のカードから出たとみなす
+
+
+def tower_level(kind, hp):
+    """タワーの最初の体力から、レベルを決める (試合の最初に 1 回決めれば、あとは変わらない)。"""
+    base_level, base = max(TOWER_HP[kind].items())
+    table = {lv: base * LEVEL_STEP ** (lv - base_level) for lv in range(1, 17)}
+    table.update(TOWER_HP[kind])
+    return min(table, key=lambda lv: abs(table[lv] - hp))
+
+
+def _cycle(deck, plays):
+    """デッキ (分かっている分) と、出した順のカードから、(手札, 次に来るカード) を返す。
+    出したカードは 4 枚の待ち列の最後に入り、ほかのカードが 4 枚出ると手札に戻る。待ち列の先頭が「次」。"""
+    queue = []
+    for card in plays:
+        if card in queue:
+            queue.remove(card)
+        queue.append(card)
+        queue = queue[-4:]
+    hand = [c for c in deck if c not in queue]
+    return hand, (queue[0] if len(queue) == 4 else None)
+
+
+def hands(rows):
+    """試合の記録から、時刻ごとの両者の手札: [{"t", "o": [[名前, 出せるか], ...], "on": 次, "e": [[名前, None], ...], "en": 次}, ...]。
+    自分の手札は bot が読んだもの。自分の「次」と相手の手札は、出したカードの順番から組み立てる
+    (相手は、ユニットが現れたことでしか分からないので、呪文を出されると順番がずれる。分からない枠は空)。"""
+    out, own_deck, own_plays, enemy_deck, enemy_plays, last_seen, known = [], [], [], [], [], {}, set()
+    spawner = False
+    for r in rows:
+        if r["type"] == "action" and r.get("ok"):
+            own_plays.append(r["card"])
+        if r["type"] != "state":
+            continue
+        for name, _ in r["hand"]:
+            if name and name not in own_deck:
+                own_deck.append(name)
+        for u in r["units"]:
+            if u["side"] != "enemy" or u.get("id") is None or u["id"] in known or u["type"] == "unknown":
+                continue
+            known.add(u["id"])
+            kind = u["type"]
+            if kind in SL.SPAWNED and spawner:
+                continue                       # 墓石や小屋・ネクロマンサーから出てきた兵は、カードを出したことにならない
+            spawner = spawner or kind in SL.SPAWNERS
+            if r["t"] - last_seen.get(kind, -9) > PLAY_GAP:
+                enemy_plays.append(kind)
+                if kind not in enemy_deck:
+                    enemy_deck.append(kind)
+            last_seen[kind] = r["t"]
+        _, own_next = _cycle(own_deck, own_plays)
+        e_hand, e_next = _cycle(enemy_deck, enemy_plays)
+        entry = {"t": round(r["t"], 2), "o": [[n, bool(ok)] for n, ok in r["hand"]], "on": own_next,
+                 "e": ([[n, None] for n in e_hand] + [[None, None]] * 4)[:4] if len(enemy_deck) == 8 else
+                      ([[n, None] for n in e_hand[:4]] + [[None, None]] * 4)[:4], "en": e_next}
+        if not out or any(entry[k] != out[-1][k] for k in ("o", "on", "e", "en")):
+            out.append(entry)
+    return out
+
+
 def observed(log):
     """bot が読み取った盤面の通し再生 (模擬戦ではない)。"""
     rows = [json.loads(l) for l in open(log)]
@@ -63,10 +126,20 @@ def observed(log):
                 if u.get("level"):
                     lv = levels.setdefault(u["id"], {})
                     lv[u["level"]] = lv.get(u["level"], 0) + 1
+    # 同じ種類のコマは同じレベル: 読めなかった個体には、その種類でいちばん多く読めたレベルを付ける
+    per_type = {}
+    for i, lv in levels.items():
+        kind = max(votes[i], key=votes[i].get)
+        best = max(lv, key=lv.get)
+        per_type.setdefault(kind, {})
+        per_type[kind][best] = per_type[kind].get(best, 0) + 1
+    type_level = {k: max(v, key=v.get) for k, v in per_type.items()}
     tower_uid, hp = {}, {}
     for k, (name, (x, y, kind)) in enumerate(TOWERS.items()):
-        first = next((r["towers"].get(name) for r in states if r["towers"].get(name)), 2534 if kind == 1 else 4008)
-        meta[str(k)] = dict(_meta(name.split("_")[0], name, 9), max=int(first), r=1.0 if kind == 1 else 1.4, building=True, tower=kind)
+        first = next((r["towers"].get(name) for r in states if r["towers"].get(name)), None)
+        level = tower_level("princess" if kind == 1 else "king", first) if first else 0      # 最初の体力が読めなかったタワーは、レベルなし
+        first = first or (2534 if kind == 1 else 4008)
+        meta[str(k)] = dict(_meta(name.split("_")[0], name, level), max=int(first), r=1.0 if kind == 1 else 1.4, building=True, tower=kind)
         tower_uid[name], hp[name] = k, first
     own_tracks, next_own = [], 5000                      # [(uid, pos)]
     for r in states:
@@ -85,7 +158,7 @@ def observed(log):
                 uid = 100 + u["id"]
                 if str(uid) not in meta:
                     kind = max(votes[u["id"]], key=votes[u["id"]].get)
-                    level = max(levels[u["id"]], key=levels[u["id"]].get) if u["id"] in levels else 0
+                    level = max(levels[u["id"]], key=levels[u["id"]].get) if u["id"] in levels else type_level.get(kind, 0)
                     meta[str(uid)] = _meta("enemy", kind, level)
             else:
                 near = min(own_tracks, key=lambda t: (t[1][0] - x) ** 2 + (t[1][1] - y) ** 2, default=None)
@@ -107,7 +180,7 @@ def observed(log):
     return {"id": Path(log).stem + "_seen", "title": f"試合 {Path(log).stem[9:]}: bot が見た盤面 (通し)",
             "note": "模擬戦ではなく、bot が画面から読み取ったものの再生。名前の横の数字は読み取ったレベル (読めなかった個体は数字なし)。"
                     f" 王冠 {end.get('crowns')}。読み取った敵の種類: " + "、".join(seen),
-            "duration": frames[-1]["t"], "king_level": 9, "frames": frames, "events": events, "meta": meta,
+            "duration": frames[-1]["t"], "king_level": 9, "frames": frames, "events": events, "meta": meta, "hands": hands(rows),
             "towers": {k: {"hp": int(v), "max": meta[str(tower_uid[k])]["max"], "damage": meta[str(tower_uid[k])]["max"] - int(v)} for k, v in hp.items()},
             "tower_damage": {"own": end.get("damage_taken", 0), "enemy": end.get("damage_dealt", 0)}, "units": []}
 
@@ -117,6 +190,8 @@ def match(log):
     opponent = _name_image(name)
     scenes = [dict(observed(log), opponent=opponent)]
     last = scenes[0]["duration"]
+    all_hands = scenes[0]["hands"]
+    tower_levels = {m["name"]: m["level"] for m in scenes[0]["meta"].values() if m.get("tower")}
     t = 5.0
     while t < last - 8:
         try:
@@ -124,11 +199,18 @@ def match(log):
         except StopIteration:
             break
         scene.pop("_match", None)
-        scene.pop("_t", None)
+        scene["_start"] = scene.pop("_t", t)
         left = max(0, int(180 - t))
         scene["title"] = f"試合 {name[9:]}: 模擬戦 残り {left // 60}:{left % 60:02d} から {int(scene['duration'])} 秒"
         scene["note"] = "その時点で bot が見ていた盤面から始めた模擬戦。見分けられなかった敵は代役。 " + SL.compare(scene, real) + "。"
-        scenes.append(V.record_scene(scene, f"{name}_{int(t):03d}", opponent))
+        seg = V.record_scene(scene, f"{name}_{int(t):03d}", opponent)
+        t0 = scene.get("_start", t)
+        seg["hands"] = ([dict(h, t=0.0) for h in all_hands if h["t"] <= t0][-1:] +
+                        [dict(h, t=round(h["t"] - t0, 2)) for h in all_hands if t0 < h["t"] <= t0 + SEGMENT])
+        for uid, m in seg["meta"].items():                 # タワーのレベルは、通し再生で決めたものを使う
+            if m.get("tower") and m["name"] in tower_levels:
+                m["level"] = tower_levels[m["name"]]
+        scenes.append(seg)
         t += SEGMENT
     return scenes
 

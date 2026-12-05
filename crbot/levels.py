@@ -103,13 +103,33 @@ def read(full_frame, x, y, side="enemy"):
 
 
 class LevelVotes:
-    """敵の個体ごとに、読んだレベルを何回か集めて多数決で決める (1 回の読みは、重なりやエフェクトで外れることがある)。"""
+    """敵のレベルを決めて覚える。
+
+    - 個体ごと: 読んだレベルを何回か集めて多数決で決める (1 回の読みは、重なりやエフェクトで外れることがある)
+    - 種類ごと: 同じ相手の同じ種類のコマは、試合中ずっと同じレベル。一度決まったら覚えておき、
+      あとから出てきた同じ種類のコマには、読み直さずにそのレベルを付ける (確かめのために 1〜2 回だけ読む)
+    - 見分けの助け: ある個体から読めたレベルが、判定された種類の覚えてあるレベルと違うなら、その判定は怪しい。
+      ほかの候補の中に、読めたレベルと合う種類があれば、そちらに直す
+    """
 
     ENOUGH = 8       # 個体ごとに、これだけ読めたらそれ以上は読まない
+    CHECK = 2        # 種類のレベルがもう決まっているときに、確かめとして読む回数
     MIN_VOTES = 2    # 同じ値がこの回数読めたら、その個体のレベルとして使う
+    TYPE_VOTES = 2   # ある種類について、この数の個体で同じレベルが読めたら、その種類のレベルとして覚える
+    SWITCH_SHARE = 0.3   # 見分けを直すとき、直す先の種類が、今の判定の何割以上の票を持っている必要があるか
 
     def __init__(self):
         self._votes = {}         # 個体の番号 → {レベル: 回数}
+        self._counted = {}       # 個体の番号 → 種類ごとの集計に数えた (種類, レベル)
+        self.by_type = {}        # 種類 → {レベル: 個体数}
+
+    def known(self, kind):
+        """種類 kind の覚えてあるレベル (まだ決まっていなければ None)。"""
+        votes = self.by_type.get(kind)
+        if not votes:
+            return None
+        level = max(votes, key=votes.get)
+        return level if votes[level] >= self.TYPE_VOTES and votes[level] >= 0.7 * sum(votes.values()) else None
 
     def update(self, full_frame, enemies):
         """enemies (追跡ずみの敵) に "level" を書き込む。まだ決まらない個体には付けない。"""
@@ -118,7 +138,8 @@ class LevelVotes:
             if i is None or "x" not in u:
                 continue
             votes = self._votes.setdefault(i, {})
-            if sum(votes.values()) < self.ENOUGH:
+            limit = self.CHECK if self.known(u.get("type")) is not None else self.ENOUGH
+            if sum(votes.values()) < limit:
                 level = read(full_frame, u["x"], u["y"], "enemy")
                 if level is not None:
                     votes[level] = votes.get(level, 0) + 1
@@ -126,3 +147,31 @@ class LevelVotes:
                 level = max(votes, key=votes.get)
                 if votes[level] >= self.MIN_VOTES:
                     u["level"] = level
+
+    def settle(self, enemies, tracker=None):
+        """種類が決まったあとに呼ぶ: 種類ごとのレベルを覚え、読めていない個体に付け、読めたレベルと合わない判定を直す。"""
+        for u in enemies:
+            i, kind = u.get("id"), u.get("type")
+            if i is None or kind in (None, "unknown"):
+                continue
+            own = u.get("level")
+            if own is not None and self._counted.get(i) != (kind, own):
+                old = self._counted.get(i)
+                if old:                                   # 種類かレベルの判定が変わった個体は、前の集計から外す
+                    self.by_type[old[0]][old[1]] -= 1
+                self.by_type.setdefault(kind, {})
+                self.by_type[kind][own] = self.by_type[kind].get(own, 0) + 1
+                self._counted[i] = (kind, own)
+            known = self.known(kind)
+            if known is None:
+                continue
+            if own is None:
+                u["level"] = known                        # 同じ種類のコマは同じレベル: 読み直さずに付ける
+            elif own != known and tracker is not None:
+                votes = tracker._tracks.get(i, {}).get("votes", {})
+                top = votes.get(kind, 0.0)
+                better = [(v, k) for k, v in votes.items() if k not in ("unknown", "none", kind)
+                          and self.known(k) == own and v >= self.SWITCH_SHARE * top]
+                if better:
+                    u["type"] = max(better)[1]            # 読めたレベルと合う種類の候補があれば、そちらに直す
+                    u["level_fixed"] = True

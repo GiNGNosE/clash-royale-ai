@@ -129,11 +129,18 @@ PAGE = r"""<!doctype html>
   #log .t { color:var(--sub); display:inline-block; width:4.2em; }
   #info { min-height:3.2em; }
   .legend { color:var(--sub); font-size:12px; margin:0; }
+  .hand { display:flex; gap:4px; align-items:center; min-height:30px; padding:3px 0; font-size:12px; flex-wrap:nowrap; }
+  .hand[hidden] { display:none; }
+  .hand .who { color:var(--sub); width:3.2em; flex:0 0 auto; }
+  .hand .cardchip { border:1px solid var(--line); border-radius:6px; padding:2px 6px; background:var(--panel); white-space:nowrap; }
+  .hand .cardchip.e { border-color:var(--enemy); } .hand .cardchip.o { border-color:var(--own); }
+  .hand .cardchip.off { opacity:.45; }
+  .hand .next { font-size:10px; color:var(--sub); padding:1px 4px; border:1px dashed var(--line); border-radius:5px; white-space:nowrap; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <div class="stage"><canvas id="cv"></canvas></div>
+  <div class="stage"><div class="hand" id="handE"></div><canvas id="cv"></canvas><div class="hand" id="handO"></div></div>
   <div class="side">
     <div class="card">
       <h1>模擬戦ビューア</h1>
@@ -207,6 +214,7 @@ const X = c => PAD + c * S, Y = r => PAD + r * S;
 function load(i) {
   sc = DATA.scenarios[i];
   sc.maps = new Array(sc.frames.length);
+  sc.shownHand = null;
   t = 0; playing = false; selected = null; hover = null; logCount = -1;
   $("note").textContent = sc.note;
   $("oppline").hidden = !sc.opponent; if (sc.opponent) $("opp").src = sc.opponent;
@@ -278,8 +286,31 @@ function rings(u, strong) {
   }
 }
 
+// 手札の表示: その時刻に分かっている、相手 (上) と自分 (下) の手札 4 枚と、次に来るカード。分からない枠は「?」
+function chips(side, cards, next, who) {
+  let h = "<span class='who'>" + who + "</span><span class='next'>次: " + (next ? shortName(next) : "?") + "</span>";
+  for (const c of cards) {
+    const name = c && c[0] ? shortName(c[0]) : "?";
+    h += "<span class='cardchip " + side + (c && c[1] === false ? " off" : "") + "'>" + name + "</span>";
+  }
+  return h;
+}
+function drawHands() {
+  const hs = sc.hands;
+  $("handE").hidden = $("handO").hidden = !hs || !hs.length;
+  if (!hs || !hs.length) return;
+  let lo = 0, hi = hs.length - 1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (hs[mid].t <= t + 1e-6) lo = mid; else hi = mid - 1; }
+  const h = hs[lo];
+  if (h === sc.shownHand) return;
+  sc.shownHand = h;
+  $("handE").innerHTML = chips("e", h.e, h.en, "相手");
+  $("handO").innerHTML = chips("o", h.o, h.on, "自分");
+}
+
 function draw() {
   if (!sc) return;
+  drawHands();
   drawField();
   const snap = snapshot(), units = snap.units;
   const focus = selected !== null ? selected : hover;
@@ -321,7 +352,10 @@ function draw() {
     const label = m.tower ? String(u.hp) : shortName(m.name) + (m.level ? " " + m.level : "");   // 名前とレベル
     ctx.lineWidth = 3; ctx.strokeStyle = "rgba(255,255,255,0.85)"; ctx.fillStyle = "#1c1f23";
     const ly = m.tower ? y : y + r + fs * 0.75;
-    if (m.tower) { ctx.fillStyle = "#fff"; ctx.fillText(label, x, ly); }
+    if (m.tower) {
+      ctx.fillStyle = "#fff"; ctx.fillText(label, x, ly);
+      if (m.level) { ctx.strokeText("Lv " + m.level, x, y + r + fs * 0.75); ctx.fillStyle = "#1c1f23"; ctx.fillText("Lv " + m.level, x, y + r + fs * 0.75); }
+    }
     else { ctx.strokeText(label, x, ly); ctx.fillText(label, x, ly); }
   }
   $("now").textContent = t.toFixed(1);
