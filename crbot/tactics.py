@@ -25,7 +25,7 @@ WEIGHTS = {
     "assist": 1.1,           # 敵に殴られている味方ユニットの所へ、援護を直接出す
     "cycle": 1.0,            # 守れるカードが手札に無いとき、安いカードを出して次の守りのカードを引く
     "lure": 1.05,            # 守れるカードが手札に無いとき、どのユニットでもよいので中央に置いて敵を釣る
-    "punish": 1.0,           # 相手のエリクサーが尽きている (と推定できる) ときに、橋前から圧力カードで攻める
+    "punish": 1.6,           # 相手のエリクサーが尽きている (と推定できる) ときに、橋前から圧力カードで攻める
     "counter_pressure": 0.9, # 守れるカードが手札に無いとき、逆サイドに攻めを仕掛ける
     "spell_value": 0.9,      # 呪文のコスト以上の敵をまとめて消せるときに撃つ
     "support_tank": 0.8,     # 前にいる盾役の後ろに補助を付ける
@@ -140,6 +140,10 @@ LURE_AHEAD = 2                # 敵の進む先 (タワー側) へずらすマ�
 LURE_ROWS = (19, 23)          # 釣るユニットを置く row の範囲 (両方のタワーの射程が重なるあたり)
 LURE_ENGAGE_ROW = 20          # 敵がこの row まで来たら釣りに出る (これより手前だと、釣り場がタワーの射程の外になる)
 LURE_LATEST_ROW = 22          # 敵がこの row を過ぎたら、もうタワーを殴り始めるので釣れない
+PUNISH_KEEP = 3               # 攻められている最中に橋前攻めをするなら、守り用にこれだけエリクサーを残す
+OPENING_SEC = 25.0            # 試合開始からこの秒数は、相手が動くまで自分から攻めを始めない
+TANK_PUSH_ENEMY_ELIXIR = 5.0  # 相手の推定エリクサーがこれ以下なら、満タンでなくても盾役を後ろから出して攻めを始める
+PULL_EARLY_ROWS = 5           # 敵の速さが 1 タイル/秒 速いごとに、誘導の建物をこの row 数だけ早く置く
 PULL_FROM_ROW = 15            # 敵の盾役がこの row まで来たら誘導の建物を置く (橋を渡る頃)
 BUILD_ELIXIR = 7              # 相手が動いていないときに建物を置いておくエリクサー
 RANGED_MIN = 3.0              # 射程がこれ以上のユニットは「遠距離」として、敵から離して置く
@@ -228,6 +232,12 @@ def board_quiet(ctx):
     """相手が何も仕掛けてきていないか。敵ユニットがどこかに出ていて、脅威の合計が守る下限以上なら、
     まだ敵陣にいても「攻めが迫っている」とみなす (その間は、後ろからゆっくり出す展開はしない)。"""
     return sum(ENEMY_THREAT.get(u["type"], 2.0) for u in attackers(ctx)) < QUIET_MAX_THREAT
+
+
+def opening(ctx):
+    """試合開始直後か。相手がまだ何も出していないうちは、こちらから高いカードで攻めを始めない
+    (相手が先に動いたら、その時点で開始直後の扱いは終わり)。"""
+    return ctx.match_time < OPENING_SEC and not attackers(ctx)
 
 
 def lone_pressure(name):
@@ -861,9 +871,15 @@ def support_tank(ctx):
 
 
 def tank_push(ctx):
-    """攻め向きの盾役 (体力が飛び抜けて高いカード) を後ろから出して、攻めを始める。"""
-    if ctx.elixir < PUSH_ELIXIR:
+    """攻め向きの盾役 (体力が飛び抜けて高いカード) を後ろから出して、攻めを始める。
+
+    試合開始直後は出さない (相手の出方を見る前に高いカードを使うと、逆サイドを攻められたときに守れない)。
+    それ以降は、エリクサーが貯まっていて、相手のエリクサーが減っている (か、こちらが満タンで溢れる) ときに始める。
+    """
+    if ctx.elixir < PUSH_ELIXIR or opening(ctx):
         return None
+    if ctx.elixir < LEAK_ELIXIR and (ctx.enemy_elixir is None or ctx.enemy_elixir > TANK_PUSH_ENEMY_ELIXIR):
+        return None                          # 相手にエリクサーが残っている。満タンになるまでは待つ
     tanks = [(s, n) for s, n in ctx.ready_offense("troop") if is_soaker(n)]
     if not tanks:
         return None
@@ -883,12 +899,13 @@ def tank_push(ctx):
 
 
 def pressure_push(ctx):
-    """単体でも圧力になるカード (足が速い / 建物へまっすぐ向かう、火力があり処理に手間がかかる) で攻めを始める。
+    """単体でも圧力になるカード (足が速い / 建物へまっすぐ向かう、火力があり処理に手間がかかる) を橋前から出す。
 
-    遅い盾役は後ろから出して補助を貯めるが、足の速いカードは後ろから出す意味が薄いので、最前線から出す。
-    相手のユニットが近くにいない、守りのエリクサーを残せる、同じカードがまだ場にいない、が条件。
+    こういう攻めが通るのは、相手がエリクサーを使い切った直後 (punish が受け持つ)。相手のエリクサーが
+    分からない・残っているときは、自分のエリクサーが満タンで溢れるときだけ出す (待っていても得をしないので)。
+    相手のユニットが近くにいない、同じカードがまだ場にいない、が条件。
     """
-    if ctx.elixir < PUSH_ELIXIR:
+    if ctx.elixir < LEAK_ELIXIR or opening(ctx):
         return None
     cards = [(s, n) for s, n in ctx.ready_offense("troop")
              if lone_pressure(n) >= PRESSURE_MIN and not is_soaker(n)]
@@ -906,8 +923,11 @@ def pressure_push(ctx):
 
 
 def bridge_push(ctx):
-    """橋前から盾役と補助を続けて出す。両方ぶんのエリクサーがあるときだけ。"""
-    if ctx.elixir < PUSH_ELIXIR:
+    """橋前から盾役と補助を続けて出す。両方ぶんのエリクサーがあるときだけ。
+    tank_push と同じく、開始直後と、相手にエリクサーが残っていてこちらが満タンでないときは始めない。"""
+    if ctx.elixir < PUSH_ELIXIR or opening(ctx):
+        return None
+    if ctx.elixir < LEAK_ELIXIR and (ctx.enemy_elixir is None or ctx.enemy_elixir > TANK_PUSH_ENEMY_ELIXIR):
         return None
     troops = ctx.ready_offense("troop")
     lane = ctx.push_lane()
@@ -1035,7 +1055,9 @@ def pull_building(ctx):
     since = ctx.own.last_building(ctx.now)
     if not buildings or ctx.own.buildings_alive(ctx.now) >= MAX_BUILDINGS or (since is not None and since < BUILDING_GAP_SEC):
         return None                  # 建物は 2 つまで。置いたばかりなら、その建物が引き寄せている最中
-    tanks = [u for u in ctx.enemies if u["type"] in ENEMY_TANKS and u["tile"][1] >= PULL_FROM_ROW]
+    # 足の速い建物狙い (ホグ、攻城バーバリアン) は橋からタワーまですぐなので、そのぶん早く (敵陣にいるうちに) 置く
+    tanks = [u for u in ctx.enemies if u["type"] in ENEMY_TANKS
+             and u["tile"][1] >= PULL_FROM_ROW - max(0.0, enemy_speed(u) - 1.0) * PULL_EARLY_ROWS]
     if tanks:
         front = max(tanks, key=lambda u: u["tile"][1])
         if front["tile"][1] > 22:
@@ -1143,8 +1165,15 @@ def avoid_leak(ctx):
     if troops and board_quiet(ctx):
         # 相手が何もしてこないなら、遅いユニットを一番後ろから出す。
         # 橋に着くまで時間がかかるぶん、その間にエリクサーが貯まって攻めが厚くなる
-        slot, name = min(troops, key=lambda sn: (CARDS[sn[1]]["speed"], -CARDS[sn[1]]["hp"]))
         col = LANE_COL[lane] + (2 if lane == "left" else -2)
+        if opening(ctx):
+            # 試合開始直後は、高いカードを先に切らない。一番安いカードを後ろに出して溢れるのだけ防ぎ、相手の出方を見る
+            slot, name = min(troops, key=lambda sn: CARDS[sn[1]]["cost"])
+            return Proposal("avoid_leak", WEIGHTS["avoid_leak"],
+                            f"試合開始直後でエリクサーが満タン。相手の出方を見たいので、一番安い {name} "
+                            f"(コスト {CARDS[name]['cost']}) を {lane} レーンの後ろに出して溢れるのだけ防ぐ",
+                            [(slot, name, (col, BACK_ROW))])
+        slot, name = min(troops, key=lambda sn: (CARDS[sn[1]]["speed"], -CARDS[sn[1]]["hp"]))
         return Proposal("avoid_leak", WEIGHTS["avoid_leak"],
                         f"エリクサーが満タンで、相手は仕掛けてきていない。ケツからの展開: 一番遅い {name} "
                         f"(速さ {CARDS[name]['speed']:.2f} タイル/秒) を {lane} レーンの一番後ろから出して、"
@@ -1333,6 +1362,10 @@ def punish(ctx):
     if ctx.enemy_elixir is None or ctx.enemy_elixir > PUNISH_ENEMY_ELIXIR or ctx.match_time < PUNISH_MIN_TIME:
         return None
     cards = [sn for sn in ctx.ready_offense("troop") if lone_pressure(sn[1]) >= PRESSURE_MIN]
+    # こちらの陣地に敵が入ってきているなら、守りのぶん (PUNISH_KEEP) を残せるカードだけ
+    incoming = sum(ENEMY_THREAT.get(u["type"], 2.0) for u in attackers(ctx) if u["tile"][1] >= RIVER_ROW)
+    if incoming >= DEFEND_MIN_THREAT:
+        cards = [sn for sn in cards if ctx.elixir - CARDS[sn[1]]["cost"] >= PUNISH_KEEP]
     if not cards:
         return None
     guard = {}

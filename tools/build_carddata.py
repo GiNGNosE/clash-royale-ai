@@ -61,7 +61,7 @@ ENEMIES = {
     "mini_pekka": ("MiniPekka", 4, 1),
     "skeleton": ("Skeleton", 1, 3),
     "bomber": ("Bomber", 2, 1),
-    # ホグライダーとコウモリは、まだ画面からは見分けられない (見本を登録すれば、この値がそのまま使われる)
+    # コウモリは、まだ画面からは見分けられない (見本を登録すれば、この値がそのまま使われる)
     "wizard": ("Wizard", 5, 1),
     "valkyrie": ("Valkyrie", 4, 1),
     "musketeer": ("Musketeer", 4, 1),
