@@ -337,7 +337,9 @@ def support_value(name):
     c = CARDS[name]
     if c["buildings_only"]:
         return 0.0                           # 建物へ走って行くカードは、盾の後ろから守りを撃ってはくれない
-    safe = c["range"] >= 3 or c["flying"]
+    safe = c["range"] >= RANGED_MIN or c["flying"]
+    if not safe:
+        return 0.0                           # 地上の近接は盾役の後ろから攻撃が届かない。後ろに付けても補助にならない
     # 範囲攻撃は相手の守りの群れをまとめて削れるので高く、1 体が脆いユニット (範囲攻撃や呪文 1 回で消える) は低く見る
     sturdy = min(1.0, (c["hp"] / FRAGILE_HP) ** 0.5)
     return c["dps"] * (1.3 if safe else 1.0) * (SPLASH_SUPPORT if c.get("splash") else 1.0) * sturdy
