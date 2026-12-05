@@ -122,6 +122,8 @@ def _defense_outcome(ep, towers_now, now):
 
 def run(cap, ctl, log=print, match_log=None):
     """1 試合ぶん回す。出した回数と、出せなかった回数を返す。"""
+    if menu.is_replay(cap.full_frame()):
+        raise SystemExit("リプレイの再生画面です。対戦ではないので、何も押さずに止まります")
     played = failed = 0
     last_seen = start = time.time()
     towers = TowerTracker()

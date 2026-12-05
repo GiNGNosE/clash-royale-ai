@@ -74,6 +74,8 @@ def main():
 
 def play_match(cap, ctl, ranked, number, matches):
     reload_code()
+    if menu.is_replay(cap.full_frame()):
+        raise SystemExit("リプレイの再生画面が開いています。対戦は始めずに止まります")
     if not menu.start_battle(cap, ctl, ranked=ranked, log=print):
         raise SystemExit("対戦を始められませんでした (画面を見分けられません)")
     match_log = matchlog.MatchLog()

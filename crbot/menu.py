@@ -73,6 +73,19 @@ def _is_reward(frame):
     return bool(tl.max() - tl.min() > 50)              # 白・黒・灰色の画面 (読み込み中など) は除く
 
 
+REPLAY_BOX = (15, 110, 85, 165)      # リプレイ画面でだけ、相手のエリクサーのしずく (紫) が出る場所 (実画面座標 x0, y0, x1, y1)
+REPLAY_MIN = 0.08                    # その範囲の紫の割合がこれ以上ならリプレイ画面 (実測: リプレイ 0.18、対戦中 0.00)
+
+
+def is_replay(full_frame):
+    """実画面 (1080x2340) がリプレイの再生画面かどうか。リプレイは対戦中とほとんど同じ見た目だが、
+    相手の手札とエリクサーが上に出る。ここでは bot は何も押してはいけない (ユーザーが見ている画面を動かしてしまう)。"""
+    x0, y0, x1, y1 = REPLAY_BOX
+    c = full_frame[y0:y1, x0:x1].astype(int)
+    r, g, b = c[..., 0], c[..., 1], c[..., 2]
+    return float(((r > 170) & (b > 170) & (g < 120)).mean()) >= REPLAY_MIN
+
+
 def identify(frame):
     """画面の名前を返す: "battle" / "result" / "main" / "menu" / "training_dialog" / "reward"。不明なら None。"""
     screen = _screen(frame)
