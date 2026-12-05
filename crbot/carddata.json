@@ -13,7 +13,8 @@
     "flying": false,
     "hits_air": false,
     "buildings_only": false,
-    "splash": 0.0
+    "splash": 0.0,
+    "jumps_river": false
   },
   "tombstone": {
     "type": "building",
@@ -36,7 +37,8 @@
     "flying": false,
     "hits_air": false,
     "buildings_only": true,
-    "splash": 0.0
+    "splash": 0.0,
+    "jumps_river": false
   },
   "valkyrie": {
     "type": "troop",
@@ -52,7 +54,8 @@
     "flying": false,
     "hits_air": false,
     "buildings_only": false,
-    "splash": 2.0
+    "splash": 2.0,
+    "jumps_river": false
   },
   "goblin_cage": {
     "type": "building",
@@ -64,18 +67,19 @@
   "knight": {
     "type": "troop",
     "cost": 3,
-    "level": 6,
+    "level": 9,
     "count": 1,
-    "hp": 1104,
-    "damage": 126,
+    "hp": 1462,
+    "damage": 167,
     "hit_speed": 1.2,
-    "dps": 105.0,
+    "dps": 139.2,
     "range": 1.2,
     "speed": 1.0,
     "flying": false,
     "hits_air": false,
     "buildings_only": false,
-    "splash": 0.0
+    "splash": 0.0,
+    "jumps_river": false
   },
   "minions": {
     "type": "troop",
@@ -91,7 +95,8 @@
     "flying": true,
     "hits_air": true,
     "buildings_only": false,
-    "splash": 0.0
+    "splash": 0.0,
+    "jumps_river": false
   },
   "arrows": {
     "type": "spell",
@@ -122,7 +127,8 @@
     "flying": false,
     "hits_air": true,
     "buildings_only": false,
-    "splash": 0.0
+    "splash": 0.0,
+    "jumps_river": false
   },
   "spear_goblins": {
     "type": "troop",
@@ -138,7 +144,8 @@
     "flying": false,
     "hits_air": true,
     "buildings_only": false,
-    "splash": 0.0
+    "splash": 0.0,
+    "jumps_river": false
   },
   "goblins": {
     "type": "troop",
@@ -154,23 +161,25 @@
     "flying": false,
     "hits_air": false,
     "buildings_only": false,
-    "splash": 0.0
+    "splash": 0.0,
+    "jumps_river": false
   },
   "giant": {
     "type": "troop",
     "cost": 5,
-    "level": 8,
+    "level": 9,
     "count": 1,
-    "hp": 3088,
-    "damage": 192,
+    "hp": 3396,
+    "damage": 211,
     "hit_speed": 1.5,
-    "dps": 128.0,
+    "dps": 140.7,
     "range": 1.2,
     "speed": 0.75,
     "flying": false,
     "hits_air": false,
     "buildings_only": true,
-    "splash": 0.0
+    "splash": 0.0,
+    "jumps_river": false
   },
   "mini_pekka": {
     "type": "troop",
@@ -186,7 +195,8 @@
     "flying": false,
     "hits_air": false,
     "buildings_only": false,
-    "splash": 0.0
+    "splash": 0.0,
+    "jumps_river": false
   },
   "musketeer": {
     "type": "troop",
@@ -202,7 +212,8 @@
     "flying": false,
     "hits_air": true,
     "buildings_only": false,
-    "splash": 0.0
+    "splash": 0.0,
+    "jumps_river": false
   },
   "fireball": {
     "type": "spell",
@@ -215,18 +226,36 @@
   "wizard": {
     "type": "troop",
     "cost": 5,
-    "level": 7,
+    "level": 8,
     "count": 1,
-    "hp": 496,
-    "damage": 194,
+    "hp": 544,
+    "damage": 212,
     "hit_speed": 1.4,
-    "dps": 138.6,
+    "dps": 151.4,
     "range": 5.5,
     "speed": 1.0,
     "flying": false,
     "hits_air": true,
     "buildings_only": false,
-    "splash": 1.5
+    "splash": 1.5,
+    "jumps_river": false
+  },
+  "hog_rider": {
+    "type": "troop",
+    "cost": 4,
+    "level": 8,
+    "count": 1,
+    "hp": 1280,
+    "damage": 240,
+    "hit_speed": 1.6,
+    "dps": 150.0,
+    "range": 0.8,
+    "speed": 2.0,
+    "flying": false,
+    "hits_air": false,
+    "buildings_only": true,
+    "splash": 0.0,
+    "jumps_river": true
   },
   "bats": {
     "type": "troop",
@@ -242,7 +271,8 @@
     "flying": true,
     "hits_air": true,
     "buildings_only": false,
-    "splash": 0.0
+    "splash": 0.0,
+    "jumps_river": false
   },
   "fire_spirit": {
     "type": "troop",
@@ -258,7 +288,8 @@
     "flying": false,
     "hits_air": true,
     "buildings_only": false,
-    "splash": 2.3
+    "splash": 2.3,
+    "jumps_river": false
   },
   "bomb_tower": {
     "type": "building",
@@ -285,7 +316,8 @@
     "flying": true,
     "hits_air": true,
     "buildings_only": false,
-    "splash": 0.8
+    "splash": 0.8,
+    "jumps_river": false
   },
   "zap": {
     "type": "spell",
@@ -309,7 +341,8 @@
     "flying": false,
     "hits_air": false,
     "buildings_only": false,
-    "splash": 0.0
+    "splash": 0.0,
+    "jumps_river": false
   },
   "bomber": {
     "type": "troop",
@@ -325,7 +358,8 @@
     "flying": false,
     "hits_air": false,
     "buildings_only": false,
-    "splash": 1.5
+    "splash": 1.5,
+    "jumps_river": false
   },
   "cannon": {
     "type": "building",
@@ -351,6 +385,6 @@
   "mirror": {
     "type": "mirror",
     "cost": 99,
-    "level": 8
+    "level": 9
   }
 }

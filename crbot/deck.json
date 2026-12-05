@@ -1,1 +1,10 @@
-["wizard", "archers", "bats", "skeletons", "battle_ram", "tombstone", "mirror", "giant"]
+[
+  "knight",
+  "archers",
+  "bats",
+  "wizard",
+  "hog_rider",
+  "tombstone",
+  "mirror",
+  "giant"
+]

@@ -1,6 +1,6 @@
 """新しいデッキの手札の絵を、訓練試合 1 回で集める。
 
-    .venv/bin/python -m tools.learn_deck [保存先フォルダ]
+    .venv/bin/python -m tools.learn_deck [保存先フォルダ] [集める枚数]
 
 知らないカードばかりのデッキだとボットは何も出せず、手札が回らないので絵も 4 枚しか見えない。
 そこで訓練キャンプの対戦を始め、エリクサーが貯まるたびに手札を左から順に自陣の中央へ出して回し、
@@ -38,7 +38,8 @@ def main():
         if not menu.start_training(cap, ctl, log=print):
             raise SystemExit("訓練対戦を始められませんでした (画面を見分けられません)")
         end, slot, previous = time.time() + TIMEOUT, 0, {}
-        missing = DECK_SIZE - len(_TEMPLATES) - ("mirror" in DECK)     # まだ絵が無いカードの枚数
+        # 集める枚数: 2 つ目の引数で指定できる (絵が変わったカードがあるときなど)。省略時は、まだ絵が無いカードの枚数
+        missing = int(sys.argv[2]) if len(sys.argv) > 2 else DECK_SIZE - len(_TEMPLATES) - ("mirror" in DECK)
         while len(found) < missing and time.time() < end:
             frame = cap.frame
             elixir = read_elixir(frame)

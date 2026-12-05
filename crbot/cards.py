@@ -59,8 +59,10 @@ def _load_templates():
     folder = Path(__file__).parent / "templates"
     # 照合するのは今のデッキの 8 枚だけ (deck.json)。デッキに無いカードの絵と比べると、似た絵に化けることがある
     # (ミラーに映った絵がゴブリンの小屋に見える、など)。deck.json が無ければ、絵のあるカード全部と比べる
+    # 1 枚のカードに絵が複数あってよい: 「カード名@何か.png」は同じカードの別の絵 (進化したカードの絵など)
     return {p.stem: _signature(np.asarray(Image.open(p).convert("RGB")))
-            for p in sorted(folder.glob("*.png")) if p.stem in CARDS and (not DECK or p.stem in DECK)}
+            for p in sorted(folder.glob("*.png"))
+            if p.stem.split("@")[0] in CARDS and (not DECK or p.stem.split("@")[0] in DECK)}
 
 
 _TEMPLATES = _load_templates()
@@ -97,6 +99,7 @@ def read_slot(frame, slot):
         name, art = "mirror", mirror_art
     elif score < MATCH_MIN:
         return None, False
+    name = name.split("@")[0]          # 別の絵で見分けても、カード名は同じ
     a = art.astype(int)
     saturation = (a.max(axis=2) - a.min(axis=2)).mean()
     return name, bool(saturation >= READY_SATURATION)

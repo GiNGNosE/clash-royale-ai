@@ -154,6 +154,7 @@ LURE_LATEST_ROW = 22          # 敵がこの row を過ぎたら、もうタワ�
 PUNISH_KEEP = 3               # 攻められている最中に橋前攻めをするなら、守り用にこれだけエリクサーを残す
 REINFORCE_GUARD_ROW = 12      # 攻めの加勢で「相手の守り」と数えるのは、この row より奥 (敵タワーのまわり) にいる敵
 REINFORCE_KILL_SEC = 6.0      # 加勢に出すのは、相手の守りをこの秒数以内に倒せるカードだけ
+BRIDGE_CORNER = 1             # 橋の正面の列から、外側の角までの列数
 OPENING_SEC = 25.0            # 試合開始からこの秒数は、相手が動くまで自分から攻めを始めない
 TANK_PUSH_ENEMY_ELIXIR = 5.0  # 相手の推定エリクサーがこれ以下なら、満タンでなくても盾役を後ろから出して攻めを始める
 PULL_EARLY_ROWS = 5           # 敵の速さが 1 タイル/秒 速いごとに、誘導の建物をこの row 数だけ早く置く
@@ -253,6 +254,21 @@ def opening(ctx):
     return ctx.match_time < OPENING_SEC and not attackers(ctx)
 
 
+def bridge_tile(name, lane, front):
+    """カード name を lane の橋前から単体で出すときの場所。
+    建物へまっすぐ走るカードは外側から出す: 中央から遠い側を走らせると、相手が中央に置いた建物に
+    引き寄せられにくい。川を飛び越えられるカード (ホグライダー) は盤面の一番端、橋を渡るカード
+    (攻城バーバリアン) は橋の外側の角。それ以外のカードは橋の正面。"""
+    c = CARDS[name]
+    col = LANE_COL[lane]
+    if c.get("buildings_only") and not is_soaker(name):
+        if c.get("jumps_river"):
+            col = 0 if lane == "left" else 17          # 川を飛び越えられるなら、盤面の一番端から
+        else:
+            col += -BRIDGE_CORNER if lane == "left" else BRIDGE_CORNER
+    return col, front
+
+
 def lone_pressure(name):
     """カード 1 枚を単体で橋前に出したときの、相手への圧力の目安。
 
@@ -313,6 +329,8 @@ def is_soaker(name):
 def support_value(name):
     """後ろから火力を出す役としての価値。遠距離と飛行は盾の後ろで殴られにくいので高く見る。"""
     c = CARDS[name]
+    if c["buildings_only"]:
+        return 0.0                           # 建物へ走って行くカードは、盾の後ろから守りを撃ってはくれない
     safe = c["range"] >= 3 or c["flying"]
     # 範囲攻撃は相手の守りの群れをまとめて削れるので高く、1 体が脆いユニット (範囲攻撃や呪文 1 回で消える) は低く見る
     sturdy = min(1.0, (c["hp"] / FRAGILE_HP) ** 0.5)
@@ -1050,7 +1068,7 @@ def pressure_push(ctx):
     return Proposal("pressure_push", WEIGHTS["pressure_push"] * lone_pressure(name) / 150,
                     f"エリクサー {ctx.elixir}。{name} は単体でも圧力になる (圧力の目安 {lone_pressure(name):.0f}、"
                     f"速さ {CARDS[name]['speed']:.1f} タイル/秒)。{lane} レーンの最前線 (row {front}) から出して攻めを始める",
-                    [(slot, name, (LANE_COL[lane], front))])
+                    [(slot, name, bridge_tile(name, lane, front))])
 
 
 def bridge_push(ctx):
@@ -1114,6 +1132,8 @@ def tank_in_front(ctx):
             continue                         # まだ最前線まで距離がある。直前まで待つ
         row = max(front, round(meet_row))
         for slot, tank in ctx.ready_offense("troop"):
+            if CARDS[tank]["buildings_only"] and not is_soaker(tank):
+                continue                     # 建物へ走って行くカードは、味方を置いて先に行ってしまうので盾にならない
             covered = [n for n, _ in group if can_tank(tank, n)]
             if not covered:
                 continue
@@ -1453,7 +1473,7 @@ def counter_pressure(ctx):
                     f"{lane} レーンに敵 ({kinds}、脅威 {threat:.1f}) が来ているが、手札に守れるカードが無い。"
                     f"後ろから出しても間に合わないので、逆の {other} レーンの最前線 (row {front}) に、単体でも圧力になる {name} "
                     f"(圧力の目安 {lone_pressure(name):.0f}) を出して攻め返す",
-                    [(slot, name, (LANE_COL[other], front))])
+                    [(slot, name, bridge_tile(name, other, front))])
 
 
 def lure(ctx):
@@ -1517,7 +1537,7 @@ def punish(ctx):
                     f"相手のエリクサーは推定 {ctx.enemy_elixir:.1f} で、守りを出せない。相手の守りが少ない {lane} レーン "
                     f"(敵陣の守り {guard[lane]:.1f}) の橋前 (row {front}) から、圧力になる {name} "
                     f"(圧力の目安 {lone_pressure(name):.0f}) を出して攻める",
-                    [(slot, name, (LANE_COL[lane], front))])
+                    [(slot, name, bridge_tile(name, lane, front))])
 
 
 TACTICS = [spell_finisher, pull_building, defend_center, assist, defend, lure, cycle, counter_pressure, punish, spell_value, support_tank,

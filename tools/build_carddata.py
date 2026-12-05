@@ -20,18 +20,19 @@ DECK = {
     "battle_ram": ("troop", "BattleRam", 7, 1),
     "valkyrie": ("troop", "Valkyrie", 5, 1),
     "goblin_cage": ("building", "GoblinCage", 6, 1),
-    "knight": ("troop", "Knight", 6, 1),
+    "knight": ("troop", "Knight", 9, 1),
     "minions": ("troop", "Minion", 3, 3),
     "arrows": ("spell", "ArrowsSpell", 3, 3),      # 矢の雨は 3 回に分けて降る
     "goblin_hut": ("building", "GoblinHut", 5, 1),
     "archers": ("troop", "Archer", 8, 2),
     "spear_goblins": ("troop", "SpearGoblin", 4, 3),
     "goblins": ("troop", "Goblin", 4, 4),
-    "giant": ("troop", "Giant", 8, 1),
+    "giant": ("troop", "Giant", 9, 1),
     "mini_pekka": ("troop", "MiniPekka", 4, 1),
     "musketeer": ("troop", "Musketeer", 5, 1),
     "fireball": ("spell", "FireballSpell", 3, 1),
-    "wizard": ("troop", "Wizard", 7, 1),
+    "wizard": ("troop", "Wizard", 8, 1),
+    "hog_rider": ("troop", "HogRider", 8, 1),
     "bats": ("troop", "Bat", 8, 5),
     "fire_spirit": ("troop", "FireSpirits", 7, 1),
     "bomb_tower": ("building", "BombTower", 7, 1),
@@ -49,7 +50,7 @@ COSTS = {"goblin_hut": 4, "archers": 3, "spear_goblins": 2, "goblins": 2,
          "valkyrie": 4, "goblin_cage": 4, "skeletons": 1,
          "tombstone": 3, "battle_ram": 4, "wizard": 5, "inferno_tower": 5,
          "bats": 2, "fire_spirit": 1, "bomb_tower": 4, "skeleton_dragons": 4, "zap": 2,
-         "barbarians": 5, "bomber": 2, "cannon": 3}
+         "barbarians": 5, "bomber": 2, "cannon": 3, "hog_rider": 4}
 # 見分けられる敵ユニットの種類 → (データ上のキャラ名, そのカードのコスト, 1 枚で出る体数)。
 # 相手のレベルは分からないので、レアリティごとの 3 段階目のレベルの値を目安にする
 ENEMIES = {
@@ -143,6 +144,7 @@ def main():
             "hits_air": bool(c["attacks_air"]),
             "buildings_only": bool(c["target_only_buildings"]),
             "splash": splash / 1000,                    # 範囲攻撃の半径 (タイル)。0 なら 1 体ずつ攻撃する
+            "jumps_river": bool(c.get("jump_enabled")),  # 川を飛び越えられる (橋を通らなくてよい)
         }
     # 攻城バーバリアン: 建物へ突進して 1 回だけ体当たりし (突進中はダメージ 2 倍)、壊れるとバーバリアン 2 体が出る。
     # データの数字のままだと「0.4 秒ごとに殴り続けるユニット」になってしまうので、実際の働きに合わせて直す:
@@ -161,7 +163,7 @@ def main():
         out["fire_spirit"].update({"hit_speed": 3.0, "dps": round(out["fire_spirit"]["damage"] / 3.0, 1)})
     # ミラーは「直前に出したカードを、コスト +1 でもう一度出す」カード。中身は対戦中に決まるので、
     # ここでは名前だけ登録する (tactics.py が、直前のカードの写しとして扱う)
-    out["mirror"] = {"type": "mirror", "cost": 99, "level": 8}
+    out["mirror"] = {"type": "mirror", "cost": 99, "level": 9}
     path = Path(__file__).parent.parent / "crbot" / "carddata.json"
     path.write_text(json.dumps(out, indent=2) + "\n")
     print(f"wrote {path}")
