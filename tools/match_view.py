@@ -27,6 +27,7 @@ START_OFFSET = 4.0           # bot が対戦の始まりを検出するのは、
 SEGMENT = 20.0               # 模擬戦を区切る長さ (秒)。長くすると、実戦とのずれが積み重なる
 TOWERS = {"own_left": (3.5, 25.5, 1), "own_right": (14.5, 25.5, 1), "own_king": (9.0, 29.0, 2),
           "enemy_left": (3.5, 6.5, 1), "enemy_right": (14.5, 6.5, 1), "enemy_king": (9.0, 3.0, 2)}
+PHANTOM_SHARE = 0.12         # 試合の記録のうち、この割合以上で同じ場所に見えた「自分のユニット」は、背景の見間違いを疑う
 OWN_LINK = 2.5               # 自分のユニット (表示が出ているもの) を、前の記録と同じ個体とみなす距離 (タイル)
 
 
@@ -136,6 +137,26 @@ def observed(log):
         per_type.setdefault(kind, {})
         per_type[kind][best] = per_type[kind].get(best, 0) + 1
     type_level = {k: max(v, key=v.get) for k, v in per_type.items()}
+    # 以前の記録には、氷のアリーナの飾りなどを「自分のユニット」と見間違えたものが入っている (今の bot は、レベルの数字が
+    # 読めない青い四角を捨てる)。記録の中で同じ場所に居続け、そこに自分の建物も置いていないものは、見間違いとして除く
+    spots = {}
+    for r in states:
+        for u in r["units"]:
+            if u["side"] == "own" and "x" in u:
+                key = (u["x"] // 12, u["y"] // 12)
+                spots[key] = spots.get(key, 0) + 1
+    built = [(r["tile"][0] + 0.5, r["tile"][1] + 0.5) for r in rows if r["type"] == "action" and r.get("ok")
+             and SL.CARDS.get(r["card"], {}).get("type") == "building"]
+    first_play = min((r["t"] for r in rows if r["type"] == "action" and r.get("ok")), default=0.0)
+
+    def phantom(u, t):
+        if t < first_play:
+            return True                                    # まだ 1 枚も出していないのに自分のユニットがいるはずはない
+        if spots.get((u.get("x", 0) // 12, u.get("y", 0) // 12), 0) < PHANTOM_SHARE * len(states):
+            return False
+        x, y = u.get("pos") or (u["tile"][0] + 0.5, u["tile"][1] + 0.5)
+        return all(((x - bx) ** 2 + (y - by) ** 2) ** 0.5 > 3.0 for bx, by in built)
+
     tower_uid, hp = {}, {}
     for k, (name, (x, y, kind)) in enumerate(TOWERS.items()):
         first = next((r["towers"].get(name) for r in states if r["towers"].get(name)), None)
@@ -163,6 +184,8 @@ def observed(log):
                     level = max(levels[u["id"]], key=levels[u["id"]].get) if u["id"] in levels else type_level.get(kind, 0)
                     meta[str(uid)] = _meta("enemy", kind, level)
             else:
+                if phantom(u, r["t"]):
+                    continue
                 near = min(own_tracks, key=lambda t: (t[1][0] - x) ** 2 + (t[1][1] - y) ** 2, default=None)
                 if near and ((near[1][0] - x) ** 2 + (near[1][1] - y) ** 2) ** 0.5 <= OWN_LINK and near[0] not in [l[0] for l in linked]:
                     uid = near[0]

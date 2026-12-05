@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from .controller import ARENA_LEFT, COLS, RIVER_Y, ROWS, TILE_H, TILE_W
+from . import levels
 
 # 探す範囲 (実画面座標)。上は相手の名前表示、下は手札なので除く
 ARENA_Y0, ARENA_Y1 = 180, 1800
@@ -319,6 +320,8 @@ def find_units(full_frame, background=None, classify=True):
                  "pos": [round(pos[0], 2), round(pos[1], 2)]}
             if side == "enemy" and u["tile"][1] <= KING_BADGE_ROWS and KING_BADGE_COLS[0] <= u["tile"][0] <= KING_BADGE_COLS[1]:
                 continue        # 敵キングタワーのレベル表示 (赤い四角) をユニットと見間違えたもの
+            if side == "own" and levels.read(full_frame, cx, cy, "own") is None:
+                continue        # 青い四角に見えても、中にレベルの数字が読めないもの (氷のアリーナの飾りなど) は自分のユニットではない
             units.append(u)
     if not classify:             # 位置だけ欲しいとき (リプレイから学習素材を集めるとき) は、種類の判定を省く
         return units
