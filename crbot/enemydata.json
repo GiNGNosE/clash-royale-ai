@@ -8,6 +8,7 @@
     "buildings_only": false
   },
   "goblin_cage": {
+    "cost": 4,
     "threat": 0.0,
     "hp": 700,
     "speed": 0.0,
@@ -24,6 +25,7 @@
     "buildings_only": false
   },
   "tombstone": {
+    "cost": 3,
     "threat": 0.0,
     "hp": 500,
     "speed": 0.0,
@@ -32,6 +34,7 @@
     "buildings_only": false
   },
   "goblin_hut": {
+    "cost": 4,
     "threat": 0.0,
     "hp": 800,
     "speed": 0.0,

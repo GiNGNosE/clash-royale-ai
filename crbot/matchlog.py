@@ -43,12 +43,12 @@ class MatchLog:
         self._file.write(json.dumps(record, ensure_ascii=False) + "\n")
         self._file.flush()
 
-    def state(self, elixir, hand, towers, units=None):
+    def state(self, elixir, hand, towers, units=None, **extra):
         for name, hp in towers.items():
             if hp is not None:
                 self._first.setdefault(name, hp)
         self._last = dict(towers)
-        self._write("state", elixir=elixir, hand=hand, towers=towers, units=units or [])
+        self._write("state", elixir=elixir, hand=hand, towers=towers, units=units or [], **extra)
 
     def decision(self, chosen, candidates):
         """採用した案と、そのとき出ていた全案 (tactics.Proposal) を記録する。"""

@@ -25,6 +25,7 @@ WEIGHTS = {
     "assist": 1.1,           # 敵に殴られている味方ユニットの所へ、援護を直接出す
     "cycle": 1.0,            # 守れるカードが手札に無いとき、安いカードを出して次の守りのカードを引く
     "lure": 1.05,            # 守れるカードが手札に無いとき、どのユニットでもよいので中央に置いて敵を釣る
+    "punish": 1.0,           # 相手のエリクサーが尽きている (と推定できる) ときに、橋前から圧力カードで攻める
     "counter_pressure": 0.9, # 守れるカードが手札に無いとき、逆サイドに攻めを仕掛ける
     "spell_value": 0.9,      # 呪文のコスト以上の敵をまとめて消せるときに撃つ
     "support_tank": 0.8,     # 前にいる盾役の後ろに補助を付ける
@@ -68,6 +69,17 @@ SUPPORT_EARLY_ELIXIR = 9      # ただしエリクサーがここまで貯まっ
 SUPPORT_TANK_MIN_ROW = 14     # 盾役がこの row より先 (敵陣の奥) まで進んでいたら、補助は出さない
                               # (今から出しても追い付かず、補助だけが橋前に 1 体で立つことになる)
 CLEAR_RADIUS = 5.0            # 攻めのユニットを置く場所から、この距離以内に敵がいたら置かない
+# 相手のエリクサーの推定
+ELIXIR_START = 5.0            # 試合開始時のエリクサー
+ELIXIR_SEC = 2.8              # 1 個貯まる秒数 (通常時)
+DOUBLE_ELIXIR_AT = 120.0      # 試合開始からこの秒数で 2 倍速
+TRIPLE_ELIXIR_AT = 240.0      # この秒数で 3 倍速 (延長の後半)
+ENEMY_CONFIRM_SEC = 0.6       # 新しい敵がこの秒数見え続けたら「相手がカードを出した」と数える (ちらつきを数えない)
+REACQUIRE_SEC = 1.5           # 見失った敵のそばにこの秒数以内に現れた敵は、同じ個体の見直し (または中から出た兵) とみなす
+REACQUIRE_DIST = 2.5
+SPAWN_DIST = 2.5              # 敵の建物からこの距離以内に現れた敵は、建物から出た兵とみなす (カードではない)
+PUNISH_ENEMY_ELIXIR = 3.0     # 相手の推定エリクサーがこれ以下なら「守るエリクサーが無い」とみなして攻める
+PUNISH_MIN_TIME = 15.0        # 試合開始からこの秒数は推定が当てにならないので、この攻めはしない
 TOWER_FRONT_ROW = 25.5        # 自分のプリンセスタワーの前 (敵がここに着くとタワーを殴り始める)
 ENGAGE_SEC = 3.5              # 敵がタワーの前に着くまでの残り時間がこれを切ったら守りを出す
 SPLASH_WATCH_ROW = 9          # 範囲攻撃の敵がこの row より手前にいたら、脆いユニットは出さない
@@ -96,6 +108,7 @@ ENEMY_HP = {k: v["hp"] for k, v in ENEMY.items()}
 ENEMY_SPEED = {k: v["speed"] for k, v in ENEMY.items()}
 ENEMY_TANKS = {k for k, v in ENEMY.items() if v["buildings_only"]}
 ENEMY_FLYING = {k for k, v in ENEMY.items() if v["flying"]}
+ENEMY_SPAWNED = {"goblin_brute"}                                        # カードではなく、建物から出てくる敵
 ENEMY_SPLASH = {k for k, v in ENEMY.items() if v.get("splash")}        # 範囲攻撃をする敵
 ENEMY_BUILDINGS = {k for k, v in ENEMY.items() if v["speed"] == 0}     # 動かない敵 (小屋、墓石など)
 DEFEND_MIN_THREAT = 2.0       # 脅威の合計がこれ未満ならタワーに任せて何も出さない (初期値。結果から学ぶ)
@@ -109,7 +122,7 @@ DEPLOY_DELAY = 1.3            # 決めてからユニットが動き出すまで
 FINISHER_MIN_HP = 10          # 呪文で仕留めにいくタワーの残り HP の下限 (これ未満は読み違いを疑う)
 TOWER_BUSY_SEC = 4.0          # タワーがこの秒数以内に HP を減らしていたら、誰かが殴っている最中とみなす
 INCOMING_ROW = 8              # 敵がこの row より手前 (こちら寄り) にいたら「向かってきている」とみなす
-OFFENSE = {"support_tank", "tank_in_front", "bridge_push", "tank_push", "pressure_push", "cycle_hand", "avoid_leak"}
+OFFENSE = {"punish", "support_tank", "tank_in_front", "bridge_push", "tank_push", "pressure_push", "cycle_hand", "avoid_leak"}
 # 守りの「足りているか」の目安。経験則なので、後で対戦結果や人の評価から調整する対象
 TOWER_DPS = 60                # プリンセスタワーが 1 秒に与えるダメージのおおよそ
 ACCEPT_CLEAR_SEC = 8.0        # タワー + 出してある守りで、敵をこの秒数以内に倒しきれるなら追加は出さない
@@ -454,6 +467,59 @@ class OwnUnits:
         return min(times) if times else None
 
 
+class EnemyElixir:
+    """相手のエリクサーの推定。時間で貯まるぶんを足し、相手が出したカードのコストを引く。
+
+    出したカードは、画面に新しく現れた敵ユニットから数える: 1 体あたりの threat (カードのコスト ÷ 体数) を
+    足し合わせると、ちょうどカード 1 枚のコストになる。種類の分からない敵は 1 体 2 として数える。
+    見えないもの (呪文) は引けず、見分けを間違えればコストも間違うので、あくまで目安。
+    多めに見積もる側に倒してある (引き忘れはあっても、引き過ぎは起きにくいようにしている)。
+    """
+
+    def __init__(self, now):
+        self.start = self.t = now
+        self.value = ELIXIR_START
+        self.first = {}          # 個体の番号 → 最初に見えた時刻
+        self.counted = set()     # もう数えた個体
+        self.prev = {}           # 直前に見えていた個体 → 位置
+        self.lost = []           # 見失った個体の (時刻, 位置)
+        self.spent = 0.0
+
+    def update(self, now, enemies):
+        elapsed = now - self.start
+        speed = 3 if elapsed >= TRIPLE_ELIXIR_AT else 2 if elapsed >= DOUBLE_ELIXIR_AT else 1
+        self.value = min(10.0, self.value + (now - self.t) * speed / ELIXIR_SEC)
+        self.t = now
+        seen = {u["id"]: u["pos"] for u in enemies if "id" in u}
+        self.lost = [(t, p) for t, p in self.lost if now - t <= REACQUIRE_SEC]
+        self.lost += [(now, p) for i, p in self.prev.items() if i not in seen]
+        self.prev = seen
+        buildings = [u["pos"] for u in enemies if u["type"] in ENEMY_BUILDINGS]
+        for u in enemies:
+            i = u.get("id")
+            if i is None or i in self.counted:
+                continue
+            if now - self.first.setdefault(i, now) < ENEMY_CONFIRM_SEC:
+                continue
+            self.counted.add(i)
+            cost = self._cost(u, buildings)
+            self.spent += cost
+            self.value = max(0.0, self.value - cost)
+        return self.value
+
+    def _cost(self, u, buildings):
+        near = lambda p: ((p[0] - u["pos"][0]) ** 2 + (p[1] - u["pos"][1]) ** 2) ** 0.5
+        if u["type"] in ENEMY_BUILDINGS:
+            return ENEMY[u["type"]].get("cost", 3)
+        if u["type"] in ENEMY_SPAWNED:
+            return 0.0                                   # 建物が壊れて出てくる兵
+        if any(near(p) <= REACQUIRE_DIST for _, p in self.lost):
+            return 0.0                                   # 見失った個体の見直し、または倒れたユニットから出た兵
+        if any(near(p) <= SPAWN_DIST for p in buildings):
+            return 0.0                                   # 小屋や墓石から出た兵
+        return ENEMY_THREAT.get(u["type"], 2.0)
+
+
 @dataclass
 class Context:
     now: float
@@ -466,6 +532,8 @@ class Context:
     tower_hit: dict = field(default_factory=dict)      # タワー名 → 最後に HP が減った時刻
     held: tuple = None                                 # 守り用に取っておくカード (名前, コスト, 理由)
     own_seen: list = field(default_factory=list)       # 画面に見えている自分のユニット (ダメージを受けたものだけ見える)
+    enemy_elixir: float = None                         # 相手のエリクサーの推定 (分からなければ None)
+    match_time: float = 0.0                            # 試合開始からの秒数
 
     def ready(self, kind=None):
         """今出せるカード: [(スロット, カード名), ...]。kind は "troop" か "spell"。"""
@@ -1256,7 +1324,37 @@ def lure(ctx):
                     [(slot, name, tile)], lanes=(lane,))
 
 
-TACTICS = [spell_finisher, pull_building, defend_center, assist, defend, lure, cycle, counter_pressure, spell_value, support_tank,
+def punish(ctx):
+    """相手のエリクサーが尽きている (と推定できる) ときに、橋前から圧力カードを出して攻める。
+
+    相手は守りのカードを出せないので、単体でもタワーに届くカード (攻城バーバリアンなど) がそのまま通る。
+    レーンは、相手の守り (敵陣に残っているユニットや建物) が少ない側を選ぶ。
+    """
+    if ctx.enemy_elixir is None or ctx.enemy_elixir > PUNISH_ENEMY_ELIXIR or ctx.match_time < PUNISH_MIN_TIME:
+        return None
+    cards = [sn for sn in ctx.ready_offense("troop") if lone_pressure(sn[1]) >= PRESSURE_MIN]
+    if not cards:
+        return None
+    guard = {}
+    for lane in ("left", "right"):
+        if ctx.towers.get(f"enemy_{lane}") == 0:
+            continue                                     # もう倒したタワーの側には出さない
+        guard[lane] = sum(max(ENEMY_THREAT.get(u["type"], 2.0), ENEMY[u["type"]].get("cost", 0) if u["type"] in ENEMY else 0)
+                          for u in ctx.enemies if lane_of(u["tile"][0]) == lane and u["tile"][1] <= RIVER_ROW)
+    lanes = [ln for ln in guard if not enemy_near(ctx, LANE_COL[ln], front_row(ctx, ln))]
+    if not lanes:
+        return None
+    lane = min(lanes, key=lambda ln: (guard[ln], ln != ctx.push_lane()))
+    slot, name = max(cards, key=lambda sn: lone_pressure(sn[1]))
+    front = front_row(ctx, lane)
+    return Proposal("punish", WEIGHTS["punish"] * (1.3 - 0.1 * ctx.enemy_elixir),
+                    f"相手のエリクサーは推定 {ctx.enemy_elixir:.1f} で、守りを出せない。相手の守りが少ない {lane} レーン "
+                    f"(敵陣の守り {guard[lane]:.1f}) の橋前 (row {front}) から、圧力になる {name} "
+                    f"(圧力の目安 {lone_pressure(name):.0f}) を出して攻める",
+                    [(slot, name, (LANE_COL[lane], front))])
+
+
+TACTICS = [spell_finisher, pull_building, defend_center, assist, defend, lure, cycle, counter_pressure, punish, spell_value, support_tank,
            tank_in_front, build, bridge_push, pressure_push, tank_push, cycle_hand, avoid_leak]
 
 

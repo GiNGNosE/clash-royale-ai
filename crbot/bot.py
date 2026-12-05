@@ -133,6 +133,7 @@ def run(cap, ctl, log=print, match_log=None):
     pending_spells = []      # 撃った呪文のうち、結果をまだ確かめていないもの
     defenses = {}            # レーン → 進行中の防衛 (敵が自陣に入ってから消えるまで)
     frames_seen, frame_time = cap.count, time.time()
+    enemy_elixir = tactics.EnemyElixir(time.time())     # 相手のエリクサーの推定
     unknown_since, unknown_saved = {}, set()    # 手札の、見分けられないスロット
     frame_dir, next_frame = None, 0.0
     if FRAME_DIR:
@@ -181,6 +182,7 @@ def run(cap, ctl, log=print, match_log=None):
             Image.fromarray(full).save(frame_dir / f"{now - start:06.1f}.jpg", quality=90)
         enemies = enemy_tracker.update(now, [u for u in units if u["side"] == "enemy"],
                                        others=[u for u in units if u["side"] == "own"])
+        enemy_elixir.update(now, enemies)
         # 防衛の区切り: レーンの自陣に敵が入ったら始め、いなくなって少し経ったら結果をまとめる
         for lane in ("left", "right"):
             threats = _lane_threats(enemies, lane)
@@ -231,9 +233,10 @@ def run(cap, ctl, log=print, match_log=None):
                 if hp is not None and before_hp[name] is not None and hp < before_hp[name]:
                     tower_hit[name] = now
             if match_log:
-                match_log.state(elixir, hand, dict(towers.hp), units)
+                match_log.state(elixir, hand, dict(towers.hp), units, enemy_elixir=round(enemy_elixir.value, 1))
 
         ctx = tactics.Context(now=now, elixir=elixir, hand=hand, towers=dict(towers.hp),
+                              enemy_elixir=enemy_elixir.value, match_time=now - start,
                               enemies=[u for u in units if u["side"] == "enemy"], own=own,
                               own_seen=[u for u in units if u["side"] == "own"],
                       last_defend=last_defend, tower_hit=tower_hit)
