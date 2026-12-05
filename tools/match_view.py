@@ -19,6 +19,7 @@ from pathlib import Path
 from PIL import Image
 
 from crbot import arena_sim as A
+from crbot import tactics as T
 from tools import scene_from_log as SL
 from tools import sim_view as V
 
@@ -164,8 +165,16 @@ def observed(log):
         first = first or (2534 if kind == 1 else 4008)
         meta[str(k)] = dict(_meta(name.split("_")[0], name, level), max=int(first), r=1.0 if kind == 1 else 1.4, building=True, tower=kind)
         tower_uid[name], hp[name] = k, first
+    # 自分が出したカードは、bot が覚えている (出した場所から歩いた見積もり。傷ついて表示が出たら見えた位置。
+    # 一度見えたのに見えなくなったら倒された扱い)。同じ仕組み (tactics.OwnUnits) を記録に当て直して、盤面に出す
+    memory, acts, own_uid = T.OwnUnits(), [r for r in rows if r["type"] == "action" and r.get("ok")], {}
     own_tracks, next_own = [], 5000                      # [(uid, pos)]
     for r in states:
+        while acts and acts[0]["t"] <= r["t"]:
+            a_ = acts.pop(0)
+            if a_["card"] in T.CARDS and T.CARDS[a_["card"]].get("type") in ("troop", "building"):
+                memory.add(a_["card"], a_["tile"][0], a_["tile"][1], a_["t"])
+        memory.observe(r["t"], [u for u in r["units"] if u["side"] == "own" and u.get("pos") and not phantom(u, r["t"])])
         us = []
         for name, (x, y, kind) in TOWERS.items():
             if r["towers"].get(name) is not None:
@@ -195,6 +204,15 @@ def observed(log):
                 linked.append((uid, (x, y)))
             us.append([uid, round(x, 2), round(y, 2), meta[str(uid)]["max"], -1, 1])
         own_tracks = linked
+        us = [e for e in us if meta[str(e[0])]["name"] != "own_unit"]      # 名前の無い「味方」の印は出さず、覚えているカードで出す
+        for e in getattr(memory, "_field", []):
+            if memory._gone(e, r["t"]):
+                continue
+            uid = own_uid.setdefault(id(e), 3000 + len(own_uid))
+            if str(uid) not in meta:
+                meta[str(uid)] = _meta("own", e["name"], T.CARDS[e["name"]].get("level", 9))
+            x, y = memory._expected(e, r["t"])
+            us.append([uid, round(x, 2), round(y, 2), meta[str(uid)]["max"], -1, 0 if r["t"] - e["t"] < 1.0 else 1])
         frames.append({"t": round(r["t"] + START_OFFSET, 2), "u": us, "s": []})
     events = [{"t": round(r["t"] + START_OFFSET, 2), "type": "deploy", "side": "own", "name": r["card"], "count": 1,
                "level": SL.CARDS.get(r["card"], {}).get("level", 9), "col": r["tile"][0], "row": r["tile"][1]}

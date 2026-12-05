@@ -248,7 +248,8 @@ def run(cap, ctl, log=print, match_log=None):
                 if hp is not None and before_hp[name] is not None and hp < before_hp[name]:
                     tower_hit[name] = now
             if match_log:
-                match_log.state(elixir, hand, dict(towers.hp), units, enemy_elixir=round(enemy_elixir.value, 1))
+                match_log.state(elixir, hand, dict(towers.hp), units, enemy_elixir=round(enemy_elixir.value, 1),
+                                own_field=[[n, round(c, 2), round(r, 2)] for n, c, r in own.on_field(now)])   # 自分が出して、まだ場にいるとみなしているカード
 
         own.observe(now, [u for u in units if u["side"] == "own"])     # 自分のユニット・建物が今も場にいるか、画面で確かめる
         incoming = barrels.update(now, full, background, towers.hp)     # 樽が着地すると現れるゴブリン (仮の敵)
