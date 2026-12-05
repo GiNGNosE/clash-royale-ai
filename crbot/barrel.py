@@ -19,6 +19,8 @@ WINDOW = 48                 # 樽を探す窓の一辺 (半分の解像度の px
 FILL_MIN = 0.4              # 窓の中の「背景と違う木の色」の割合がこれ以上なら樽の候補 (実測: 樽 0.5〜0.57、ほか 0.28 以下)
 TRACK_SEC = 1.0             # 候補を覚えておく秒数
 MIN_SPAN = 0.15             # 速さを測るのに必要な、最初と最後の候補の時間差 (秒)
+HANDOVER_DIST = 3.5         # 着地点からこの距離の中に本物の敵が見えたら、仮のゴブリンを消す (タイル)
+HANDOVER_EARLY = 0.5        # 着地の見込みより少し早くても、本物が見えたら切り替える (秒)
 LINGER_SEC = 0.5            # 着地してゴブリンが動き出したあと、本物が見つかるまで仮のゴブリンを残す秒数
 ENEMY_KING = (9.0, 3.0)
 OWN_TARGETS = {"own_left": (3.5, 25.5), "own_right": (14.5, 25.5), "own_king": (9.0, 29.0)}
@@ -91,7 +93,7 @@ class BarrelWatch:
                 return None
         return run
 
-    def update(self, now, full_frame, background, towers):
+    def update(self, now, full_frame, background, towers, enemies=()):
         """今の画面を見て、これから現れるゴブリン (仮の敵) の一覧を返す。樽が無ければ空。"""
         hit = find(full_frame, background)
         self._seen = [s for s in self._seen if now - s[0] <= TRACK_SEC]
@@ -106,6 +108,12 @@ class BarrelWatch:
                 print(f"樽を検知: 着地点 {target}、ゴブリンが動き出すまで {self._incoming['at'] - now:.1f} 秒")
         inc = self._incoming
         if inc is None:
+            return []
+        # 着地して本物のゴブリンが画面に見え始めたら、仮のゴブリンは役目を終える (両方を数えると、敵が倍いることになる)
+        if now >= inc["at"] - WAKE_SEC - HANDOVER_EARLY and any(
+                ((u["pos"][0] - inc["pos"][0]) ** 2 + (u["pos"][1] - inc["pos"][1]) ** 2) ** 0.5 <= HANDOVER_DIST
+                for u in enemies if u.get("pos")):
+            self._incoming = None
             return []
         if now > inc["at"] + LINGER_SEC:
             self._incoming = None

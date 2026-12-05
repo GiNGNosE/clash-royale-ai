@@ -166,6 +166,9 @@ class TowerTracker:
                            # (跡地に立ったユニットのレベル表示は 1〜2 桁なので、それは拾わない)
     RESTORE_AFTER = 6      # 何回続けて読めたら元に戻すか
     CORRECT_AFTER = 4      # 今より大きい値がこの回数続けて読めたら採用する
+    BURST = 1500           # 一度に減りうる体力の上限 (大きな呪文 1 発ぶん)
+    RATE = 1200            # それに加えて、1 秒あたりに減りうる体力の上限
+    CONFIRM_SEC = 1.0      # これを超える減り方は、同じ値がこの秒数読め続けたら信じる
     SMALL = 10             # これ未満の値は読み違いを疑う
     SMALL_FROM = 400       # 直前の HP がこれ以下なら、小さな値も本物として受け入れる
 
@@ -174,6 +177,8 @@ class TowerTracker:
         self._pending = dict(self.hp)
         self._repeat = {name: 0 for name in REGIONS}
         self._missing = {name: None for name in REGIONS}     # 数字が消え始めた時刻 (見えていれば None)
+        self._since = {}                                      # いま続けて読めている値を、読み始めた時刻
+        self._at = {}                                         # 体力を最後に更新した時刻
 
     def update(self, full_frame, now=None):
         now = time.time() if now is None else now
@@ -208,6 +213,15 @@ class TowerTracker:
             self._repeat[name] = self._repeat[name] + 1 if value == self._pending[name] else 1
             self._pending[name] = value
             lower = self.hp[name] is None or value <= self.hp[name]
+            if self._repeat[name] == 1:
+                self._since[name] = now                    # この値を読み始めた時刻
+            # タワーの体力は、一瞬で何千も減ったりしない。あり得ないほど大きく減った値は、同じ値が CONFIRM_SEC 続くまで信じない
+            # (タワーの上を飛ぶユニットやエフェクトが数字に重なって、2534 を 24 と読むことがある)
+            sudden = (self.hp[name] is not None and lower
+                      and self.hp[name] - value > self.BURST + self.RATE * max(now - self._at.get(name, now), 0.0))
+            if sudden and now - self._since.get(name, now) < self.CONFIRM_SEC:
+                continue
             if self._repeat[name] >= (2 if lower else self.CORRECT_AFTER):
                 self.hp[name] = value
+                self._at[name] = now
         return dict(self.hp)
