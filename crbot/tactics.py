@@ -1187,7 +1187,8 @@ def lure(ctx):
     chasers = [u for u in threats if u["type"] not in ENEMY_TANKS and BRIDGE_ROW <= u["tile"][1] < LURE_LATEST_ROW]
     if not chasers:
         return None                      # まだ橋を渡っていないか、もうタワーに着いた。建物狙いの敵は釣れない
-    if ctx.ready("building") and ctx.own.buildings_alive(ctx.now) < MAX_BUILDINGS:
+    if (ctx.ready("building") and ctx.own.buildings_alive(ctx.now) < MAX_BUILDINGS
+            and any(u["type"] not in ENEMY_FLYING for u in chasers)):
         return None                      # 建物を置けるなら、その方が長く釣れる (pull_building に任せる)
     troops = [sn for sn in ctx.ready("troop") if CARDS[sn[1]]["cost"] <= threat + 1]
     if not troops:
