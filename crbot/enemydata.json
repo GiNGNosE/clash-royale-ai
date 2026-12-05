@@ -22,6 +22,7 @@
     "buildings_only": false
   },
   "goblin_brute": {
+    "spawned": true,
     "damage": 150,
     "hit_speed": 1.1,
     "splash": 0.0,

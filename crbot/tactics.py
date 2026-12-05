@@ -58,7 +58,6 @@ SUPPORT_MIN = 90              # 攻めの補助にするのは、補助として
 FRAGILE_HP = 300              # 1 体の体力がこれ未満のユニットは、攻めの補助としての価値を割り引く
 SPLASH_SUPPORT = 1.5          # 範囲攻撃のユニットの、攻めの補助としての価値に掛ける
 FLYING_SUPPORT_ROW = 19       # 飛んでいる速い補助は、盾役がこの row (橋の手前) まで進んでから付ける
-CATCHUP = 0.5                 # 速い補助が盾役に追い付いてよい地点。0.5 = 敵タワーまでの道のりの半分
                               # (1.0 にするとタワーに着くまで追い付かない = かなり後ろに置く)
 TIGHT_GAP = 1.0               # 盾役と近接ユニット (ゴブリンなど) の間隔。密着しているほど強い
 LOOSE_GAP = 3.0               # 盾役と遠距離ユニットの間隔。離しておくと一緒に巻き込まれにくい
@@ -92,10 +91,8 @@ QUIET_BACK_BONUS = 2.0        # 相手が仕掛けてきていないとき、後
 QUIET_BRIDGE_PENALTY = 0.5    # 同じく、橋前から急ぐ攻めの点数に掛ける
 PUSH_ELIXIR = 8               # 攻めを始めるエリクサー (盾の後に補助を出す余裕を残す)
 SPELL_MIN_RATIO = 0.8         # 呪文で消せる敵の脅威が、呪文のコストのこの割合以上なら撃つ
-TOWER_BONUS = 0.5             # 呪文の範囲に敵タワーも入るときに足す価値 (エリクサー換算)
 BRIDGE_ROW = 17               # 敵プリンセスタワーが残っているレーンで、一番前に置ける row (橋の手前)
 POCKET_ROW = 11               # 敵プリンセスタワーを倒したレーンで、一番前に置ける row (川の向こう 4 マス)
-MEET_ROWS = (17, 22)          # 補助がこの row の間に来たら、前に盾役を置く
 LEAK_ELIXIR = 10
 DEFEND_COOLDOWN = 1.5         # 同じレーンに守りを出してから、次を出すまでの秒数 (出した結果が画面に出るのを待つ)
 
@@ -109,14 +106,12 @@ ENEMY_SPEED = {k: v["speed"] for k, v in ENEMY.items()}
 ENEMY_TANKS = {k for k, v in ENEMY.items() if v["buildings_only"]}
 ENEMY_FLYING = {k for k, v in ENEMY.items() if v["flying"]}
 ENEMY_SPAWNERS = {"witch"}                                             # 歩きながら兵を出し続ける敵
-ENEMY_SPAWNED = {"goblin_brute"}                                        # カードではなく、建物から出てくる敵
-ENEMY_SPLASH = {k for k, v in ENEMY.items() if v.get("splash")}        # 範囲攻撃をする敵
+ENEMY_SPAWNED = {k for k, v in ENEMY.items() if v.get("spawned")}       # カードではなく、建物が壊れて出てくる敵
 ENEMY_BUILDINGS = {k for k, v in ENEMY.items() if v["speed"] == 0}     # 動かない敵 (小屋、墓石など)
 DEFEND_MIN_THREAT = 2.0       # 脅威の合計がこれ未満ならタワーに任せて何も出さない (初期値。結果から学ぶ)
 WEAK_TOWER_HP = 500           # 守るタワーの HP がこれ未満なら、小さな脅威でも守る
 STOP_ROW = 24.0               # 敵がこの row あたりでこちらのタワーを殴り始めて止まる
-SPELL_SPEED = {"fireball": 10.0, "arrows": 18.3}    # 呪文が飛ぶ速さ (タイル / 秒)
-INSTANT_SPELL_SPEED = 200.0   # 表に無い呪文 (ザップなど、その場に落ちる呪文) はほぼ一瞬で届くとみなす
+INSTANT_SPELL_SPEED = 200.0   # 飛ばずにその場に落ちる呪文 (性能表の speed が 0。ザップなど) はほぼ一瞬で届くとみなす
 SPELL_FROM = (8.5, 29.0)      # 呪文が飛んでくる元 (自分のキングタワー)
 CAST_DELAY = 0.35             # 決めてから呪文が飛び始めるまで (入力の遅れ)
 DEPLOY_DELAY = 1.3            # 決めてからユニットが動き出すまで (入力の遅れ + 出現時間 1 秒)
@@ -136,7 +131,6 @@ DUEL_TIME_COST = 0.1          # 守りが 1 秒長引くことの損 (エリク�
 DUEL_LEFT_COST = 2.0          # 倒しきれずに残った敵の脅威 1 あたりの損
 DUEL_ALIVE_GAIN = 0.3         # 生き残ったユニットの価値 (コストに対する割合)
 TOWER_DPS = 60                # プリンセスタワーが 1 秒に与えるダメージのおおよそ
-ACCEPT_CLEAR_SEC = 8.0        # タワー + 出してある守りで、敵をこの秒数以内に倒しきれるなら追加は出さない
 DEFENDER_LIFE = 8.0           # 守りに出したユニットを「まだ守っている」とみなす秒数
 PULL_TILE = {"left": (8, 21), "right": (9, 21)}   # 誘導用の建物を置く場所 (中央、川から 4 マス)
 ESCORT_ENGAGE_ROW = 18        # 盾役に付いて来た補助がこの row まで来たら (橋を渡りきったら) 補助を倒しに行く
@@ -151,6 +145,7 @@ LURE_AHEAD = 2                # 敵の進む先 (タワー側) へずらすマ�
 LURE_ROWS = (19, 23)          # 釣るユニットを置く row の範囲 (両方のタワーの射程が重なるあたり)
 LURE_ENGAGE_ROW = 20          # 敵がこの row まで来たら釣りに出る (これより手前だと、釣り場がタワーの射程の外になる)
 LURE_LATEST_ROW = 22          # 敵がこの row を過ぎたら、もうタワーを殴り始めるので釣れない
+PRESSURE_KEEP = 3             # 圧力カードを単体で出すとき、守りのカード 1 枚ぶんとして残すエリクサー
 PUNISH_KEEP = 3               # 攻められている最中に橋前攻めをするなら、守り用にこれだけエリクサーを残す
 REINFORCE_GUARD_ROW = 12      # 攻めの加勢で「相手の守り」と数えるのは、この row より奥 (敵タワーのまわり) にいる敵
 REINFORCE_KILL_SEC = 6.0      # 加勢に出すのは、相手の守りをこの秒数以内に倒せるカードだけ
@@ -165,7 +160,6 @@ RANGE_MARGIN = 1.0            # 射程ぎりぎりではなく、これだけ内
 HOME = (8.5, 27.0)            # 自分のキングタワーの前。遠距離はここへ向かう方向に下げて置く
 SWARM_SIZE = 3                # これ以上固まっていたら群れとみなして範囲呪文を考える
 QUIET_MAX_THREAT = 2.0        # 場の敵ユニットの脅威の合計がこれ未満なら「相手は仕掛けてきていない」
-SLOW_KILL_SEC = 25.0          # 敵を倒しきるのにこれより長くかかるカードは、守りの役に立たないとみなす
 ASSIST_MIN_ROW = 18           # 援護を出すのは、戦っている場所がこの row より手前 (自陣の中、タワーの射程が届くあたり) のときだけ
 ASSIST_RANGED_ROW = 22        # 遠距離の援護を置く一番前の row
 COUNTER_ROW = 10              # 敵ユニットがこの row より手前に出てきていたら「こちらへ向かってきている」
@@ -252,6 +246,12 @@ def opening(ctx):
     """試合開始直後か。相手がまだ何も出していないうちは、こちらから高いカードで攻めを始めない
     (相手が先に動いたら、その時点で開始直後の扱いは終わり)。"""
     return ctx.match_time < OPENING_SEC and not attackers(ctx)
+
+
+def lane_guard(ctx, lane):
+    """lane の敵陣側に残っている相手の守り (ユニットと建物) の大きさ。エリクサー換算。"""
+    return sum(max(ENEMY_THREAT.get(u["type"], 2.0), ENEMY[u["type"]].get("cost", 0) if u["type"] in ENEMY else 0)
+               for u in ctx.enemies if lane_of(u["tile"][0]) == lane and u["tile"][1] <= RIVER_ROW)
 
 
 def bridge_tile(name, lane, front):
@@ -351,15 +351,6 @@ def kill_time(name, targets):
     # 範囲攻撃 (ウィザード、バルキリーなど) は固まった敵をまとめて殴れるので、一番硬い 1 体ぶんの回数で済むとみなす
     hits = max(each) if c.get("splash") and each else sum(each)
     return hits * c["hit_speed"] / c["count"]
-
-
-def clear_dps(name, targets):
-    """カード name が敵 targets を相手にしたときの実質の火力 (敵の体力の合計 / 倒しきる秒数)。
-    範囲攻撃のカードは、敵が多いほど 1 回で削る量が増えるので大きくなる。攻撃が届かなければ 0。"""
-    secs = kill_time(name, targets)
-    if not targets or secs == float("inf"):
-        return 0.0
-    return max(sum(ENEMY_HP.get(u["type"], 600) for u in targets) / max(secs, 0.1), CARDS[name]["dps"])
 
 
 def duel(names, enemies, tower_dps=None):
@@ -517,7 +508,7 @@ def shredded(name, ctx, lane, from_row=None):
 def spell_flight(name, col, row):
     """呪文 name を (col, row) に撃つと決めてから着弾するまでの秒数。"""
     dist = ((col - SPELL_FROM[0]) ** 2 + (row - SPELL_FROM[1]) ** 2) ** 0.5
-    return CAST_DELAY + dist / SPELL_SPEED.get(name, INSTANT_SPELL_SPEED)
+    return CAST_DELAY + dist / (CARDS[name].get("speed") or INSTANT_SPELL_SPEED)
 
 
 def lead(u, name):
@@ -597,10 +588,6 @@ class OwnUnits:
     def note_building(self, name, now):
         self._buildings = getattr(self, "_buildings", []) + [(name, now)]
 
-    def building_alive(self, now):
-        """自分の建物がまだ残っているとみなせるか (置いてから寿命の秒数以内)。"""
-        return any(now - t < CARDS[n].get("lifetime", 30) for n, t in getattr(self, "_buildings", []))
-
     def buildings_alive(self, now):
         """まだ残っているとみなせる自分の建物の数。"""
         return sum(now - t < CARDS[n].get("lifetime", 30) for n, t in getattr(self, "_buildings", []))
@@ -608,10 +595,6 @@ class OwnUnits:
     def last_building(self, now):
         """最後に建物を置いてからの秒数 (置いていなければ None)。"""
         times = [now - t for _, t in getattr(self, "_buildings", [])]
-        return min(times) if times else None
-
-    def last_in_lane(self, lane, now):
-        times = [now - t for _, col, _, t in self._units if lane_of(col) == lane]
         return min(times) if times else None
 
 
@@ -727,7 +710,8 @@ class Proposal:
 
 
 def spell_finisher(ctx):
-    spells = sorted(ctx.ready("spell"), key=lambda sn: sn[1] != "fireball")   # ファイアボールが先 (着弾が遅い)
+    # 着弾が遅い呪文から先に撃つ (同時に当たるように)
+    spells = sorted(ctx.ready("spell"), key=lambda sn: -spell_flight(sn[1], *KING_TILE))
     targets = [("enemy_king", KING_TILE)] + [(f"enemy_{lane}", PRINCESS_TILE[lane])
                                              for lane in ("left", "right")]
     for name, tile in targets:
@@ -1040,7 +1024,7 @@ def tank_push(ctx):
     quiet = board_quiet(ctx)
     if not quiet:
         return None                          # 敵の攻めが迫っているのに後ろからゆっくり出すのは無意味。守りを優先する
-    return Proposal("tank_push", WEIGHTS["tank_push"] * tank_fit(name) * (QUIET_BACK_BONUS if quiet else 1.0),
+    return Proposal("tank_push", WEIGHTS["tank_push"] * tank_fit(name) * QUIET_BACK_BONUS,
                     f"エリクサー {ctx.elixir}。{name} (体力 {CARDS[name]['hp']}) はデッキのほぼ全ユニットの盾になれる。"
                     f"{'相手が仕掛けてきていないので、' if quiet else ''}ケツからの展開: {lane} レーンの一番後ろから出して、"
                     f"橋に着くまでに補助を出すエリクサーを貯める",
@@ -1050,18 +1034,23 @@ def tank_push(ctx):
 def pressure_push(ctx):
     """単体でも圧力になるカード (足が速い / 建物へまっすぐ向かう、火力があり処理に手間がかかる) を橋前から出す。
 
-    こういう攻めが通るのは、相手がエリクサーを使い切った直後 (punish が受け持つ)。相手のエリクサーが
-    分からない・残っているときは、自分のエリクサーが満タンで溢れるときだけ出す (待っていても得をしないので)。
-    相手のユニットが近くにいない、同じカードがまだ場にいない、が条件。
+    一番通るのは相手がエリクサーを使い切った直後 (punish が受け持つ)。それ以外でも、こちらの陣地に敵がおらず、
+    出した後に守りのカード 1 枚ぶんのエリクサーが残るなら出す: こういうカードは相手に守りを強いるので、
+    出し続けること自体が圧力になる。同じカードがまだ場にいない、置く場所の近くに敵がいない、も条件。
     """
-    if ctx.elixir < LEAK_ELIXIR or opening(ctx):
+    if opening(ctx):
         return None
+    if any(u["tile"][1] >= RIVER_ROW for u in attackers(ctx)):
+        return None                          # こちらの陣地に敵がいる間は守りが先 (攻め返すのは counter_pressure / punish)
+    # 出した後に、守りのカード 1 枚ぶん (PRESSURE_KEEP) のエリクサーが残るカードだけ
     cards = [(s, n) for s, n in ctx.ready_offense("troop")
-             if lone_pressure(n) >= PRESSURE_MIN and not is_soaker(n)]
+             if lone_pressure(n) >= PRESSURE_MIN and not is_soaker(n) and ctx.elixir - CARDS[n]["cost"] >= PRESSURE_KEEP]
     if not cards:
         return None
     slot, name = max(cards, key=lambda sn: lone_pressure(sn[1]))
-    lane = ctx.push_lane()
+    # 相手の守り (敵陣に残っているユニットや建物) が少ない側から出す
+    lanes = [ln for ln in ("left", "right") if ctx.towers.get(f"enemy_{ln}") != 0] or [ctx.push_lane()]
+    lane = min(lanes, key=lambda ln: (lane_guard(ctx, ln), ln != ctx.push_lane()))
     front = front_row(ctx, lane)
     if enemy_near(ctx, LANE_COL[lane], front) or any(real_name(n) == real_name(name) for n, _, _ in ctx.own.active(ctx.now)):
         return None
@@ -1178,10 +1167,10 @@ def spell_value(ctx):
                           if ((tc - aim[0]) ** 2 + (tr - aim[1]) ** 2) ** 0.5 <= spell["radius"]
                           and (ctx.towers.get(f"enemy_{lane}") or 0) > 0), None)
             if tower:
-                value += TOWER_BONUS
+                value += learning.TOWER_HIT_VALUE
             # これまでの実績で割り引く: 敵の種類ごとに、見込みの何割を実際に倒せているかを掛ける
             expected = sum(ENEMY_THREAT.get(u["type"], 2.0) * learning.spell(name, u["type"], LEARNED)["value_ratio"]
-                           for u, _ in killed) + (TOWER_BONUS if tower else 0)
+                           for u, _ in killed) + (learning.TOWER_HIT_VALUE if tower else 0)
             if expected < spell["cost"] * SPELL_MIN_RATIO:
                 continue
             score = WEIGHTS["spell_value"] * expected / spell["cost"]
@@ -1259,9 +1248,11 @@ def pull_building(ctx):
 
 
 def build(ctx):
-    """相手が仕掛けてきておらずエリクサーに余裕があるとき、建物を中央寄りに置いておく。"""
+    """相手が仕掛けてきておらず、エリクサーが満タンで溢れるときに、建物を中央寄りに置いておく。
+    敵がいないのに置いた建物は、何も受けないまま寿命が減るだけなので、溢れるとき以外は先置きしない
+    (建物は、相手の攻めが来てから pull_building で置く)。"""
     buildings = ctx.ready_offense("building")
-    if not buildings or ctx.elixir < BUILD_ELIXIR or not board_quiet(ctx):
+    if not buildings or ctx.elixir < LEAK_ELIXIR or opening(ctx) or not board_quiet(ctx):
         return None
     alive = ctx.own.buildings_alive(ctx.now)
     # 1 つ目は余裕があれば置く。2 つ目は、エリクサーが満タンで手札に建物が残っているときだけ
@@ -1525,8 +1516,7 @@ def punish(ctx):
     for lane in ("left", "right"):
         if ctx.towers.get(f"enemy_{lane}") == 0:
             continue                                     # もう倒したタワーの側には出さない
-        guard[lane] = sum(max(ENEMY_THREAT.get(u["type"], 2.0), ENEMY[u["type"]].get("cost", 0) if u["type"] in ENEMY else 0)
-                          for u in ctx.enemies if lane_of(u["tile"][0]) == lane and u["tile"][1] <= RIVER_ROW)
+        guard[lane] = lane_guard(ctx, lane)
     lanes = [ln for ln in guard if not enemy_near(ctx, LANE_COL[ln], front_row(ctx, ln))]
     if not lanes:
         return None

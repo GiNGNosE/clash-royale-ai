@@ -79,7 +79,7 @@ ENEMY_LEVEL_INDEX = 2
 ENEMY_DEFAULTS = {
     "unknown": {"damage": 100, "hit_speed": 1.2, "splash": 0.0, "range": 1.2, "hits_air": True, "threat": 2.0, "hp": 600, "speed": 1.0, "count": 1, "flying": False, "buildings_only": False},
     "goblin_cage": {"cost": 4, "threat": 0.0, "hp": 700, "speed": 0.0, "count": 1, "flying": False, "buildings_only": False},
-    "goblin_brute": {"damage": 150, "hit_speed": 1.1, "splash": 0.0, "range": 1.2, "hits_air": False, "threat": 2.0, "hp": 900, "speed": 1.0, "count": 1, "flying": False, "buildings_only": False},
+    "goblin_brute": {"spawned": True, "damage": 150, "hit_speed": 1.1, "splash": 0.0, "range": 1.2, "hits_air": False, "threat": 2.0, "hp": 900, "speed": 1.0, "count": 1, "flying": False, "buildings_only": False},
     "tombstone": {"cost": 3, "threat": 0.0, "hp": 500, "speed": 0.0, "count": 1, "flying": False, "buildings_only": False},
     "cannon": {"cost": 3, "threat": 0.0, "hp": 500, "speed": 0.0, "count": 1, "flying": False, "buildings_only": False},
     "goblin_hut": {"cost": 4, "threat": 0.0, "hp": 800, "speed": 0.0, "count": 1, "flying": False, "buildings_only": False},
@@ -123,6 +123,8 @@ def main():
                 "type": "spell", "cost": COSTS[key], "level": level, "damage": damage,
                 "tower_damage": round(damage * (100 + p["crown_tower_damage_percent"]) / 100),
                 "radius": p["radius"] / 1000,
+                # 呪文が飛ぶ速さ (タイル / 秒)。飛ばずにその場に落ちる呪文 (ザップなど) は 0
+                "speed": (p.get("speed") or 0) / 60 if name in {u["name"] for u in data["projectile"]} else 0.0,
             }
             continue
         c = chars[name]

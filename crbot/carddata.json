@@ -104,7 +104,8 @@
     "level": 3,
     "damage": 174,
     "tower_damage": 52,
-    "radius": 1.4
+    "radius": 1.4,
+    "speed": 18.333333333333332
   },
   "goblin_hut": {
     "type": "building",
@@ -221,7 +222,8 @@
     "level": 3,
     "damage": 325,
     "tower_damage": 98,
-    "radius": 2.5
+    "radius": 2.5,
+    "speed": 10.0
   },
   "wizard": {
     "type": "troop",
@@ -325,7 +327,8 @@
     "level": 6,
     "damage": 120,
     "tower_damage": 36,
-    "radius": 2.5
+    "radius": 2.5,
+    "speed": 0.0
   },
   "barbarians": {
     "type": "troop",
