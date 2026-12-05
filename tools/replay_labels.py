@@ -15,15 +15,16 @@ from PIL import Image
 
 SLOTS = [(150, 270), (294, 414), (434, 554), (576, 700)]    # 相手の手札 4 枚の横の範囲 (リプレイ画面の座標)
 Y0, Y1 = 186, 330
-W, H = 24, 30               # 比べるときの大きさ
+W, H = 48, 60               # 比べるときの大きさ (小さすぎると、似た構図のカードを取り違える)
 DECK_SCORE = 0.65           # 色つきで映っているとき、この一致度以上なら相手のデッキのカードとみなす
 DECK_FRAMES = 3             # 同じカードがこの枚数以上の画面でそう読めたらデッキに入れる
-SLOT_SCORE = 0.6            # この試合の見本 8 枚と比べるときの、一致度の下限 (灰色表示でも読める)
-SAME_CARD = 0.8             # 手札の絵どうしがこれ以上似ていたら同じカード
+SLOT_SCORE = 0.55           # スロットの輪郭が見本とこれ以上似ていたら、そのカード
+SAME_CARD = 0.75            # 手札の絵の輪郭どうしがこれ以上似ていたら同じ表示
 MIN_SHOTS = 10              # これより少ない枚数しか映らなかった絵は、入れ替わり途中の絵として捨てる
 MAX_GROUPS = 16             # まとめた絵の数の上限 (8 枚それぞれに色つきと灰色がある)
 NAME_SCORE = 0.5            # 公開の絵との一致度がこれ未満なら、名前は付けない (仮の名前にする)
-SAME_ART = 0.9              # 見本どうしがこれ以上似ていたら、同じカードの別名とみなす
+MIN_CARD_SHOTS = 40         # まとめたあと、これより映った枚数の少ないものはカードとみなさない
+SAME_ART = 0.55             # 輪郭がこれ以上似ていたら、同じカードの表示違い (別のカードどうしは 0.4 以下だった)
 STABLE = 3                  # スロットの読みが、この枚数続けて同じなら確定
 
 
@@ -34,6 +35,16 @@ def _norm(a):
 
 
 _LIB = {}
+
+
+def _edges(v):
+    """手札の絵 (明るさ) を輪郭の強さに直す。色つき・灰色・半分だけ色つきのどの表示でも、同じカードなら輪郭は同じ。
+    下のコスト表示と縁は除く。"""
+    a = np.asarray(v, dtype=np.float32).reshape(H, W)
+    gy, gx = np.zeros_like(a), np.zeros_like(a)
+    gy[1:-1] = a[2:] - a[:-2]
+    gx[:, 1:-1] = a[:, 2:] - a[:, :-2]
+    return _norm(np.sqrt(gx * gx + gy * gy)[4:-12, 4:-4]).ravel()
 
 
 def library(aspect=None, folder="data/card_art"):
@@ -106,28 +117,49 @@ def plays_from(vecs, deck=None):
     こうすると、色つき・灰色のどちらの表示でも同じ試合の画面どうしで比べられ、別のカードと取り違えにくい。
     名前の分からないカードは card_1 のような仮の名前のまま残す (いつ何かを出したかは分かるので、ほかのカードの名前付けの邪魔をしない)。"""
     lib = library()
-    groups = []                                   # [{"sum": 絵の合計, "n": 枚数}]
+    groups = []                                   # [{"sum": 輪郭の合計, "img": 絵の合計, "n": 枚数}]
     for _, slots in vecs[::2]:
         for v in slots:
-            best = max(groups, key=lambda g: float(_norm(g["sum"]) @ v), default=None)
-            if best is not None and float(_norm(best["sum"]) @ v) >= SAME_CARD:
-                best["sum"] = best["sum"] + v
+            e = _edges(v)
+            best = max(groups, key=lambda g: float(_norm(g["sum"]) @ e), default=None)
+            if best is not None and float(_norm(best["sum"]) @ e) >= SAME_CARD:
+                best["sum"] = best["sum"] + e
+                best["img"] = best["img"] + v
                 best["n"] += 1
             else:
-                groups.append({"sum": v.astype(np.float32).copy(), "n": 1})
+                groups.append({"sum": e.copy(), "img": v.astype(np.float32).copy(), "n": 1})
     groups = [g for g in sorted(groups, key=lambda g: -g["n"]) if g["n"] >= MIN_SHOTS][:MAX_GROUPS]
-    templates, names = [], []
-    for k, g in enumerate(groups):
+    # 同じカードの表示違い (エリクサーが足りず灰色、たまる途中で半分だけ色つき) は輪郭が同じなので、1 枚のカードにまとめる
+    cards = []                                    # [{"t": [輪郭の見本, ...], "img": 絵, "n": 枚数}]。大きいまとまりから順に
+    for g in groups:
         t = _norm(g["sum"])
-        score, name = _best(t, lib, [n for n in deck if n in lib] if deck else lib)
-        templates.append(t)
-        names.append(name if score >= NAME_SCORE else f"card_{k + 1}")
+        home = next((c for c in cards if max(float(u @ t) for u in c["t"]) >= SAME_ART), None)
+        if home is None:
+            cards.append({"t": [t], "img": _norm(g["img"]), "n": g["n"]})
+        else:
+            home["t"].append(t)
+            home["n"] += g["n"]
+    cards = [c for c in cards if c["n"] >= MIN_CARD_SHOTS][:8]
+    # 名前付け: 公開の絵との一致度が高い組み合わせから順に、1 つの名前は 1 枚のカードにだけ付ける
+    pool = [n for n in deck if n in lib] if deck else list(lib)
+    with np.errstate(all="ignore"):
+        pairs = sorted(((float((lib[n] @ c["img"]).max()), k, n) for k, c in enumerate(cards) for n in pool), reverse=True)
+    given = {}
+    for score, k, n in pairs:
+        if score >= NAME_SCORE and k not in given and n not in given.values():
+            given[k] = n
+    templates, names = [], []
+    for k, c in enumerate(cards):
+        for t in c["t"]:
+            templates.append(t)
+            names.append(given.get(k, f"card_{k + 1}"))
     found = list(dict.fromkeys(names))
     # 各スロットを見本と比べて読む。絵が別のカードに入れ替わった時刻が、前のカードを出した時刻
     plays, state = [], [{"card": None, "cand": None, "n": 0, "gone": 0.0} for _ in SLOTS]
     for t, slots in vecs:
         for st, v in zip(state, slots):
-            score, k = max(((float(u @ v), k) for k, u in enumerate(templates)), default=(0.0, None))
+            e = _edges(v)
+            score, k = max(((float(u @ e), k) for k, u in enumerate(templates)), default=(0.0, None))
             name = names[k] if k is not None and score >= SLOT_SCORE else None
             if name == st["cand"]:
                 st["n"] += 1

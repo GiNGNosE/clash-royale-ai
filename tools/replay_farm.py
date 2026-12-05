@@ -1,6 +1,6 @@
 """バトル履歴のリプレイを順番に再生して、識別器の学習素材 (replays/*.npz) を集める。
 
-    .venv/bin/python -m tools.replay_farm [本数] [何件目から]
+    .venv/bin/python -m tools.replay_farm [本数]
 
 メイン画面 → メニュー → バトル履歴 と進み、1 件ずつ「みる」を押して等倍で再生し、tools/replay_watch で記録する。
 相手のデッキは、バトル履歴の画面に並んでいる絵から読む。画面が想定どおりでないときは、何も押さずに止まる。
@@ -23,7 +23,9 @@ MENU_XY, HISTORY_XY, OK_XY = (984, 294), (645, 222), (540, 1995)
 WATCH_X = 909                  # 「みる」ボタンの横位置
 WATCH_Y0 = 1177                # 1 件目の「みる」ボタンの縦位置 (相手のデッキの位置はここからの相対)
 DECK_SCORE = 0.62              # バトル履歴の絵がこの一致度以上なら、相手のデッキのカードとして使う
-SAME_ENTRY = 0.9               # 対戦の特徴がこれ以上似ていたら、同じ対戦 (もう見た)
+SAME_ENTRY = 0.8               # 相手の名前の形がこれ以上似ていたら、同じ対戦 (別の名前どうしは 0.55 以下だった)
+FULLY_VISIBLE_Y = 1100         # 「みる」ボタンがこれより下にある件だけ、名前まで全部見えている
+SEEN = Path("replays/seen.npy")
 MAX_SEC = 330.0                # 1 本の再生を待つ上限 (延長戦まで入る長さ)
 
 
@@ -54,7 +56,7 @@ def deck_at(full, button_y):
     return [name for name, score in R.deck_from_history(shifted, 0) if score >= DECK_SCORE]
 
 
-def main(count, first):
+def main(count):
     Path("replays").mkdir(exist_ok=True)
     done = len(list(Path("replays").glob("r*.npz")))
     with Capture() as cap:
@@ -67,17 +69,23 @@ def main(count, first):
         time.sleep(1.5)
         tap(*HISTORY_XY)
         time.sleep(2.5)
-        seen, watched, stuck = [], 0, 0
+        seen = list(np.load(SEEN)) if SEEN.exists() else []     # これまでに記録した対戦 (同じ試合を二度見ない)
+        watched, stuck = 0, 0
         while watched < count:
             full = cap.full_frame()
             buttons = watch_buttons(full)
             if not buttons:
                 print("バトル履歴の「みる」ボタンが見つからないので止めます")
                 return
-            y = buttons[0]
+            visible = [b for b in buttons if b >= FULLY_VISIBLE_Y]      # 上の端で隠れかけている件は使わない
+            if not visible:
+                swipe_up(-200)
+                time.sleep(1.5)
+                continue
+            y = visible[0]
             sig = _entry(full, y)
-            if any(float(sig @ s) > SAME_ENTRY for s in seen):       # もう見た対戦: 次の件を一番上へ送る
-                swipe_up(buttons[1] - buttons[0] if len(buttons) > 1 else 583)
+            if any(float(sig @ s) > SAME_ENTRY for s in seen):       # もう見た対戦: 次の件へ送る
+                swipe_up(300)
                 time.sleep(1.5)
                 stuck += 1
                 if stuck > 40:
@@ -86,8 +94,7 @@ def main(count, first):
                 continue
             stuck = 0
             seen.append(sig)
-            if len(seen) <= first:                                    # 最初の first 件は飛ばす (前に記録したもの)
-                continue
+            np.save(SEEN, np.array(seen))
             deck = deck_at(full, y)
             done += 1
             watched += 1
@@ -96,17 +103,22 @@ def main(count, first):
             tap(WATCH_X, y)
             time.sleep(4.0)                                # 読み込みと開始の演出
             watch(out, MAX_SEC, deck=deck, cap=cap)
-            time.sleep(1.0)
-            tap(*OK_XY)                                    # 結果の表示を閉じる → バトル履歴へ戻る
-            time.sleep(2.5)
+            for _ in range(12):                            # 結果の表示を閉じる → バトル履歴へ戻る (演出が終わるまで押し直す)
+                time.sleep(2.0)
+                if watch_buttons(cap.full_frame()):
+                    break
+                tap(*OK_XY)
 
 
 def _entry(full, button_y):
-    """「みる」ボタンが button_y にある対戦を見分けるための特徴 (相手の名前とトロフィーのあたりの絵)。"""
-    part = np.asarray(Image.fromarray(full[button_y - 450:button_y - 320, 560:1000]).convert("L").resize((44, 13)), dtype=np.float32)
-    part -= part.mean()
-    return (part / (np.linalg.norm(part) + 1e-6)).ravel()
+    """「みる」ボタンが button_y にある対戦を見分けるための特徴: 相手の名前の文字 (ピンク色) の形。"""
+    part = full[button_y - 442:button_y - 392, 590:1000].astype(int)
+    r, g, b = part[..., 0], part[..., 1], part[..., 2]
+    ink = (r > 190) & (g < 110) & (b > 100)
+    a = np.asarray(Image.fromarray((ink * 255).astype(np.uint8)).resize((164, 20)), dtype=np.float32)
+    a -= a.mean()
+    return (a / (np.linalg.norm(a) + 1e-6)).ravel()
 
 
 if __name__ == "__main__":
-    main(int(sys.argv[1]) if len(sys.argv) > 1 else 3, int(sys.argv[2]) if len(sys.argv) > 2 else 0)
+    main(int(sys.argv[1]) if len(sys.argv) > 1 else 3)
