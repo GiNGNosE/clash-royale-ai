@@ -120,6 +120,33 @@ def _defense_outcome(ep, towers_now, now):
             "tower_damage": damage, "duration": round(now - ep["start"], 1)}
 
 
+class Laps:
+    """判断 1 周の中の、段階ごとの所要時間を集める (どこで遅れているかを調べるため)。"""
+
+    def __init__(self):
+        self.total, self.count, self.worst, self._t = {}, 0, {}, None
+
+    def start(self):
+        self._t = time.perf_counter()
+        self.count += 1
+
+    def lap(self, name):
+        now = time.perf_counter()
+        dt = now - self._t
+        self.total[name] = self.total.get(name, 0.0) + dt
+        self.worst[name] = max(self.worst.get(name, 0.0), dt)
+        self._t = now
+
+    def report(self):
+        if not self.count:
+            return "計測なし"
+        whole = sum(self.total.values())
+        lines = [f"判断 1 周の内訳 ({self.count} 周、1 周の平均 {whole / self.count * 1000:.0f} ms = 1 秒に {self.count / max(whole, 1e-9):.1f} 回):"]
+        for name, t in sorted(self.total.items(), key=lambda kv: -kv[1]):
+            lines.append(f"  {name}: 平均 {t / self.count * 1000:.1f} ms、最大 {self.worst[name] * 1000:.0f} ms ({t / whole * 100:.0f}%)")
+        return "\n".join(lines)
+
+
 def run(cap, ctl, log=print, match_log=None):
     """1 試合ぶん回す。出した回数と、出せなかった回数を返す。"""
     if menu.is_replay(cap.full_frame()):
@@ -134,6 +161,7 @@ def run(cap, ctl, log=print, match_log=None):
     tower_hit = {}
     next_log = 0.0
     loops, loop_time = 0, 0.0
+    laps = Laps()
     last_elixir = 0
     pending_spells = []      # 撃った呪文のうち、結果をまだ確かめていないもの
     defenses = {}            # レーン → 進行中の防衛 (敵が自陣に入ってから消えるまで)
@@ -154,6 +182,7 @@ def run(cap, ctl, log=print, match_log=None):
         frame_dir = Path(FRAME_DIR) / time.strftime("%Y%m%d-%H%M%S")
         frame_dir.mkdir(parents=True, exist_ok=True)
     while True:
+        laps.start()
         elixir = read_elixir(cap.frame)
         now = time.time()
         # 対戦中は残り時間の表示などで画面が必ず動く。新しい絵が届かないなら、取り込みの接続が切れている
@@ -162,6 +191,7 @@ def run(cap, ctl, log=print, match_log=None):
         elif now - frame_time > STALL_SEC:
             raise ConnectionError(f"画面の取り込みが {STALL_SEC:.0f} 秒止まっています")
         hand = read_hand(cap.frame)
+        laps.lap("エリクサーと手札を読む")
         if selected is not None and hand[selected[0]][0] is None and elixir is not None:
             # 先に選んであるカードは少し持ち上がって表示されるので、絵が読めないことがある。選んだときの名前で補う
             hand[selected[0]] = [selected[1], elixir >= tactics.CARDS[selected[1]]["cost"]]
@@ -191,10 +221,12 @@ def run(cap, ctl, log=print, match_log=None):
         last_elixir = elixir
         last_seen = now
         full = cap.full_frame()
+        laps.lap("画面を取り込む")
         background.update(now, full, last_units)
         settled = [(t["pos"][0] + t["vel"][0] * (now - t["seen"]), t["pos"][1] + t["vel"][1] * (now - t["seen"]))
                    for i, t in enemy_tracker._tracks.items() if i in beliefs.frozen_ids(enemy_squads)]
         units = last_units = find_units(full, background, settled=settled)
+        laps.lap("ユニットを探して見た目を判定")
         if frame_dir and now >= next_frame:
             next_frame = now + FRAME_EVERY_SEC
             from PIL import Image
@@ -204,10 +236,12 @@ def run(cap, ctl, log=print, match_log=None):
         enemy_levels.update(full, enemies)
         enemy_squads.update(now, enemies, enemy_tracker)
         beliefs.update(now, enemies, enemy_tracker, enemy_squads, enemy_levels)
+        laps.lap("追跡・レベル・組・手がかりの掛け合わせ")
         enemy_levels.settle(enemies, enemy_tracker)
         planner.legalise(enemies, towers.hp)            # あり得ない位置 (川の中、タワーの上) は、ここで直してから先へ渡す     # 種類ごとのレベルを覚えて使い回す。レベルと合わない判定は直す
         enemy_elixir.update(now, enemies, elixir if played == 0 else None)
         unknown_units.observe(now, enemies, full, background)
+        laps.lap("不明なコマの記録")
         # 防衛の区切り: レーンの自陣に敵が入ったら始め、いなくなって少し経ったら結果をまとめる
         for lane in ("left", "right"):
             threats = _lane_threats(enemies, lane)
@@ -279,6 +313,7 @@ def run(cap, ctl, log=print, match_log=None):
                 log(f"盤面の記憶でエラー: {e!r}。見積もりに切り替えます")
             own.world = None     # 自分のユニット・建物が今も場にいるか、画面で確かめる
         incoming = barrels.update(now, full, background, towers.hp, enemies)
+        laps.lap("タワー・味方の読み取り・盤面の記憶・樽")
         while barrels.events and match_log:               # 樽を検知した時刻と、そのときの手札・エリクサーを記録に残す (反応できたかをあとで調べる)
             ev = barrels.events.pop(0)
             match_log._write("barrel", target=ev["target"], lands_in=ev["lands_in"], elixir=elixir, hand=[n for n, _ in hand])     # 樽が着地すると現れるゴブリン (仮の敵)
@@ -288,6 +323,7 @@ def run(cap, ctl, log=print, match_log=None):
                               own_seen=[u for u in units if u["side"] == "own"],
                       last_defend=last_defend, tower_hit=tower_hit)
         choice, candidates = tactics.decide(ctx)
+        laps.lap("何を出すかの判断 (模擬戦を含む)")
         loops, loop_time = loops + 1, loop_time + (time.time() - now)
         if choice is None:
             # 今は出せるものが無い: 「エリクサーが足りていたら何を出すか」を調べて、そのカードを先に選んでおく。
@@ -301,6 +337,7 @@ def run(cap, ctl, log=print, match_log=None):
                     if selected != (slot, name):
                         ctl.tap(*card_xy(slot))
                         selected = (slot, name)
+                laps.lap("先に選ぶカードの判断 (模擬戦を含む)")
             time.sleep(0.01)
             continue
 
@@ -347,8 +384,7 @@ def run(cap, ctl, log=print, match_log=None):
     found = unknown_units.finish()
     if found:
         print(found, flush=True)     # 見分けられないコマがいた。写真を見て tools/unit_samples.py で名前を付ける
-    if loops:
-        log(f"判断 1 周の平均 {loop_time / loops * 1000:.0f} ms ({loops} 周)")
+    print(laps.report(), flush=True)
     return played, failed
 
 
