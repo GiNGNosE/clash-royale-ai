@@ -24,6 +24,9 @@ INNER_DX, INNER_DY = (BOX_W - INNER_W) // 2, (BOX_H - INNER_H) // 2
 RING_MIN = 0.68        # 外枠 (数字部分を除く) のうち四角の色が占める割合の下限 (半分の解像度で探すぶん、少し緩めてある)
 DIGIT_MIN = 0.18       # 数字部分のうち白が占める割合の下限
 DIGIT_MAX = 0.75
+WIDE_FILL = 0.70       # 2 桁の四角: 四角ぜんたいのうち「枠の色か数字の白」が占める割合の下限 (実測: 味方のレベル 10 で 0.75)
+WIDE_COLOR = 0.30      # 同じく、枠の色の割合の下限 (実測 0.40)
+WIDE_WHITE = (0.28, 0.60)   # 同じく、数字の白の割合の範囲 (実測 0.35)
 NEAR = 16              # これより近い候補は同じ四角とみなす (px)
 
 FEET_DY = 75           # 四角の下端から、ユニットの足元までのおおよその距離 (px)
@@ -77,7 +80,14 @@ def _find_boxes(color, white):
     ring = (outer - inner_color) / (4.0 * (bw * bh - iw * ih))
     digit = inner_white / (4.0 * iw * ih)
     ok = (ring >= RING_MIN) & (digit >= DIGIT_MIN) & (digit <= DIGIT_MAX)
-    ys, xs = np.nonzero(ok)
+    # 2 桁のレベル (10 以上): 数字 2 つが四角いっぱいに広がるので、「色の枠の中に数字 1 つ」の形にならない。
+    # 四角ぜんたいが「枠の色か数字の白」でほぼ埋まり、その両方がそれなりにあることで見つける
+    area = 4.0 * bw * bh
+    outer_white = _box_sums(white, bw, bh)[:h, :w] / area
+    outer_color = outer / area
+    wide = (outer_color + outer_white >= WIDE_FILL) & (outer_color >= WIDE_COLOR) & (outer_white >= WIDE_WHITE[0]) & (outer_white <= WIDE_WHITE[1])
+    ring = np.where(ok, ring, np.where(wide, (outer_color + outer_white) * 0.5 - 2.0, 0.0))  # 1 桁の形を優先。2 桁の候補は点数を負にして印を付ける
+    ys, xs = np.nonzero(ok | wide)
     order = np.argsort(-ring[ys, xs])
     found = []
     for i in order:
@@ -311,8 +321,10 @@ def find_units(full_frame, background=None, classify=True):
     units = []
     # 金色の数字は敵の四角だけで数える (自分の側まで広げると、敵キングタワーの飾りなどを自分のユニットと見間違える)
     for side, color, digits in (("enemy", red, gold), ("own", blue, white)):
-        for x, y, _ in _find_boxes(color, digits):
+        for x, y, score in _find_boxes(color, digits):
             cx, cy = x + BOX_W // 2, y + BOX_H // 2 + ARENA_Y0
+            if score < 0 and levels.read(full_frame, cx, cy, side) is None:
+                continue        # 2 桁の候補は条件がゆるいので、実際に数字が読めたものだけ使う
             feet_y = cy + BOX_H // 2 + FEET_DY
             pos = pixel_to_pos(cx, feet_y)
             u = {"side": side, "type": "unknown", "x": cx, "y": cy,

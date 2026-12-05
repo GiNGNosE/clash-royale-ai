@@ -191,7 +191,8 @@ class World:
                         continue
                     if s.get("level") is not None and u.level != s["level"]:
                         continue                  # レベルが違う: このカードの表示ではない
-                    d = ((u.x - s["pos"][0]) ** 2 + (u.y - s["pos"][1]) ** 2) ** 0.5
+                    gx, gy = self._ground(s, u)
+                    d = ((u.x - gx) ** 2 + (u.y - gy) ** 2) ** 0.5
                     name = self.card_of.get(u.uid, u.name)
                     d -= LOOK_PULL * (s.get("scores") or {}).get(LOOK.get(name, name), 0.0)
                     if best is None or d < best[0]:
@@ -204,7 +205,7 @@ class World:
             self.seen_at[uid] = now
             if not u.building:
                 # 位置は、歩く速さの範囲で画面の値へ寄せる (一気に置き換えると、瞬間移動して見える)
-                tx, ty = A.legal(s["pos"][0], s["pos"][1], u.flying or u.jumper, fallen, u.r)
+                tx, ty = A.legal(*self._ground(s, u), u.flying or u.jumper, fallen, u.r)
                 dx, dy = tx - u.x, ty - u.y
                 dist = (dx * dx + dy * dy) ** 0.5
                 reach = max(u.speed, 1.0) * CATCH_UP * dt
@@ -231,15 +232,15 @@ class World:
             # 候補は、出した場所からその表示の場所まで、歩いて行けたはずの個体だけ (瞬間移動はしない)
             cands = [u for u in alive.values() if u.uid not in shown and not u.building and (level is None or u.level == level)
                      and u.hp < u.maxhp - 1.0                                       # 記憶の中でも傷ついている個体だけ
-                     and ((s["pos"][0] - u.x) ** 2 + (s["pos"][1] - u.y) ** 2) ** 0.5 <= RESOLVE_DIST
-                     and self._reachable(u, s["pos"])]
+                     and ((self._ground(s, u)[0] - u.x) ** 2 + (self._ground(s, u)[1] - u.y) ** 2) ** 0.5 <= RESOLVE_DIST
+                     and self._reachable(u, self._ground(s, u))]
             if not cands:
                 continue
-            u = min(cands, key=lambda u: (s["pos"][0] - u.x) ** 2 + (s["pos"][1] - u.y) ** 2)
+            u = min(cands, key=lambda u: (self._ground(s, u)[0] - u.x) ** 2 + (self._ground(s, u)[1] - u.y) ** 2)
             self.bound[s["id"]] = u.uid
             shown.add(u.uid)
             self.seen_at[u.uid] = now
-            u.x, u.y = A.legal(s["pos"][0], s["pos"][1], u.flying or u.jumper, fallen, u.r)
+            u.x, u.y = A.legal(*self._ground(s, u), u.flying or u.jumper, fallen, u.r)
             if s.get("hp") is not None:
                 self.hp_seen[u.uid] = s["hp"]
                 u.hp = max(1.0, u.maxhp * s["hp"])
@@ -250,9 +251,15 @@ class World:
         walked = max(u.speed, 0.5) * max(self.arena.t - t0, 0.0) + REACH_SLACK
         return ((pos[0] - ox) ** 2 + (pos[1] - oy) ** 2) ** 0.5 <= walked
 
+    def _ground(self, s, u):
+        """表示 s が個体 u のものだとしたときの、地面の位置。飛行ユニットは浮いているぶん表示が上に出るので、そのぶん手前へ直す。"""
+        name = self.card_of.get(u.uid, u.name)
+        return s["pos"][0], s["pos"][1] + planner.ground_shift(name if planner._card(name) else u.name)
+
     def _too_far(self, u, s):
         """表示 s の位置が、個体 u のいる場所から、あり得ないほど離れているか。"""
-        d = ((u.x - s["pos"][0]) ** 2 + (u.y - s["pos"][1]) ** 2) ** 0.5
+        gx, gy = self._ground(s, u)
+        d = ((u.x - gx) ** 2 + (u.y - gy) ** 2) ** 0.5
         return d > (BIND_BUILDING if u.building else BIND_DIST)
 
     def _reap(self, now):

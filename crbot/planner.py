@@ -41,10 +41,31 @@ def stand_in(u, enemies):
     return UNKNOWN_SWARM if crowd >= SWARM_MIN else UNKNOWN_AS
 
 
-# 位置は「レベル表示の下、決まった距離に足がある」として読んでいるが、体の小さいユニットは足がもっと上にある。
-# 実測: タワーを殴って止まっているゴブリン 181 件の読み取りは、タワーの中心より 2.06 行も下 (タワーの裏) に集まっていた。
-# 実際は横〜手前にいるので、約 0.9 行ぶん下に読みすぎている。同じ大きさのスケルトン・槍ゴブリンも同じだけ直す
+# 位置は「レベル表示の下、決まった距離 (約 1.9 マス) に足がある」として読んでいる。実際は、ユニットの背の高さと、
+# 飛んでいる高さで変わる。読んだ行に足す補正 (マス) を、種類ごとに決める:
+# - 飛行ユニット: 地面から浮いているぶん、表示はずっと上に出る。浮いている高さはゲームのデータ (flying_height) にあり、
+#   画面では高さ 1000 あたり約 37 px (実測: ベビードラゴンは高さ 3500 で、影が表示の 220 px 下)
+# - 背の高い建物: インフェルノタワーは、土台が表示の 185 px 下 (実測)
+# - 体の小さい地上ユニット: 足は表示のすぐ下。タワーを殴って止まっているゴブリン 181 件の読み取りが、
+#   タワーの中心より 2.06 行も下に集まっていたことから、約 0.9 行ぶん下に読みすぎている
+TILE_PX = 46.6               # 1 マスの縦の長さ (px)
+FLY_PX_PER_HEIGHT = 0.037    # 飛んでいる高さ 1 あたり、表示が上へずれる量 (px)
+TALL = {"inferno_tower": 95.0}        # 背の高い建物: 決まった距離より余計に下にある量 (px)
 SMALL_FEET = {"goblin": 0.9, "spear_goblin": 0.9, "skeleton": 0.9}
+
+
+def ground_shift(name):
+    """種類 name のユニットについて、レベル表示から読んだ行に足す補正 (マス)。正なら、実際の位置はもっと手前 (行が大きい側)。"""
+    card = _card(name)
+    if name in SMALL_FEET:
+        return -SMALL_FEET[name]
+    if name in TALL:
+        return TALL[name] / TILE_PX
+    if card is not None:
+        height = A.flying_height(A.CARDS[card][1])
+        if height:
+            return height * FLY_PX_PER_HEIGHT / TILE_PX
+    return 0.0
 
 
 def legalise(enemies, towers):
@@ -59,13 +80,12 @@ def legalise(enemies, towers):
         if card is None:
             continue
         st = A.unit_stats(A.CARDS[card][1], ENEMY_LEVEL)
-        if st["building"]:
-            continue
         px, py = u["pos"]
-        if u["type"] in SMALL_FEET and not u.get("feet_fixed"):
-            py -= SMALL_FEET[u["type"]]                 # 体の小さいユニットは、レベル表示のすぐ下に足がある
-            u["feet_fixed"] = True
-        x, y = A.legal(px, py, st["flying"] or st["jumps"], fallen, st["radius"])
+        shift = ground_shift(u["type"])
+        if shift and u.get("feet_fixed") != u["type"]:
+            py += shift - ground_shift(u["feet_fixed"]) if u.get("feet_fixed") else shift    # 種類の判定が変わったら、補正も付け直す
+            u["feet_fixed"] = u["type"]
+        x, y = (px, py) if st["building"] else A.legal(px, py, st["flying"] or st["jumps"], fallen, st["radius"])
         u["pos"] = [round(x, 2), round(y, 2)]
         u["tile"] = [min(max(int(x), 0), A.COLS - 1), min(max(int(y), 0), A.ROWS - 1)]
 

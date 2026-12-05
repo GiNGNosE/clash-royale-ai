@@ -142,6 +142,11 @@ def _data():
     return _DATA
 
 
+def flying_height(cname):
+    """データ上の名前 cname のユニットが、地面から浮いている高さ (飛ばないユニットは 0)。"""
+    return float(_data()["chars"].get(cname, {}).get("flying_height") or 0)
+
+
 def card_info(name):
     """bot のカード名 (単数形でもよい) → (種別, データ上の名前, 1 枚で出る体数)。"""
     if name in THROWN:                       # 投げ込まれる樽は、中身のユニットとして扱う
