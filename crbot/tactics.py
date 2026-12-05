@@ -57,6 +57,7 @@ SUPPORT_MIN = 90              # 攻めの補助にするのは、補助として
                               # (ナイトは 72 で対象外。火力の出る遠距離・飛行・高火力の近接が対象)
 FRAGILE_HP = 300              # 1 体の体力がこれ未満のユニットは、攻めの補助としての価値を割り引く
 SPLASH_SUPPORT = 1.5          # 範囲攻撃のユニットの、攻めの補助としての価値に掛ける
+MEET_ROW = 14                 # 敵プリンセスタワーの射程に入る row (タワーの row 6.5 + 射程 7.5)。攻めの盾役と補助はここへ同時に着かせる
 FLYING_SUPPORT_ROW = 19       # 飛んでいる速い補助は、盾役がこの row (橋の手前) まで進んでから付ける
                               # (1.0 にするとタワーに着くまで追い付かない = かなり後ろに置く)
 TIGHT_GAP = 1.0               # 盾役と近接ユニット (ゴブリンなど) の間隔。密着しているほど強い
@@ -948,17 +949,22 @@ def formation_gap(follower):
 
 
 def support_row(tank, tank_row, support, front=BRIDGE_ROW):
-    """補助を置く row: 盾役のすぐ後ろ (近接は密着、遠距離は少し離す)。
+    """補助を置く row。盾役と補助が、敵タワーの射程に入る地点 (MEET_ROW) へ同時に着くように決める。
 
-    地上の補助は盾役より速くても、同じ道で後ろにつかえるので追い越さない。遠く後ろから出すと、
-    着く頃には盾役がやられていて援護にならないので、必ずすぐ後ろに付ける。
-    飛んでいる速い補助 (コウモリなど) だけは盾役の上を越えて先に行ってしまうので、
-    盾役が橋に着くまでは出さずに待つ (None を返す)。
+    補助が盾役より速いと、すぐ後ろに置いても追い越して先に敵タワーや守りのユニットに狙われる
+    (コウモリのような飛行ユニットは特に)。そこで、速さの比のぶんだけ後ろに下げて置く:
+    盾役が MEET_ROW まで歩く時間と、補助がそこまで行く時間が同じになる位置 + 並びの間隔。
+    それだけ後ろに下がれない (自陣の端を超える) なら None を返す: 盾役がもっと進むまで待つ。
+    補助が盾役と同じか遅いなら、すぐ後ろ (近接は密着、遠距離は少し離す)。
     """
-    c = CARDS[support]
-    if c["flying"] and c["speed"] > CARDS[tank]["speed"] and tank_row > FLYING_SUPPORT_ROW:
+    v_tank, v_sup = CARDS[tank]["speed"], CARDS[support]["speed"]
+    gap = formation_gap(support)
+    if v_sup <= v_tank or tank_row <= MEET_ROW:
+        return min(max(round(tank_row + gap), front), BACK_ROW)
+    row = MEET_ROW + (tank_row - MEET_ROW) * v_sup / v_tank + gap
+    if row > BACK_ROW + 0.5:
         return None
-    return min(max(round(tank_row + formation_gap(support)), front), BACK_ROW)
+    return min(max(round(row), front), BACK_ROW)
 
 
 def support_tank(ctx):
@@ -1017,8 +1023,7 @@ def support_tank(ctx):
                 continue
             if any(n == name and ln == lane for n, ln, _ in active):
                 continue                     # 同じ補助はもう付いている
-            if far_back and CARDS[name]["speed"] > CARDS[tank]["speed"]:
-                continue                     # 盾役より速い補助は、盾役が橋の手前に来るまで待つ (先行させない)
+
             behind = support_row(tank, row, name, front_row(ctx, lane))
             if behind is None:
                 continue                     # 今出すと盾役を追い越す。盾役が進むのを待つ

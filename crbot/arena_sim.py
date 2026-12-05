@@ -40,6 +40,8 @@ TOWER_ORDER = ("own_left", "own_right", "own_king", "enemy_left", "enemy_right",
 
 # ── 仮定した定数 (データに無いので決めた値。実戦と違えばここを直す) ─────────────────
 DT = 0.1                  # 1 コマの長さ (秒)
+SIGHT_CAP = 7.5           # 視界の上限 (タイル)。データではホグライダーだけ 9.5 と長いが、実際の対戦では
+                          # ジャイアントと同じくらいの距離で建物に反応するように見える、とのことなので揃えている
 BRIDGE_HALF = 1.0         # 橋の幅の半分 (橋は 2 マス幅)。中心がこの内側にいれば橋の上
 BRIDGE_AIM_HALF = 0.6     # 橋を渡るときに狙う幅の半分 (端すぎる所は歩かない)
 RETARGET_SEC = 0.3        # まだ殴り始めていないユニットが、狙いを選び直す間隔
@@ -173,7 +175,7 @@ def unit_stats(cname, level):
         "hp": float(hps[i]), "damage": damage, "splash": splash,
         "splash_self": melee_area and splash >= rng + radius,
         "hit_speed": hit_speed, "first": (hit_speed - load) if load < hit_speed else load,
-        "range": rng, "sight": (c.get("sight_range") or c.get("range") or 0) / 1000,
+        "range": rng, "sight": min((c.get("sight_range") or c.get("range") or 0) / 1000, SIGHT_CAP),
         "speed": speed, "radius": radius, "mass": float(c.get("mass") or 0) or 1.0,
         "flying": (c.get("flying_height") or 0) > 0,
         "air": bool(c.get("attacks_air")), "ground": bool(c.get("attacks_ground")),
@@ -225,7 +227,7 @@ class Unit:
     """場にいる 1 体 (建物・タワーも同じ形)。side は 0 = 自分, 1 = 敵。"""
     __slots__ = ("uid", "side", "name", "level", "st", "x", "y", "hp", "maxhp", "speed", "range", "sight",
                  "hs", "first", "dmg", "splash", "splash_self", "flying", "air", "gnd", "bonly", "kamikaze",
-                 "walker", "building", "tower", "active", "r", "mass", "decay", "deploy", "cool", "target",
+                 "walker", "jumper", "building", "tower", "active", "r", "mass", "decay", "deploy", "cool", "target",
                  "seen", "locked", "scan", "sp_t", "sp_k", "ramp", "ramp_t", "px", "py", "born", "died", "cause", "gone")
 
     def __init__(self, uid, side, st, x, y, deploy, now):
@@ -251,6 +253,7 @@ class Unit:
         self.bonly = st["bonly"]
         self.kamikaze = st["kamikaze"]
         self.walker = not st["flying"] and not st["jumps"] and st["speed"] > 0   # 橋を渡らないと川を越えられない
+        self.jumper = bool(st["jumps"])
         self.building = st["building"]
         self.tower = 0                    # 1 = プリンセスタワー, 2 = キングタワー
         self.active = True                # キングタワーは起きるまで False
@@ -452,7 +455,7 @@ class Arena:
                         continue
                     dx = e.x - ux
                     dy = e.y - uy
-                    dd = sqrt(dx * dx + dy * dy) - e.r - ur
+                    dd = sqrt(dx * dx + dy * dy)        # 視界は中心同士の距離で測る
                     if dd < bd:
                         bd = dd
                         best = e
@@ -553,6 +556,14 @@ class Arena:
                         wy = ey
                         direct = False
                     wx = min(max(wx, bx - BRIDGE_AIM_HALF), bx + BRIDGE_AIM_HALF)
+            elif u.jumper and not u.flying:
+                # 川を飛び越えるユニット (ホグ): 川を越えるまではレーンをまっすぐ進み、越えてから相手へ向かう
+                if y > RIVER_BOTTOM + 0.01 and wy < RIVER_BOTTOM:
+                    wx, wy, direct = x, RIVER_TOP - 0.02, False
+                elif y < RIVER_TOP - 0.01 and wy > RIVER_TOP:
+                    wx, wy, direct = x, RIVER_BOTTOM + 0.02, False
+                elif RIVER_TOP - 0.01 <= y <= RIVER_BOTTOM + 0.01 and (wy < RIVER_TOP or wy > RIVER_BOTTOM):
+                    wx, wy, direct = x, (RIVER_TOP - 0.02 if wy < RIVER_TOP else RIVER_BOTTOM + 0.02), False
             if direct:
                 if gap < sp:
                     sp = gap + 0.01                     # 射程に入る所で止まる
