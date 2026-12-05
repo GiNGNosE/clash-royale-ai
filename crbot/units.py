@@ -214,6 +214,11 @@ def classify(crop, bg):
     return max(scores, key=scores.get)
 
 
+# 敵キングタワーのレベル表示が出る場所 (タイル)。ここに「敵ユニット」が見えたら、それはタワーの表示
+KING_BADGE_ROWS = 1
+KING_BADGE_COLS = (7, 11)
+
+
 def find_units(full_frame, background=None):
     """ユニットの一覧を返す。background (Background) を渡すと敵の種類も判定する。各要素は
     {"side": "enemy" か "own", "type": 種類の名前 (敵のみ判定、自分は "unknown"),
@@ -232,6 +237,8 @@ def find_units(full_frame, background=None):
             u = {"side": side, "type": "unknown", "x": cx, "y": cy,
                  "tile": list(pixel_to_tile(cx, feet_y)),
                  "pos": [round(pos[0], 2), round(pos[1], 2)]}
+            if side == "enemy" and u["tile"][1] <= KING_BADGE_ROWS and KING_BADGE_COLS[0] <= u["tile"][0] <= KING_BADGE_COLS[1]:
+                continue        # 敵キングタワーのレベル表示 (赤い四角) をユニットと見間違えたもの
             if side == "enemy":
                 u["_scores"] = classify_scores(unit_crop(full_frame, cx, cy),
                                                background.crop(cx, cy) if background else None)

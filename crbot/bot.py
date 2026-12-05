@@ -257,6 +257,8 @@ def run(cap, ctl, log=print, match_log=None):
             # 続けて出すカードがあるときは長く待たない (呪文 2 枚の着弾をそろえるため)
             after = _wait_elixir_drop(cap, before, 0.3 if i + 1 < len(choice.plays) else CONFIRM_SEC)
             ok = after is not None and after < before
+            if ok:
+                last_elixir = after      # 出した直後はバーが読めないことがある。そのとき「満タンのまま」と思い込まないように
             played, failed = played + ok, failed + (not ok)
             if ok and tactics.CARDS[name]["type"] == "spell":
                 pending_spells.append({
