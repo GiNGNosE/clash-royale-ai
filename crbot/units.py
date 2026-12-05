@@ -20,7 +20,7 @@ BOX_W, BOX_H = 28, 30
 INNER_W, INNER_H = 14, 18
 INNER_DX, INNER_DY = (BOX_W - INNER_W) // 2, (BOX_H - INNER_H) // 2
 
-RING_MIN = 0.72        # 外枠 (数字部分を除く) のうち四角の色が占める割合の下限
+RING_MIN = 0.68        # 外枠 (数字部分を除く) のうち四角の色が占める割合の下限 (半分の解像度で探すぶん、少し緩めてある)
 DIGIT_MIN = 0.18       # 数字部分のうち白が占める割合の下限
 DIGIT_MAX = 0.75
 NEAR = 16              # これより近い候補は同じ四角とみなす (px)
@@ -41,30 +41,45 @@ def _masks(img):
     return red, blue, white
 
 
-def _box_sums(mask, w, h):
-    """各位置を左上とする w x h の範囲に含まれる True の数。"""
+def _integral(mask):
+    """マスクの積分画像 (左上からの True の累計)。同じマスクから大きさの違う範囲の合計を何度も取れる。"""
     ii = np.zeros((mask.shape[0] + 1, mask.shape[1] + 1), np.int32)
-    ii[1:, 1:] = mask.cumsum(axis=0).cumsum(axis=1)
+    np.cumsum(mask, axis=0, dtype=np.int32, out=ii[1:, 1:])
+    np.cumsum(ii[1:, 1:], axis=1, out=ii[1:, 1:])
+    return ii
+
+
+def _box_sums(ii, w, h):
+    """各位置を左上とする w x h の範囲に含まれる True の数 (ii は _integral の結果)。"""
     return ii[h:, w:] - ii[:-h, w:] - ii[h:, :-w] + ii[:-h, :-w]
 
 
+def _half(mask):
+    """マスクを縦横半分に縮める (2x2 の中の True の数、0〜4)。四角を探す計算が 4 分の 1 の量で済む。"""
+    h, w = mask.shape[0] // 2 * 2, mask.shape[1] // 2 * 2
+    m = mask[:h, :w].view(np.uint8)
+    return m[0::2, 0::2] + m[1::2, 0::2] + m[0::2, 1::2] + m[1::2, 1::2]
+
+
 def _find_boxes(color, white):
-    """四角の左上座標 (x, y) とスコアの一覧。"""
-    outer = _box_sums(color, BOX_W, BOX_H)
-    inner_color = _box_sums(color, INNER_W, INNER_H)[INNER_DY:, INNER_DX:]
-    inner_white = _box_sums(white, INNER_W, INNER_H)[INNER_DY:, INNER_DX:]
+    """四角の左上座標 (x, y) とスコアの一覧。color, white は _half で縮めたマスクの積分画像 (_integral 済み)。
+    探すのは半分の解像度の上で、返す座標は元の解像度 (2 px 刻み)。"""
+    bw, bh, iw, ih = BOX_W // 2, BOX_H // 2, INNER_W // 2, INNER_H // 2
+    outer = _box_sums(color, bw, bh)
+    inner_color = _box_sums(color, iw, ih)[INNER_DY // 2:, INNER_DX // 2:]
+    inner_white = _box_sums(white, iw, ih)[INNER_DY // 2:, INNER_DX // 2:]
     h, w = outer.shape
     inner_color, inner_white = inner_color[:h, :w], inner_white[:h, :w]
-    ring = (outer - inner_color) / (BOX_W * BOX_H - INNER_W * INNER_H)
-    digit = inner_white / (INNER_W * INNER_H)
+    ring = (outer - inner_color) / (4.0 * (bw * bh - iw * ih))
+    digit = inner_white / (4.0 * iw * ih)
     ok = (ring >= RING_MIN) & (digit >= DIGIT_MIN) & (digit <= DIGIT_MAX)
     ys, xs = np.nonzero(ok)
     order = np.argsort(-ring[ys, xs])
     found = []
     for i in order:
-        x, y = int(xs[i]), int(ys[i])
+        x, y = int(xs[i]) * 2, int(ys[i]) * 2
         if all(abs(x - fx) >= NEAR or abs(y - fy) >= NEAR for fx, fy, _ in found):
-            found.append((x, y, float(ring[y, x])))
+            found.append((x, y, float(ring[ys[i], xs[i]])))
     return found
 
 
@@ -288,7 +303,7 @@ def find_units(full_frame, background=None):
     敵には "_scores" (この 1 枚の見た目だけでの、種類ごとの確からしさ) も付く。
     ここでの "type" は 1 枚の見た目だけの判定。EnemyTracker.update を通すと、追跡した結果で上書きされる。
     """
-    red, blue, white = _masks(full_frame[ARENA_Y0:ARENA_Y1])
+    red, blue, white = (_integral(_half(m)) for m in _masks(full_frame[ARENA_Y0:ARENA_Y1]))
     units = []
     for side, color in (("enemy", red), ("own", blue)):
         for x, y, _ in _find_boxes(color, white):

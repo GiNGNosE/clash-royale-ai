@@ -17,6 +17,9 @@ from PIL import Image
 from .units import color_signature, unit_crop
 
 FOLDER = Path("unknown_units")
+AUDIT_FOLDER = Path("audit_units")
+AUDIT_AT = 6                 # 種類が分かった状態でこの回数見えた時点の写真を、検査用に残す
+AUDIT_PER_TYPE = 3           # 1 試合で、種類ごとに残す枚数の上限
 SHOT_AT = (3, 10, 25)        # 同じ個体を、不明のまま見た回数がこの値になったときに写真を撮る (1 体につき最大 3 枚)
 GROUP_DIST = 0.05            # 見た目の特徴の距離がこれ未満なら同じ種類とみなしてまとめる
 MIN_SEEN = 3                 # これより少ない回数しか見えなかった個体は、ちらつきとして捨てる
@@ -34,6 +37,8 @@ class Scout:
     def __init__(self, folder=None):
         self.folder = Path(folder) if folder else FOLDER / time.strftime("%Y%m%d-%H%M%S")
         self.tracks = {}
+        self.confident = {}      # 個体の番号 → 種類が分かった状態で見えた回数
+        self.audited = {}        # 種類 → この試合で検査用に残した枚数
 
     def observe(self, now, enemies, full_frame, background):
         """今の画面の敵 (EnemyTracker.update の結果) を見て、不明な個体を記録する。"""
@@ -44,6 +49,7 @@ class Scout:
             if u.get("type") != "unknown":
                 if i in self.tracks:
                     self.tracks[i]["became"] = u["type"]     # 後から種類が分かった個体は、新しいコマではない
+                self._audit(i, u, full_frame, background)
                 continue
             t = self.tracks.setdefault(i, {"first": now, "seen": 0, "pos": [], "speed": [], "feats": [], "shots": []})
             t["seen"] += 1
@@ -62,6 +68,23 @@ class Scout:
                 Image.fromarray(np.hstack([crop, bg])).save(path)     # 左がユニット、右が同じ場所の背景
                 t["shots"].append(path.name)
                 t["feats"].append(color_signature(crop, bg))
+
+    def _audit(self, i, u, full_frame, background):
+        """自信を持って種類を答えた個体の写真も、種類ごとに少しだけ残す (audit_units/<試合>/<種類>_<番号>.png)。
+        「自信はあるのに間違っている」判定は、不明として記録されないので、こうして抜き取って人が確かめる。"""
+        n = self.confident.get(i, 0) + 1
+        self.confident[i] = n
+        kind = u["type"]
+        if n != AUDIT_AT or self.audited.get(kind, 0) >= AUDIT_PER_TYPE:
+            return
+        crop = unit_crop(full_frame, u["x"], u["y"])
+        bg = background.crop(u["x"], u["y"]) if background else None
+        if crop is None or bg is None:
+            return
+        folder = AUDIT_FOLDER / self.folder.name
+        folder.mkdir(parents=True, exist_ok=True)
+        Image.fromarray(np.hstack([crop, bg])).save(folder / f"{kind}_{i:04d}.png")
+        self.audited[kind] = self.audited.get(kind, 0) + 1
 
     def _traits(self, t):
         pos = np.array(t["pos"])
