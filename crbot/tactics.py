@@ -95,6 +95,7 @@ DEFEND_MIN_THREAT = 2.0       # 脅威の合計がこれ未満ならタワーに
 WEAK_TOWER_HP = 500           # 守るタワーの HP がこれ未満なら、小さな脅威でも守る
 STOP_ROW = 24.0               # 敵がこの row あたりでこちらのタワーを殴り始めて止まる
 SPELL_SPEED = {"fireball": 10.0, "arrows": 18.3}    # 呪文が飛ぶ速さ (タイル / 秒)
+INSTANT_SPELL_SPEED = 200.0   # 表に無い呪文 (ザップなど、その場に落ちる呪文) はほぼ一瞬で届くとみなす
 SPELL_FROM = (8.5, 29.0)      # 呪文が飛んでくる元 (自分のキングタワー)
 CAST_DELAY = 0.35             # 決めてから呪文が飛び始めるまで (入力の遅れ)
 DEPLOY_DELAY = 1.3            # 決めてからユニットが動き出すまで (入力の遅れ + 出現時間 1 秒)
@@ -324,7 +325,7 @@ def predict(u, dt):
 def spell_flight(name, col, row):
     """呪文 name を (col, row) に撃つと決めてから着弾するまでの秒数。"""
     dist = ((col - SPELL_FROM[0]) ** 2 + (row - SPELL_FROM[1]) ** 2) ** 0.5
-    return CAST_DELAY + dist / SPELL_SPEED[name]
+    return CAST_DELAY + dist / SPELL_SPEED.get(name, INSTANT_SPELL_SPEED)
 
 
 def lead(u, name):
@@ -607,13 +608,18 @@ def defend(ctx):
         # 狙う相手の脅威に見合わない高いカードは使わない
         budget = sum(ENEMY_THREAT.get(u["type"], 2.0) for u in targets) + 1
 
-        arrows = [(s, n) for s, n in ctx.ready("spell") if n == "arrows"]
-        swarm = [u for u in targets if u["type"] == "goblin"]
-        if arrows and len(swarm) >= SWARM_SIZE:
+        # 一撃で倒せる敵が何体も固まっていれば、範囲呪文でまとめて消す (一番多く倒せる呪文、同じなら安い方)
+        casts = []
+        for s, n in ctx.ready("spell"):
+            dead = [u for u in targets if ENEMY_HP.get(u["type"], 600) <= CARDS[n]["damage"]]
+            if len(dead) >= SWARM_SIZE:
+                casts.append((-len(dead), CARDS[n]["cost"], s, n, dead))
+        if casts:
+            _, _, s, n, swarm = min(casts, key=lambda c: c[:2])
             p = Proposal("defend", WEIGHTS["defend"] * urgency * 1.2,
-                         f"{lane} レーンの自陣に脅威 {threat:.1f}。{aim}。固まっているので矢の雨でまとめて消す "
-                         f"(着弾時の予測位置を狙う)",
-                         [(arrows[0][0], "arrows", _centroid([lead(u, "arrows") for u in swarm]))])
+                         f"{lane} レーンの自陣に脅威 {threat:.1f}。{aim}。一撃で倒せる敵が {len(swarm)} 体固まっているので "
+                         f"{n} でまとめて消す (着弾時の予測位置を狙う)",
+                         [(s, n, _centroid([lead(u, n) for u in swarm]))])
         else:
             # 相手に攻撃が届くカードだけを候補にする (飛んでいる敵に地上専用のカードは出さない)
             troops = [(s, n) for s, n in ctx.ready("troop")

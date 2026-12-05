@@ -32,6 +32,14 @@ DECK = {
     "musketeer": ("troop", "Musketeer", 5, 1),
     "fireball": ("spell", "FireballSpell", 3, 1),
     "wizard": ("troop", "Wizard", 7, 1),
+    "bats": ("troop", "Bat", 8, 5),
+    "fire_spirit": ("troop", "FireSpirits", 7, 1),
+    "bomb_tower": ("building", "BombTower", 7, 1),
+    "skeleton_dragons": ("troop", "SkeletonDragon", 7, 2),
+    "zap": ("spell", "Zap", 6, 1),
+    "barbarians": ("troop", "Barbarian", 4, 5),
+    "bomber": ("troop", "Bomber", 5, 1),
+    "cannon": ("building", "Cannon", 6, 1),
     "inferno_tower": ("building", "InfernoTower", 8, 1),
 }
 # コストは今のゲーム画面の値 (公開データは古く、ゴブリンの小屋が 5 のまま)
@@ -39,7 +47,9 @@ COSTS = {"goblin_hut": 4, "archers": 3, "spear_goblins": 2, "goblins": 2,
          "fireball": 4, "mini_pekka": 4, "musketeer": 4, "giant": 5,
          "knight": 3, "minions": 3, "arrows": 3,
          "valkyrie": 4, "goblin_cage": 4, "skeletons": 1,
-         "tombstone": 3, "battle_ram": 4, "wizard": 5, "inferno_tower": 5}
+         "tombstone": 3, "battle_ram": 4, "wizard": 5, "inferno_tower": 5,
+         "bats": 2, "fire_spirit": 1, "bomb_tower": 4, "skeleton_dragons": 4, "zap": 2,
+         "barbarians": 5, "bomber": 2, "cannon": 3}
 # 見分けられる敵ユニットの種類 → (データ上のキャラ名, そのカードのコスト, 1 枚で出る体数)。
 # 相手のレベルは分からないので、レアリティごとの 3 段階目のレベルの値を目安にする
 ENEMIES = {
@@ -69,6 +79,8 @@ def main():
     chars = {u["name"]: u for u in data["characters"]}
     projs = {u["name"]: u for u in data["projectile"]}
     buildings = {u["name"]: u for u in data["building"]}
+    for u in data["spell"]:                    # 飛んでこない呪文 (ザップなど) は別の表にある
+        projs.setdefault(u["name"], u)
     out = {}
     for key, (kind, name, level, count) in DECK.items():
         if kind == "building":
@@ -76,7 +88,13 @@ def main():
             i = level - FIRST_LEVEL[b["rarity"]]
             out[key] = {"type": "building", "cost": COSTS[key], "level": level, "hp": b["hitpoints_per_level"][i],
                         "lifetime": b["life_time"] / 1000}
-            if b.get("damage"):
+            if b.get("projectile"):
+                # 弾を撃つ建物 (大砲、ボムタワーなど)
+                pr = projs[b["projectile"]]
+                out[key].update({"dps": round(pr["damage_per_level"][i] / (b["hit_speed"] / 1000), 1),
+                                 "range": b["range"] / 1000, "hits_air": bool(b.get("attacks_air")),
+                                 "splash": (pr.get("radius") or 0) / 1000})
+            elif b.get("damage"):
                 # 自分で攻撃する建物。インフェルノタワーのように同じ相手を撃ち続けるほど火力が上がるものは、
                 # 中間の段階の火力を目安にする (体力の多い敵ほど効く)
                 scale = b["hitpoints_per_level"][i] / b["hitpoints_per_level"][0]
@@ -125,6 +143,10 @@ def main():
         "hp": ram["hitpoints_per_level"][i_ram] + 2 * barb["hitpoints_per_level"][i_barb],
         "dps": round(2 * barb["damage_per_level"][i_barb] / (barb["hit_speed"] / 1000), 1),
     })
+    # ファイアスピリットは敵に飛び込んで 1 回だけ爆発する。データのままだと「0.3 秒ごとに撃ち続けるユニット」に
+    # なってしまうので、1 回きりの攻撃として扱う (攻撃間隔を長くして、火力を 1 発ぶんにならす)
+    if "fire_spirit" in out:
+        out["fire_spirit"].update({"hit_speed": 3.0, "dps": round(out["fire_spirit"]["damage"] / 3.0, 1)})
     # ミラーは「直前に出したカードを、コスト +1 でもう一度出す」カード。中身は対戦中に決まるので、
     # ここでは名前だけ登録する (tactics.py が、直前のカードの写しとして扱う)
     out["mirror"] = {"type": "mirror", "cost": 99, "level": 8}
