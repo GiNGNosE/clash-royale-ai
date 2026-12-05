@@ -53,6 +53,15 @@
     "flying": false,
     "buildings_only": false
   },
+  "inferno_tower": {
+    "cost": 5,
+    "threat": 0.0,
+    "hp": 1400,
+    "speed": 0.0,
+    "count": 1,
+    "flying": false,
+    "buildings_only": false
+  },
   "goblin_hut": {
     "cost": 4,
     "threat": 0.0,
