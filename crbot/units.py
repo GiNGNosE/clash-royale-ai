@@ -27,6 +27,7 @@ DIGIT_MAX = 0.75
 WIDE_FILL = 0.70       # 2 桁の四角: 四角ぜんたいのうち「枠の色か数字の白」が占める割合の下限 (実測: 味方のレベル 10 で 0.75)
 WIDE_COLOR = 0.30      # 同じく、枠の色の割合の下限 (実測 0.40)
 WIDE_WHITE = (0.28, 0.60)   # 同じく、数字の白の割合の範囲 (実測 0.35)
+SETTLED_DIST = 0.8     # 確定した敵がいるはずの場所から、この距離 (マス) の中に見えた敵は、その個体とみなして判定を省く
 NEAR = 16              # これより近い候補は同じ四角とみなす (px)
 
 FEET_DY = 75           # 四角の下端から、ユニットの足元までのおおよその距離 (px)
@@ -309,7 +310,7 @@ KING_BADGE_ROWS = 1
 KING_BADGE_COLS = (7, 11)
 
 
-def find_units(full_frame, background=None, classify=True):
+def find_units(full_frame, background=None, classify=True, settled=()):
     """ユニットの一覧を返す。background (Background) を渡すと敵の種類も判定する。各要素は
     {"side": "enemy" か "own", "type": 種類の名前 (敵のみ判定、自分は "unknown"),
      "x", "y": レベル表示の中心 (実画面座標), "tile": [col, row] (足元の推定),
@@ -342,7 +343,16 @@ def find_units(full_frame, background=None, classify=True):
     if not classify:             # 位置だけ欲しいとき (リプレイから学習素材を集めるとき) は、種類の判定を省く
         return units
     # 敵はまとめて判定する (1 体ずつより速い)。「コマではない」と出たもの (エフェクトだけ、など) は捨てる
-    enemies = [u for u in units if u["side"] == "enemy"]
+    # settled は、種類がもう確定している敵のいる場所 [(col, row), ...]。そこにいる敵は見た目の判定をやり直さない
+    # (自信の無い個体にだけ計算を使う)。"skip" の印を付けて返し、種類は追跡の側が持っているものを使う
+    enemies = []
+    for u in units:
+        if u["side"] != "enemy":
+            continue
+        if any(abs(u["pos"][0] - c) <= SETTLED_DIST and abs(u["pos"][1] - r) <= SETTLED_DIST for c, r in settled):
+            u["skip"] = True
+        else:
+            enemies.append(u)
     scores = classify_many([(unit_crop(full_frame, u["x"], u["y"]),
                              background.crop(u["x"], u["y"]) if background else None) for u in enemies])
     for u, sc in zip(enemies, scores):
@@ -402,6 +412,11 @@ class EnemyTracker:
         boxes = [(u["x"], u["y"]) for u in list(enemies) + list(others)]
         for u in enemies:
             t = self._tracks[u["id"]]
+            if u.pop("skip", False):                      # 種類が確定していて、今回は見た目を判定していない個体
+                u["raw_type"] = u["type"]
+                u["age"] = round(now - t["born"], 2)
+                self._observe_motion(now, t, u)
+                continue
             scores = u.pop("_scores", None) or {u["type"]: 1.0}
             u["raw_type"] = max(scores, key=scores.get)
             u["age"] = round(now - self._tracks[u["id"]]["born"], 2)     # この個体を見つけてからの秒数

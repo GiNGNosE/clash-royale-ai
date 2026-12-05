@@ -17,7 +17,7 @@ import traceback
 
 from pathlib import Path
 
-from . import arena_sim, barrel, bot, cards, levels, squads, world, learning, matchlog, menu, planner, scout, state, tactics, towers, units
+from . import arena_sim, barrel, bot, belief, cards, levels, squads, world, learning, matchlog, menu, planner, scout, state, tactics, towers, units
 from .capture import Capture
 from .controller import Controller
 
@@ -27,7 +27,7 @@ MAX_CRASHES = 30      # 1 試合の中で、エラーから立ち直るのを試
 KEEP_FRAME_MATCHES = 20   # 保存した対戦画面 (CRBOT_FRAMES) は新しい方からこの試合数だけ残し、古いものは消す
 
 # 読み直す順番: 他から使われるものを先に
-RELOAD = (state, cards, towers, units, barrel, levels, squads, scout, learning, matchlog, menu, arena_sim, planner, world, tactics, bot)
+RELOAD = (state, cards, towers, units, barrel, levels, squads, belief, scout, learning, matchlog, menu, arena_sim, planner, world, tactics, bot)
 
 
 def reload_code(log=print):

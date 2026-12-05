@@ -17,7 +17,7 @@ from .controller import Controller, card_xy, tile_xy
 from .matchlog import MatchLog
 from .menu import wait_result
 from .state import read_elixir
-from . import barrel, learning, levels, menu, planner, scout, squads, tactics, world
+from . import barrel, belief, learning, levels, menu, planner, scout, squads, tactics, world
 from .towers import TowerTracker
 from .units import Background, EnemyTracker, classify_many, find_units, unit_crop
 
@@ -143,6 +143,7 @@ def run(cap, ctl, log=print, match_log=None):
     board = world.World(tactics.CARDS)                   # 盤面の記憶: 自分のユニットを模擬戦と同じ決まりで動かし続け、見えたら実際の値に直す
     own_tracker = EnemyTracker()                         # 自分のユニットの表示を、個体ごとに追いかける
     own.world = board
+    beliefs = belief.Beliefs()                           # 敵の種類を、手がかりを掛け合わせて決める (自信のある個体は判定をやり直さない)
     enemy_squads = squads.Squads()                       # 同時に出た敵を組にして、組の全員を同じ種類にそろえる
     selected, next_preselect = None, 0.0                 # 先に選んであるカード (スロット, 名前)
     barrels = barrel.BarrelWatch()                      # 飛んでくる樽ゴブを見つけて、着地点に現れるゴブリンを先に知らせる
@@ -191,7 +192,9 @@ def run(cap, ctl, log=print, match_log=None):
         last_seen = now
         full = cap.full_frame()
         background.update(now, full, last_units)
-        units = last_units = find_units(full, background)
+        settled = [(t["pos"][0] + t["vel"][0] * (now - t["seen"]), t["pos"][1] + t["vel"][1] * (now - t["seen"]))
+                   for i, t in enemy_tracker._tracks.items() if i in beliefs.frozen_ids(enemy_squads)]
+        units = last_units = find_units(full, background, settled=settled)
         if frame_dir and now >= next_frame:
             next_frame = now + FRAME_EVERY_SEC
             from PIL import Image
@@ -200,6 +203,7 @@ def run(cap, ctl, log=print, match_log=None):
                                        others=[u for u in units if u["side"] == "own"])
         enemy_levels.update(full, enemies)
         enemy_squads.update(now, enemies, enemy_tracker)
+        beliefs.update(now, enemies, enemy_tracker, enemy_squads, enemy_levels)
         enemy_levels.settle(enemies, enemy_tracker)
         planner.legalise(enemies, towers.hp)            # あり得ない位置 (川の中、タワーの上) は、ここで直してから先へ渡す     # 種類ごとのレベルを覚えて使い回す。レベルと合わない判定は直す
         enemy_elixir.update(now, enemies, elixir if played == 0 else None)
