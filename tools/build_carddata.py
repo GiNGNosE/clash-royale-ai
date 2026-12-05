@@ -62,7 +62,6 @@ ENEMIES = {
     "mini_pekka": ("MiniPekka", 4, 1),
     "skeleton": ("Skeleton", 1, 3),
     "bomber": ("Bomber", 2, 1),
-    # コウモリは、まだ画面からは見分けられない (見本を登録すれば、この値がそのまま使われる)
     "wizard": ("Wizard", 5, 1),
     "valkyrie": ("Valkyrie", 4, 1),
     "musketeer": ("Musketeer", 4, 1),
@@ -72,6 +71,7 @@ ENEMIES = {
     "bat": ("Bat", 2, 5),
     "skeleton_dragon": ("SkeletonDragon", 4, 2),
     "pekka": ("Pekka", 7, 1),
+    "baby_dragon": ("BabyDragon", 4, 1),
     "witch": ("Witch", 5, 1),      # ネクロマンサー。歩きながらスケルトンを出し続ける
 }
 ENEMY_LEVEL_INDEX = 2

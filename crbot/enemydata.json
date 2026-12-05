@@ -283,6 +283,19 @@
     "flying": false,
     "buildings_only": false
   },
+  "baby_dragon": {
+    "damage": 121,
+    "hit_speed": 1.5,
+    "splash": 1.2,
+    "range": 3.5,
+    "hits_air": true,
+    "threat": 4.0,
+    "count": 1,
+    "hp": 871,
+    "speed": 1.5,
+    "flying": true,
+    "buildings_only": false
+  },
   "witch": {
     "damage": 101,
     "hit_speed": 1.1,
