@@ -61,7 +61,7 @@ ENEMIES = {
     "mini_pekka": ("MiniPekka", 4, 1),
     "skeleton": ("Skeleton", 1, 3),
     "bomber": ("Bomber", 2, 1),
-    # ここから下は、まだ画面からは見分けられない種類 (見本を登録すれば、この値がそのまま使われる)
+    # ホグライダーとコウモリは、まだ画面からは見分けられない (見本を登録すれば、この値がそのまま使われる)
     "wizard": ("Wizard", 5, 1),
     "valkyrie": ("Valkyrie", 4, 1),
     "musketeer": ("Musketeer", 4, 1),
@@ -69,6 +69,8 @@ ENEMIES = {
     "hog_rider": ("HogRider", 4, 1),
     "battle_ram": ("BattleRam", 4, 1),
     "bat": ("Bat", 2, 5),
+    "skeleton_dragon": ("SkeletonDragon", 4, 2),
+    "pekka": ("Pekka", 7, 1),
 }
 ENEMY_LEVEL_INDEX = 2
 # 種類を見分けられない敵と、建物 (小屋) に仮定する値
@@ -77,6 +79,7 @@ ENEMY_DEFAULTS = {
     "goblin_cage": {"cost": 4, "threat": 0.0, "hp": 700, "speed": 0.0, "count": 1, "flying": False, "buildings_only": False},
     "goblin_brute": {"threat": 2.0, "hp": 900, "speed": 1.0, "count": 1, "flying": False, "buildings_only": False},
     "tombstone": {"cost": 3, "threat": 0.0, "hp": 500, "speed": 0.0, "count": 1, "flying": False, "buildings_only": False},
+    "cannon": {"cost": 3, "threat": 0.0, "hp": 500, "speed": 0.0, "count": 1, "flying": False, "buildings_only": False},
     "goblin_hut": {"cost": 4, "threat": 0.0, "hp": 800, "speed": 0.0, "count": 1, "flying": False, "buildings_only": False},
 }
 FIRST_LEVEL = {"Common": 1, "Rare": 3, "Epic": 6, "Legendary": 9}   # レアリティごとの最初の表示レベル
