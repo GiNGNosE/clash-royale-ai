@@ -89,11 +89,8 @@ def train(items, classes, video, device, seed=0):
     return net.eval().cpu()
 
 
-def main(save):
-    by = load()
-    classes = sorted(by)
-    replays = sorted({r for v in by.values() for r, _ in v})
-    test_replays = set(replays[TEST_EVERY - 1::TEST_EVERY]) or set(replays[-1:])
+def evaluate(by, classes, test_replays, device):
+    """test_replays を試験用に取り分けて学習し、(正解の番号, 3 通りの確からしさ) を返す。"""
     train_items, test_items = [], []
     for kind, clips in by.items():
         for replay, ws in clips:
@@ -101,28 +98,48 @@ def main(save):
                 test_items.append((ws[0], classes.index(kind)))          # 試験は 1 個体につき、現れた直後の 1 組
             else:
                 train_items += [(w, classes.index(kind)) for w in ws]
-    print(f"種類 {len(classes)}: " + ", ".join(f"{k} {len(by[k])}" for k in classes))
-    print(f"リプレイ {len(replays)} 本 (試験用 {sorted(test_replays)})、学習 {len(train_items)} 組、試験 {len(test_items)} 個体")
     if not test_items or not train_items:
-        print("素材が足りません")
-        return
-    device = "mps" if torch.backends.mps.is_available() else "cpu"
+        return None
     photo = train(train_items, classes, False, device)
     video = train(train_items, classes, True, device)
+    seen = {y for _, y in train_items}
+    test_items = [it for it in test_items if it[1] in seen]             # 学習側に 1 つも無い種類は、当てようがないので除く
+    if not test_items:
+        return None
     truth = np.array([y for _, y in test_items])
     with torch.no_grad():
-        first = torch.stack([tensor(f[:1]) for f, _ in test_items])
-        p_first = torch.softmax(photo(first), 1).numpy()
+        p_first = torch.softmax(photo(torch.stack([tensor(f[:1]) for f, _ in test_items])), 1).numpy()
         p_vote = np.mean([torch.softmax(photo(torch.stack([tensor(f[k:k + 1]) for f, _ in test_items])), 1).numpy()
                           for k in range(K)], axis=0)
         p_video = torch.softmax(video(torch.stack([tensor(f) for f, _ in test_items])), 1).numpy()
-    for name, p in (("写真 (最初の 1 枚)", p_first), ("写真の多数決 (4 枚)", p_vote), ("動画 (4 枚まとめて)", p_video)):
-        hit = p.argmax(1) == truth
+    return truth, (p_first, p_vote, p_video), video
+
+
+def main(save):
+    by = load()
+    classes = sorted(by)
+    replays = sorted({r for v in by.values() for r, _ in v})
+    print(f"種類 {len(classes)}: " + ", ".join(f"{k} {len(by[k])}" for k in classes))
+    device = "mps" if torch.backends.mps.is_available() else "cpu"
+    # リプレイを 1 本ずつ試験用に回して、全部の個体を「学習に使っていない試合」として 1 回ずつ試験する
+    truth, probs = [], [[], [], []]
+    for replay in replays:
+        out = evaluate(by, classes, {replay}, device)
+        if out is None:
+            continue
+        truth.append(out[0])
+        for k in range(3):
+            probs[k].append(out[1][k])
+        print(f"  {replay}: 試験 {len(out[0])} 個体", flush=True)
+    truth = np.concatenate(truth)
+    print(f"リプレイ {len(replays)} 本、試験 のべ {len(truth)} 個体")
+    for name, p in zip(("写真 (最初の 1 枚)", "写真の多数決 (4 枚)", "動画 (4 枚まとめて)"), probs):
+        hit = np.concatenate(p).argmax(1) == truth
         per = ", ".join(f"{classes[c]} {int(hit[truth == c].sum())}/{int((truth == c).sum())}" for c in sorted(set(truth)))
         print(f"{name}: {hit.mean() * 100:.0f}% ({int(hit.sum())}/{len(hit)})  [{per}]")
     if save:
-        torch.save({"classes": classes, "state": video.state_dict(), "k": K, "step": STEP_SEC}, OUT)
-        print(f"保存: {OUT}")
+        video = evaluate(by, classes, set(), device)
+        print("保存は、全部の素材で学習し直してから行います (未実装)")
 
 
 if __name__ == "__main__":

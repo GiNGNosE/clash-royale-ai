@@ -18,9 +18,10 @@ from .units import color_signature, unit_crop
 
 FOLDER = Path("unknown_units")
 AUDIT_FOLDER = Path("audit_units")
-AUDIT_AT = 6                 # 種類が分かった状態でこの回数見えた時点の写真を、検査用に残す
+AUDIT_AT = 22                # 種類が分かった状態でこの回数見えた時点の写真を、検査用に残す (出現の時計が消えたあと)
+CHANGED_PER_MATCH = 12       # 判定が途中で入れ替わった個体の写真を、1 試合で残す枚数の上限
 AUDIT_PER_TYPE = 3           # 1 試合で、種類ごとに残す枚数の上限
-SHOT_AT = (3, 10, 25)        # 同じ個体を、不明のまま見た回数がこの値になったときに写真を撮る (1 体につき最大 3 枚)
+SHOT_AT = (18, 35, 60)       # 同じ個体を、不明のまま見た回数がこの値になったときに写真を撮る (1 体につき最大 3 枚。出現の時計が消える約 1 秒後から)
 GROUP_DIST = 0.05            # 見た目の特徴の距離がこれ未満なら同じ種類とみなしてまとめる
 MIN_SEEN = 3                 # これより少ない回数しか見えなかった個体は、ちらつきとして捨てる
 STILL_SEC, STILL_MOVE = 4.0, 0.5     # これだけの時間ほとんど動かなければ建物とみなす
@@ -39,6 +40,8 @@ class Scout:
         self.tracks = {}
         self.confident = {}      # 個体の番号 → 種類が分かった状態で見えた回数
         self.audited = {}        # 種類 → この試合で検査用に残した枚数
+        self.first = {}          # 個体の番号 → (最初に自信を持って答えた種類, そのときの写真)
+        self.changed = 0         # 判定が入れ替わった個体の写真を、この試合で残した枚数
 
     def observe(self, now, enemies, full_frame, background):
         """今の画面の敵 (EnemyTracker.update の結果) を見て、不明な個体を記録する。"""
@@ -75,6 +78,20 @@ class Scout:
         n = self.confident.get(i, 0) + 1
         self.confident[i] = n
         kind = u["type"]
+        # 判定が途中で入れ替わった個体: 最初に自信を持って答えたときの写真を、あとで人に確かめてもらえるよう残す
+        first = self.first.get(i)
+        if first is None:
+            if n == AUDIT_AT:
+                crop = unit_crop(full_frame, u["x"], u["y"])
+                bg = background.crop(u["x"], u["y"]) if background else None
+                if crop is not None and bg is not None:
+                    self.first[i] = (kind, np.hstack([crop, bg]))
+        elif first[0] != kind and first[1] is not None and self.changed < CHANGED_PER_MATCH:
+            folder = AUDIT_FOLDER / self.folder.name
+            folder.mkdir(parents=True, exist_ok=True)
+            Image.fromarray(first[1]).save(folder / f"changed_{first[0]}_{i:04d}.png")
+            self.first[i] = (kind, None)
+            self.changed += 1
         if n != AUDIT_AT or self.audited.get(kind, 0) >= AUDIT_PER_TYPE:
             return
         crop = unit_crop(full_frame, u["x"], u["y"])
