@@ -8,10 +8,14 @@
 (画面の取り込みと入力の capture.py / controller.py、この farm.py だけは、回し直さないと反映されない)。
 """
 import importlib
+import os
+import shutil
 import subprocess
 import sys
 import time
 import traceback
+
+from pathlib import Path
 
 from . import bot, cards, learning, matchlog, menu, state, tactics, towers, units
 from .capture import Capture
@@ -20,6 +24,7 @@ from .controller import Controller
 CONNECTION_ERRORS = (ConnectionError, TimeoutError, OSError, subprocess.SubprocessError)
 RECONNECT_SEC = 5.0   # つなぎ直す前に待つ秒数
 MAX_CRASHES = 30      # 1 試合の中で、エラーから立ち直るのを試す回数
+KEEP_FRAME_MATCHES = 20   # 保存した対戦画面 (CRBOT_FRAMES) は新しい方からこの試合数だけ残し、古いものは消す
 
 # 読み直す順番: 他から使われるものを先に
 RELOAD = (state, cards, towers, units, learning, matchlog, menu, tactics, bot)
@@ -33,6 +38,18 @@ def reload_code(log=print):
         except Exception:
             log(f"{module.__name__} を読み直せませんでした (前の版のまま続けます)")
             traceback.print_exc()
+
+
+def prune_frames(keep=KEEP_FRAME_MATCHES):
+    """保存した対戦画面のうち、古い試合のフォルダを消す (1 試合で 60MB ほどになり、放っておくと貯まり続ける)。"""
+    folder = os.environ.get("CRBOT_FRAMES")
+    if not folder or not Path(folder).is_dir():
+        return
+    # 対戦ごとのフォルダ名は「年月日-時分秒」。それ以外の名前のものには触らない
+    matches = sorted(p for p in Path(folder).iterdir()
+                     if p.is_dir() and len(p.name) == 15 and p.name.replace("-", "").isdigit())
+    for old in matches[:-keep]:
+        shutil.rmtree(old, ignore_errors=True)
 
 
 def main():
@@ -76,6 +93,7 @@ def play_match(cap, ctl, ranked, number, matches):
             reload_code()
     crowns = menu.wait_result(cap)
     match_log.end(crowns)
+    prune_frames()
     rate = learning.update_exchange(match_log.damage("enemy"), match_log.spent, crowns)
     print(f"[{number}/{matches}] 王冠 {crowns}, {played} 枚配置, 与ダメージ {match_log.damage('enemy')}, "
           f"被ダメージ {match_log.damage('own')}, "

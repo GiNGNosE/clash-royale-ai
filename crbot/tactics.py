@@ -107,6 +107,9 @@ TOWER_DPS = 60                # プリンセスタワーが 1 秒に与えるダ
 ACCEPT_CLEAR_SEC = 8.0        # タワー + 出してある守りで、敵をこの秒数以内に倒しきれるなら追加は出さない
 DEFENDER_LIFE = 8.0           # 守りに出したユニットを「まだ守っている」とみなす秒数
 PULL_TILE = {"left": (8, 21), "right": (9, 21)}   # 誘導用の建物を置く場所 (中央、川から 4 マス)
+ESCORT_ENGAGE_ROW = 18        # 盾役に付いて来た補助がこの row まで来たら (橋を渡りきったら) 補助を倒しに行く
+ESCORT_BEHIND_ROWS = 6        # 盾役の後ろ、この row 数以内にいる敵を「付いて来ている補助」とみなす
+PULL_LATEST_ROW = 20          # 盾役がこの row まで来たら、補助の処理を待たずに誘導の建物を置く
 PULL_FROM_ROW = 15            # 敵の盾役がこの row まで来たら誘導の建物を置く (橋を渡る頃)
 BUILD_ELIXIR = 7              # 相手が動いていないときに建物を置いておくエリクサー
 RANGED_MIN = 3.0              # 射程がこれ以上のユニットは「遠距離」として、敵から離して置く
@@ -271,7 +274,9 @@ def kill_time(name, targets):
     c = CARDS[name]
     if not c["hits_air"] and any(u["type"] in ENEMY_FLYING for u in targets):
         return float("inf")          # 飛んでいる敵には攻撃が届かない
-    hits = sum(math.ceil(ENEMY_HP.get(u["type"], 600) / c["damage"]) for u in targets)
+    each = [math.ceil(ENEMY_HP.get(u["type"], 600) / c["damage"]) for u in targets]
+    # 範囲攻撃 (ウィザード、バルキリーなど) は固まった敵をまとめて殴れるので、一番硬い 1 体ぶんの回数で済むとみなす
+    hits = max(each) if c.get("splash") and each else sum(each)
     return hits * c["hit_speed"] / c["count"]
 
 
@@ -547,7 +552,12 @@ def defend(ctx):
         # 足の速い敵ほど早めに出すことになる
         only_tanks = all(u["type"] in ENEMY_TANKS for u in threats)
         engage_row = TANK_ENGAGE_ROW if only_tanks else ENGAGE_ROW
-        if max(predict(u, DEPLOY_DELAY)[1] for u in threats) < engage_row:
+        escorts = [u for u in threats if u["type"] not in ENEMY_TANKS] if not only_tanks else []
+        # 盾役 + 補助で来ているときは、補助が橋を渡りきった時点で仕掛ける (盾役がタワーに着くのを待たない。
+        # 盾役はこちらのユニットを殴らないので、補助を先に消せば残りはタワーと建物で削れる)
+        escorted = len(escorts) < len(threats) and escorts \
+            and max(predict(u, DEPLOY_DELAY)[1] for u in escorts) >= ESCORT_ENGAGE_ROW
+        if max(predict(u, DEPLOY_DELAY)[1] for u in threats) < engage_row and not escorted:
             continue                 # まだ遠い。タワーの射程に入るまで引きつける
                                      # (遅い盾役だけなら、後ろの補助を見極めるためにさらに待つ)
         urgency = 0.6 + 0.2 * threat + 0.05 * (front_row - RIVER_ROW)
@@ -601,6 +611,9 @@ def defend(ctx):
             if CARDS[name]["range"] >= RANGED_MIN:
                 tile = ranged_tile(name, cx, cy)
                 how = f"射程 {CARDS[name]['range']:.0f} が届く範囲で自陣の奥寄り {tile} に置いて撃たせる"
+            elif tanks and supports:           # 盾役の後ろの補助を狙う近接は、補助の真上に置く (盾役には殴られない)
+                tile = (cx, min(max(cy, BRIDGE_ROW), 31))
+                how = f"補助のいる {tile} に直接置いて、盾役より先に倒す"
             else:                              # 近接は狙う相手のすぐそば、タワー寄りに置く
                 tile = (cx, min(max(cy + 1, DEFEND_ROW), 31))
                 how = f"タワーの射程内 {tile} に置いて、タワーと一緒に戦わせる"
@@ -877,7 +890,18 @@ def pull_building(ctx):
         if front["tile"][1] > 22:
             return None              # もうタワーのそば。今から置いても引き寄せられない
         lane = lane_of(front["tile"][0])
-        slot, name = buildings[0]
+        # 盾役に補助が付いて来ているなら、補助の処理が先。建物と補助への守りの両方は出せないエリクサーのときは、
+        # 盾役がタワーに近づくまで建物を待つ (その間に defend が補助へユニットを出す)
+        escorts = [u for u in ctx.enemies if lane_of(u["tile"][0]) == lane and u["type"] not in ENEMY_TANKS
+                   and u["type"] not in ENEMY_BUILDINGS and u["tile"][1] >= front["tile"][1] - ESCORT_BEHIND_ROWS]
+        if escorts and front["tile"][1] < PULL_LATEST_ROW:
+            answers = [CARDS[n]["cost"] for n, _ in ctx.hand
+                       if n and CARDS[n]["type"] == "troop" and not CARDS[n]["buildings_only"] and kill_time(n, escorts) != float("inf")]
+            cheapest = min(CARDS[n]["cost"] for _, n in buildings)
+            if answers and ctx.elixir < cheapest + min(answers):
+                return None
+        # 体力の多い盾役には、攻撃できる建物 (インフェルノタワーなど) があればそれを優先する
+        slot, name = max(buildings, key=lambda sn: CARDS[sn[1]].get("dps", 0))
         return Proposal("pull_building", WEIGHTS["pull_building"],
                         f"誘導: {lane} レーンから {front['type']} (建物しか狙わない) が来ている。中央の {PULL_TILE[lane]} に "
                         f"{name} を置いて引き寄せ、両方のタワーの射程の中を歩かせる",
@@ -911,7 +935,9 @@ def build(ctx):
     if alive >= MAX_BUILDINGS or (alive == 1 and ctx.elixir < SECOND_BUILDING_ELIXIR):
         return None
     lane = ctx.push_lane()
-    slot, name = buildings[0]
+    slot, name = min(buildings, key=lambda sn: CARDS[sn[1]]["cost"])     # 先置きは安い方から (高い建物は守りに取っておく)
+    if CARDS[name]["cost"] >= BUILD_ELIXIR - 2 and ctx.elixir < SECOND_BUILDING_ELIXIR:
+        return None
     return Proposal("build", WEIGHTS["build"],
                     f"エリクサー {ctx.elixir} で相手は仕掛けてきていない。{name} を中央寄りの {PULL_TILE[lane]} に置いておく",
                     [(slot, name, PULL_TILE[lane])])

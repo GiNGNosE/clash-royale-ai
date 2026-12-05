@@ -15,9 +15,9 @@ URL = "https://royaleapi.github.io/cr-api-data/json/cards_stats.json"
 # 今のデッキに入っていないカードも残しておく (デッキを入れ替えても、ここにあるカードならそのまま使える)。
 # 新しいカードを使うときは、ここと COSTS に足し、手札の絵を crbot/templates/<カード名>.png に置く
 DECK = {
-    "skeletons": ("troop", "Skeleton", 6, 3),
+    "skeletons": ("troop", "Skeleton", 8, 3),
     "tombstone": ("building", "Tombstone", 8, 1),
-    "battle_ram": ("troop", "BattleRam", 6, 1),
+    "battle_ram": ("troop", "BattleRam", 7, 1),
     "valkyrie": ("troop", "Valkyrie", 5, 1),
     "goblin_cage": ("building", "GoblinCage", 6, 1),
     "knight": ("troop", "Knight", 6, 1),
@@ -27,17 +27,19 @@ DECK = {
     "archers": ("troop", "Archer", 8, 2),
     "spear_goblins": ("troop", "SpearGoblin", 4, 3),
     "goblins": ("troop", "Goblin", 4, 4),
-    "giant": ("troop", "Giant", 5, 1),
+    "giant": ("troop", "Giant", 8, 1),
     "mini_pekka": ("troop", "MiniPekka", 4, 1),
     "musketeer": ("troop", "Musketeer", 5, 1),
     "fireball": ("spell", "FireballSpell", 3, 1),
+    "wizard": ("troop", "Wizard", 7, 1),
+    "inferno_tower": ("building", "InfernoTower", 8, 1),
 }
 # コストは今のゲーム画面の値 (公開データは古く、ゴブリンの小屋が 5 のまま)
 COSTS = {"goblin_hut": 4, "archers": 3, "spear_goblins": 2, "goblins": 2,
          "fireball": 4, "mini_pekka": 4, "musketeer": 4, "giant": 5,
          "knight": 3, "minions": 3, "arrows": 3,
          "valkyrie": 4, "goblin_cage": 4, "skeletons": 1,
-         "tombstone": 3, "battle_ram": 4}
+         "tombstone": 3, "battle_ram": 4, "wizard": 5, "inferno_tower": 5}
 # 見分けられる敵ユニットの種類 → (データ上のキャラ名, そのカードのコスト, 1 枚で出る体数)。
 # 相手のレベルは分からないので、レアリティごとの 3 段階目のレベルの値を目安にする
 ENEMIES = {
@@ -74,6 +76,13 @@ def main():
             i = level - FIRST_LEVEL[b["rarity"]]
             out[key] = {"type": "building", "cost": COSTS[key], "level": level, "hp": b["hitpoints_per_level"][i],
                         "lifetime": b["life_time"] / 1000}
+            if b.get("damage"):
+                # 自分で攻撃する建物。インフェルノタワーのように同じ相手を撃ち続けるほど火力が上がるものは、
+                # 中間の段階の火力を目安にする (体力の多い敵ほど効く)
+                scale = b["hitpoints_per_level"][i] / b["hitpoints_per_level"][0]
+                hit = b.get("variable_damage2") or b["damage"]
+                out[key].update({"dps": round(hit * scale / (b["hit_speed"] / 1000), 1), "range": b["range"] / 1000,
+                                 "hits_air": bool(b.get("attacks_air"))})
             continue
         if kind == "spell":
             p = projs[name]
@@ -89,8 +98,10 @@ def main():
         i = level - FIRST_LEVEL[c["rarity"]]
         if c["projectile"]:
             damage = projs[c["projectile"]]["damage_per_level"][i]
+            splash = projs[c["projectile"]].get("radius") or 0
         else:
             damage = c["damage_per_level"][i]
+            splash = c.get("area_damage_radius") or 0
         out[key] = {
             "type": "troop", "cost": COSTS[key], "level": level, "count": count,
             "hp": c["hitpoints_per_level"][i], "damage": damage,
@@ -101,6 +112,7 @@ def main():
             "flying": c["flying_height"] > 0,
             "hits_air": bool(c["attacks_air"]),
             "buildings_only": bool(c["target_only_buildings"]),
+            "splash": splash / 1000,                    # 範囲攻撃の半径 (タイル)。0 なら 1 体ずつ攻撃する
         }
     # 攻城バーバリアン: 建物へ突進して 1 回だけ体当たりし (突進中はダメージ 2 倍)、壊れるとバーバリアン 2 体が出る。
     # データの数字のままだと「0.4 秒ごとに殴り続けるユニット」になってしまうので、実際の働きに合わせて直す:

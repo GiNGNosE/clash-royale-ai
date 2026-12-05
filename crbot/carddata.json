@@ -2,17 +2,18 @@
   "skeletons": {
     "type": "troop",
     "cost": 1,
-    "level": 6,
+    "level": 8,
     "count": 3,
-    "hp": 51,
-    "damage": 51,
+    "hp": 61,
+    "damage": 61,
     "hit_speed": 1.0,
-    "dps": 153.0,
+    "dps": 183.0,
     "range": 0.5,
     "speed": 1.5,
     "flying": false,
     "hits_air": false,
-    "buildings_only": false
+    "buildings_only": false,
+    "splash": 0.0
   },
   "tombstone": {
     "type": "building",
@@ -24,17 +25,18 @@
   "battle_ram": {
     "type": "troop",
     "cost": 4,
-    "level": 6,
+    "level": 7,
     "count": 1,
-    "hp": 1444,
-    "damage": 358,
+    "hp": 1587,
+    "damage": 394,
     "hit_speed": 1.3,
-    "dps": 184.6,
+    "dps": 203.1,
     "range": 0.5,
     "speed": 1.5,
     "flying": false,
     "hits_air": false,
-    "buildings_only": true
+    "buildings_only": true,
+    "splash": 0.0
   },
   "valkyrie": {
     "type": "troop",
@@ -49,7 +51,8 @@
     "speed": 1.0,
     "flying": false,
     "hits_air": false,
-    "buildings_only": false
+    "buildings_only": false,
+    "splash": 2.0
   },
   "goblin_cage": {
     "type": "building",
@@ -71,7 +74,8 @@
     "speed": 1.0,
     "flying": false,
     "hits_air": false,
-    "buildings_only": false
+    "buildings_only": false,
+    "splash": 0.0
   },
   "minions": {
     "type": "troop",
@@ -86,7 +90,8 @@
     "speed": 1.5,
     "flying": true,
     "hits_air": true,
-    "buildings_only": false
+    "buildings_only": false,
+    "splash": 0.0
   },
   "arrows": {
     "type": "spell",
@@ -116,7 +121,8 @@
     "speed": 1.0,
     "flying": false,
     "hits_air": true,
-    "buildings_only": false
+    "buildings_only": false,
+    "splash": 0.0
   },
   "spear_goblins": {
     "type": "troop",
@@ -131,7 +137,8 @@
     "speed": 2.0,
     "flying": false,
     "hits_air": true,
-    "buildings_only": false
+    "buildings_only": false,
+    "splash": 0.0
   },
   "goblins": {
     "type": "troop",
@@ -146,22 +153,24 @@
     "speed": 2.0,
     "flying": false,
     "hits_air": false,
-    "buildings_only": false
+    "buildings_only": false,
+    "splash": 0.0
   },
   "giant": {
     "type": "troop",
     "cost": 5,
-    "level": 5,
+    "level": 8,
     "count": 1,
-    "hp": 2335,
-    "damage": 145,
+    "hp": 3088,
+    "damage": 192,
     "hit_speed": 1.5,
-    "dps": 96.7,
+    "dps": 128.0,
     "range": 1.2,
     "speed": 0.75,
     "flying": false,
     "hits_air": false,
-    "buildings_only": true
+    "buildings_only": true,
+    "splash": 0.0
   },
   "mini_pekka": {
     "type": "troop",
@@ -176,7 +185,8 @@
     "speed": 1.5,
     "flying": false,
     "hits_air": false,
-    "buildings_only": false
+    "buildings_only": false,
+    "splash": 0.0
   },
   "musketeer": {
     "type": "troop",
@@ -191,7 +201,8 @@
     "speed": 1.0,
     "flying": false,
     "hits_air": true,
-    "buildings_only": false
+    "buildings_only": false,
+    "splash": 0.0
   },
   "fireball": {
     "type": "spell",
@@ -200,6 +211,32 @@
     "damage": 325,
     "tower_damage": 98,
     "radius": 2.5
+  },
+  "wizard": {
+    "type": "troop",
+    "cost": 5,
+    "level": 7,
+    "count": 1,
+    "hp": 496,
+    "damage": 194,
+    "hit_speed": 1.4,
+    "dps": 138.6,
+    "range": 5.5,
+    "speed": 1.0,
+    "flying": false,
+    "hits_air": true,
+    "buildings_only": false,
+    "splash": 1.5
+  },
+  "inferno_tower": {
+    "type": "building",
+    "cost": 5,
+    "level": 8,
+    "hp": 1320,
+    "lifetime": 30.0,
+    "dps": 300.0,
+    "range": 6.0,
+    "hits_air": true
   },
   "mirror": {
     "type": "mirror",
