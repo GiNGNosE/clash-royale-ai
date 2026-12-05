@@ -238,7 +238,7 @@ def observed(log):
         fallen = [n for n in TOWERS if hp[n] <= 0]
         for e in us:                                      # 模擬戦と同じ決まりで、あり得ない位置 (川の中、タワーの上) を直す
             m = meta[str(e[0])]
-            if not m.get("tower") and not m.get("building"):
+            if not m.get("tower") and not m.get("building") and e[0] < 3000:      # 味方 (3000 番台) は盤面の記憶の中でもう決まりどおり
                 jumps = m["name"] in ("hog_rider",)
                 e[1], e[2] = (round(v, 2) for v in A.legal(e[1], e[2], m.get("flying") or jumps, fallen, m.get("r", 0.5)))
         frames.append({"t": round(r["t"] + START_OFFSET, 2), "u": us, "s": []})

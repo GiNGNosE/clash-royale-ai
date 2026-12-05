@@ -16,8 +16,12 @@ from . import planner
 LOST_SEC = 1.5           # 結びつけた表示がこれだけ見えなければ、その個体は倒された
 DYING_HP = 0.5           # 表示が消えたとき、最後に読めた体力がこの割合以下なら、倒されたとみなす
 GHOST_SEC = 5.0          # 体力が残っていたのに表示が消えた個体を、盤面に残しておく秒数
-BIND_DIST = 5.0          # 新しく出た表示を、盤面の記憶の個体と結びつける距離の上限 (タイル)
+BIND_DIST = 3.0          # 表示と個体の位置がこれより離れていたら、その個体の表示ではない (位置の読み取り誤差 + 模擬戦のずれの上限、タイル)
+BIND_BUILDING = 2.5      # 同じく建物
+CATCH_UP = 0.8           # 位置を画面の値へ寄せる速さの上限 (歩く速さの何倍ぶんを上乗せするか)。寄せている間も、歩く速さの 2 倍は超えない
+READ_ERROR = 0.6         # 位置の読み取りの誤差 (タイル)。これより小さいずれでは位置を直さない
 LOOK_PULL = 4.0          # 見た目がその種類に完全に一致したとき、何タイルぶん近いものとして扱うか
+SHIELD = 1e7             # 盤面の記憶を進める間だけタワーに足しておく体力 (記憶の中の戦いでタワーが折れないように)
 MAX_STEP = 1.0           # 1 回に進める時間の上限 (秒)。画面が長く途切れたときに暴走させない
 LOOK = {"bats": "bat", "skeletons": "skeleton", "goblins": "goblin", "spear_goblins": "spear_goblin"}
 
@@ -32,6 +36,7 @@ class World:
         self.bound = {}                          # 画面の表示の番号 → 個体 (模擬戦の番号)
         self.seen_at = {}                        # 個体 → その表示が最後に見えた時刻
         self.hp_seen = {}                        # 個体 → 表示から読んだ残り体力の割合
+        self._tower_hp = {}                      # タワー → 画面で最後に読めた体力
 
     # ── 自分が出したカード ──
     def play(self, name, col, row):
@@ -55,6 +60,9 @@ class World:
         self._replace_enemies(enemies)
         known = {u.uid for u in arena.sides[0]}
         end = arena.t + dt
+        standing = [t for t in arena.towers.values() if t.hp > 0.0]
+        for t in standing:                        # 記憶の中の戦いでは、タワーは折れない (折れたかどうかは画面で確かめる)
+            t.hp += SHIELD
         while arena.t < end - 1e-9:
             arena.step()
             for u in arena.sides[0]:              # いま現れた自分の個体に、出したカードの名前を付ける
@@ -62,10 +70,15 @@ class World:
                     known.add(u.uid)
                     if u.uid not in self.card_of:
                         self.card_of[u.uid] = self._spawned_name(u)
+        for t in standing:
+            t.hp = max(t.hp - SHIELD, 1.0) if t.hp > SHIELD / 2 else t.hp
+        self._sync_towers(None)
         for u in self._own():                     # 表示が出ていない自分のユニットは無傷
             if u.uid not in self.hp_seen and not u.decay:
                 u.hp = u.maxhp
+        self._dt = dt
         self._bind(now, own_seen)
+        self._reap(now)
 
     def _spawned_name(self, u):
         """現れた個体 u が、どのカードから出たものか。出したばかりのカードの中から、ユニットの種類が合うものを取る。
@@ -80,12 +93,17 @@ class World:
         return u.name
 
     def _sync_towers(self, towers):
+        """タワーの体力は、画面で読んだ値だけを信じる。盤面の記憶の中の戦いでタワーが削れても、画面で確かめるまでは反映しない
+        (記憶の中だけでタワーが折れると、ユニットがその上を歩いてしまう)。"""
         for key, hp in (towers or {}).items():
-            tower = self.arena.towers.get(key)
-            if tower is None or hp is None or tower.hp <= 0.0:
+            if hp is not None:
+                self._tower_hp[key] = hp
+        for key, tower in self.arena.towers.items():
+            if tower.hp <= 0.0:
                 continue
-            tower.hp = float(min(hp, tower.maxhp))
-            if hp <= 0:
+            hp = self._tower_hp.get(key)
+            tower.hp = float(tower.maxhp if hp is None else min(hp, tower.maxhp))
+            if tower.hp <= 0.0:
                 self.arena._dirty = True
         if self.arena._dirty:
             self.arena._bury()
@@ -112,25 +130,36 @@ class World:
                 unit.hp = max(1.0, unit.maxhp * u["hp"])
 
     def _bind(self, now, own_seen):
-        """画面に出ている自分の表示を、盤面の記憶の個体と結びつけ、位置と体力を画面の値に直す。
-        同じ表示は、最初に結びつけた個体のまま追い続ける (毎回近さで選び直すと、隣のユニットと入れ替わる)。"""
+        """画面に出ている自分の表示を、盤面の記憶の個体と結びつけ、位置と体力を画面の値に寄せる。
+
+        守る原則:
+        - 個体は別のカードに変わらない。表示は、最初に結びつけた個体のまま追い続ける
+        - 自分のカードのレベルは分かっている。表示から読めたレベルが違う個体には結びつけない
+          (レベル 9 の表示を、レベル 8 のウィザードに付けることはない)
+        - ユニットは瞬間移動も急加速もしない。表示の位置が、その個体が歩いて行ける範囲を超えて離れていたら、
+          それは別の個体の表示なので結びつけない。位置を直すときも、歩く速さの範囲で少しずつ寄せる
+        """
         alive = {u.uid: u for u in self._own()}
         fallen = [k for k, t in self.arena.towers.items() if t.hp <= 0.0]
         taken = set(self.bound.values())
+        dt = self._dt
         for s in own_seen:
             i = s.get("id")
             if i is None:
                 continue
             uid = self.bound.get(i)
+            if uid in alive and self._too_far(alive[uid], s):
+                del self.bound[i]                 # 歩いて行ける範囲を超えて離れた: この表示は別の個体のものだった
+                taken.discard(uid)
+                uid = None
             if uid not in alive:
-                # 新しい表示: まだどの表示とも結びついていない個体の中から、近くて見た目の合うものを選ぶ
                 best = None
                 for u in alive.values():
-                    if u.uid in taken:
+                    if u.uid in taken or self._too_far(u, s):
                         continue
+                    if s.get("level") is not None and u.level != s["level"]:
+                        continue                  # レベルが違う: このカードの表示ではない
                     d = ((u.x - s["pos"][0]) ** 2 + (u.y - s["pos"][1]) ** 2) ** 0.5
-                    if d > BIND_DIST:
-                        continue
                     name = self.card_of.get(u.uid, u.name)
                     d -= LOOK_PULL * (s.get("scores") or {}).get(LOOK.get(name, name), 0.0)
                     if best is None or d < best[0]:
@@ -142,11 +171,26 @@ class World:
             u = alive[uid]
             self.seen_at[uid] = now
             if not u.building:
-                u.x, u.y = A.legal(s["pos"][0], s["pos"][1], u.flying or u.jumper, fallen, u.r)
+                # 位置は、歩く速さの範囲で画面の値へ寄せる (一気に置き換えると、瞬間移動して見える)
+                tx, ty = A.legal(s["pos"][0], s["pos"][1], u.flying or u.jumper, fallen, u.r)
+                dx, dy = tx - u.x, ty - u.y
+                dist = (dx * dx + dy * dy) ** 0.5
+                reach = max(u.speed, 1.0) * CATCH_UP * dt
+                if dist > READ_ERROR:             # 読み取りの誤差の範囲なら、模擬戦の位置のまま (細かく揺らさない)
+                    k = min(1.0, reach / dist)
+                    u.x, u.y = A.legal(u.x + dx * k, u.y + dy * k, u.flying or u.jumper, fallen, u.r)
             if s.get("hp") is not None:
                 self.hp_seen[uid] = s["hp"]
             if uid in self.hp_seen:
                 u.hp = max(1.0, u.maxhp * self.hp_seen[uid])
+
+    def _too_far(self, u, s):
+        """表示 s の位置が、個体 u のいる場所から、あり得ないほど離れているか。"""
+        d = ((u.x - s["pos"][0]) ** 2 + (u.y - s["pos"][1]) ** 2) ** 0.5
+        return d > (BIND_BUILDING if u.building else BIND_DIST)
+
+    def _reap(self, now):
+        alive = {u.uid: u for u in self._own()}
         # 表示が消えた個体: 倒されたとみなすのは、そうなる理由があるときだけ (ユニットは突然消えたりしない)。
         # - 最後に読めた体力が少なかった → 倒された
         # - 体力が十分あったのに表示が消えた → ほかのユニットに隠れて読めないだけかもしれないので、しばらく盤面に残す。

@@ -251,7 +251,7 @@ def test_positions_are_legal():
     assert A.legal(9.0, 15.9)[1] in (A.RIVER_TOP, A.RIVER_BOTTOM)
     assert A.legal(3.5, 16.0) == (3.5, 16.0)                       # 橋の上はそのまま
     x, y = A.legal(3.5, 25.5)
-    assert abs(x - 3.5) >= 2.0 or abs(y - 25.5) >= 2.0             # タワーの真上 → 外側
+    assert ((x - 3.5) ** 2 + (y - 25.5) ** 2) ** 0.5 >= 1.49        # タワーの真上 → タワーの体の外側
     assert A.legal(3.5, 25.5, flying=True) == (3.5, 25.5)
     assert A.legal(3.5, 25.5, fallen=("own_left",)) == (3.5, 25.5)  # 折れたタワーの跡には入れる
     print("ok positions: 全場面で、地上ユニットは川の中にもタワーの上にもいない")

@@ -922,8 +922,9 @@ def load_scenario(path):
     return json.loads(Path(path).read_text())
 
 
-TOWER_SPOTS = {"own_left": (3.5, 25.5, 1.5), "own_right": (14.5, 25.5, 1.5), "own_king": (9.0, 29.0, 2.0),
-               "enemy_left": (3.5, 6.5, 1.5), "enemy_right": (14.5, 6.5, 1.5), "enemy_king": (9.0, 3.0, 2.0)}   # 中心と、半分の幅
+# タワーの中心と、体の半径 (ゲームのデータの collision_radius。模擬戦の中のタワーと同じ値: プリンセス 1.0、キング 1.4)
+TOWER_SPOTS = {"own_left": (3.5, 25.5, 1.0), "own_right": (14.5, 25.5, 1.0), "own_king": (9.0, 29.0, 1.4),
+               "enemy_left": (3.5, 6.5, 1.0), "enemy_right": (14.5, 6.5, 1.0), "enemy_king": (9.0, 3.0, 1.4)}
 
 
 def legal(x, y, flying=False, fallen=(), radius=0.5):
@@ -938,16 +939,16 @@ def legal(x, y, flying=False, fallen=(), radius=0.5):
         return x, y
     if RIVER_TOP < y < RIVER_BOTTOM and not any(abs(x - bx) <= BRIDGE_HALF for bx in BRIDGE_X):
         y = RIVER_TOP if y < (RIVER_TOP + RIVER_BOTTOM) / 2 else RIVER_BOTTOM
-    for name, (tx, ty, half) in TOWER_SPOTS.items():
+    for name, (tx, ty, body) in TOWER_SPOTS.items():
         if name in fallen:
             continue
-        reach = half + radius
+        reach = body + radius                      # タワーの体と自分の体が重ならない距離 (模擬戦の押し合いと同じ測り方)
         dx, dy = x - tx, y - ty
-        if abs(dx) < reach and abs(dy) < reach:
-            if reach - abs(dx) < reach - abs(dy):
-                x = tx + (reach if dx >= 0 else -reach)
-            else:
-                y = ty + (reach if dy >= 0 else -reach)
+        d = (dx * dx + dy * dy) ** 0.5
+        if d < reach:
+            if d < 1e-6:
+                dx, dy, d = 0.0, (-1.0 if ty > ROWS / 2 else 1.0), 1.0      # 真上にいたら、川の側へ出す
+            x, y = tx + dx / d * reach, ty + dy / d * reach
     return x, y
 
 
@@ -962,8 +963,26 @@ def violations(frames, meta):
             if m.get("tower") or m.get("building") or m.get("flying"):
                 continue
             lx, ly = legal(u[1], u[2], bool(m.get("jumps")), fallen, radius=0.0)      # 川を飛び越えるユニットは、川の上にいてよい
-            if abs(lx - u[1]) > 0.5 or abs(ly - u[2]) > 0.5:      # タワーの角に体が少し掛かる程度 (殴っている最中) は数えない
+            if abs(lx - u[1]) > 0.3 or abs(ly - u[2]) > 0.3:      # 押し合いの途中で体が少し食い込む程度は数えない
                 bad += 1
+    return bad
+
+
+def speed_violations(frames, meta, factor=2.5, slack=0.3):
+    """再生用のコマの中で、自分のユニットが「歩く速さではあり得ない動き」(瞬間移動、急加速) をした回数。試験用。
+    コマとコマの間に進んだ距離が、歩く速さ × factor × 経過時間 + slack を超えたら数える。"""
+    bad, last = 0, {}
+    for f in frames:
+        for u in f["u"]:
+            m = meta[str(u[0])]
+            if m.get("tower") or m.get("building") or m["side"] != "own":
+                continue
+            if u[0] in last:
+                t0, x0, y0 = last[u[0]]
+                dt = f["t"] - t0
+                if 0 < dt < 2.0 and ((u[1] - x0) ** 2 + (u[2] - y0) ** 2) ** 0.5 > max(m.get("speed") or 1.0, 1.0) * factor * dt + slack:
+                    bad += 1
+            last[u[0]] = (f["t"], u[1], u[2])
     return bad
 
 
