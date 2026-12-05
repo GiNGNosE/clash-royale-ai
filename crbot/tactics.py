@@ -126,6 +126,7 @@ DUEL_STEP = 0.1
 DEPLOY_SEC = 1.0              # カードを出してから動き出すまで
 DUEL_HEAD_MAX = 3.0           # 射程の差で一方的に撃てる時間の上限
 DUEL_SPLASH_TARGETS = 5       # 範囲攻撃 1 回に巻き込める最大の体数 (全員が固まっているとは限らないので)
+RESERVE_MAX_CARDS = 3         # 守り用に取っておくカードの見積もりで、足していく枚数の上限
 COVER_LOSS = 1.0              # 今の守りで受けるタワーのダメージがエリクサーこの個数ぶん以下なら「足りている」
 DUEL_TIME_COST = 0.1          # 守りが 1 秒長引くことの損 (エリクサー換算。タワーのダメージとは別に、手がふさがるぶん)
 DUEL_LEFT_COST = 2.0          # 倒しきれずに残った敵の脅威 1 あたりの損
@@ -1559,23 +1560,36 @@ def free_tile(col, row):
 
 
 def reserve(ctx):
-    """向かってきている敵に備えて取っておくカード (名前, コスト, 理由)。備える相手がいなければ None。
+    """場に出ている敵に備えて取っておくカードとエリクサー (名前, エリクサー, 理由)。備える相手がいなければ None。
 
-    まだ守りを出す距離ではないが、こちらへ歩いてきている敵がいるとき、その相手を一番速く倒せる
-    手札のカードを攻めに使わないようにする。
+    相手が後ろから出したユニットも、いずれこちらへ来る。それを受けるのに何が要るかを模擬戦で見積もる:
+    手札のカードを 1 枚ずつ足していき、タワーと合わせて受けきれるようになるまでの合計コストを取っておく。
+    攻めの戦術は、このぶんのエリクサーとカードを残せるときだけ出せる (相手の出方に合わせて守りを残す)。
     """
-    incoming = [u for u in ctx.enemies if u["tile"][1] >= INCOMING_ROW and u["type"] not in ENEMY_BUILDINGS]
-    threat = sum(ENEMY_THREAT.get(u["type"], 2.0) for u in incoming)
-    if threat < DEFEND_MIN_THREAT:
+    incoming = attackers(ctx)
+    if not incoming or sum(ENEMY_THREAT.get(u["type"], 2.0) for u in incoming) < DEFEND_MIN_THREAT:
         return None
-    troops = [n for n, _ in ctx.hand if n and is_troop(n) and not CARDS[n]["buildings_only"]]
-    if not troops:
+    hand = [n for n, _ in ctx.hand if n and CARDS[n]["type"] in ("troop", "building") and not CARDS[n].get("buildings_only")]
+    already = ctx.own.standing_buildings(ctx.now)
+    for lane in ("left", "right"):
+        already = already + ctx.own.defending(lane, ctx.now)
+    limit = COVER_LOSS * learning.damage_per_elixir(LEARNED)
+    need, picked = 0, []
+    for _ in range(RESERVE_MAX_CARDS):
+        r = duel(already + picked, incoming)
+        if not r["left"] and r["tower_damage"] <= limit:
+            break                                    # ここまでの守りで受けきれる
+        rest = [n for n in hand if n not in picked]
+        if not rest:
+            break
+        best = min(rest, key=lambda n: duel_cost(n, incoming, already + picked)[0])
+        picked.append(best)
+        need += CARDS[best]["cost"]
+    if not picked:
         return None
-    tanks = [u for u in incoming if u["type"] in ENEMY_TANKS]
-    targets = [u for u in incoming if u["type"] not in ENEMY_TANKS] if tanks and len(tanks) < len(incoming) else incoming
-    name = min(troops, key=lambda n: kill_time(n, targets))
     kinds = ", ".join(sorted({u["type"] for u in incoming}))
-    return name, CARDS[name]["cost"], f"敵 ({kinds}、脅威 {threat:.1f}) が向かってきているので {name} を守り用に取っておく"
+    return picked[0], min(need, LEAK_ELIXIR), (f"場に敵 ({kinds}) がいる。受けるには {', '.join(picked)} (合計 {need}) が要る見込みなので、"
+                                              f"そのぶんを守り用に取っておく")
 
 
 def decide(ctx):
