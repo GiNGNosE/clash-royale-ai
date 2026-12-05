@@ -436,6 +436,7 @@ class EnemyTracker:
     "vel": [dcol, drow] (タイル / 秒。出たばかりで測れないときは付かない) を付ける。
     """
 
+    RECHECK_GAP = 0.5       # 種類が確定している個体も、この間隔では見直す (確定が間違っていたら気付けるように)
     LOOK_GAP = 0.06         # 同じ個体の見た目を判定し直すまでの間隔 (秒)
     WINDOW = 0.5            # 速度は、この秒数だけ前の位置と比べて測る
     MAX_SPEED = 3.5         # これより速く動いたことになる対応は、別の個体とみなす (タイル / 秒)
@@ -488,12 +489,13 @@ class EnemyTracker:
 
     def rested(self, now, frozen=()):
         """今回は見た目を判定しなくてよい個体の、今いるはずの場所 [(col, row), ...]。
-        - frozen: 種類が確定している個体の番号
+        - frozen: 種類が確定している個体の番号。これらは RECHECK_GAP おきにだけ見直す
         - 前に判定してから LOOK_GAP 秒たっていない個体。同じ個体の続いた画面はほとんど同じ絵なので、判定し直しても
           情報は増えない。見た目の手がかりの重み (belief.py) は、1 周 0.07 秒だった頃の「1 枚あたり」で決めてあるので、
           その間隔を保つ。周回が速くなっても、判定の回数 (= 計算) も、種類の決まり方も変わらない"""
         return [(t["pos"][0] + t["vel"][0] * (now - t["seen"]), t["pos"][1] + t["vel"][1] * (now - t["seen"]))
-                for i, t in self._tracks.items() if i in frozen or now - t.get("looked", -9.0) < self.LOOK_GAP]
+                for i, t in self._tracks.items()
+                if now - t.get("looked", -9.0) < (self.RECHECK_GAP if i in frozen else self.LOOK_GAP)]
 
     def _associate(self, now, enemies):
         """今の敵を、覚えている個体に近い順に 1 対 1 で対応づける。対応が無ければ新しい個体。"""

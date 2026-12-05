@@ -187,7 +187,8 @@ class LevelVotes:
                 u["hp"] = round(self._hp[i], 2)
 
     def settle(self, enemies, tracker=None):
-        """種類が決まったあとに呼ぶ: 種類ごとのレベルを覚え、読めていない個体に付け、読めたレベルと合わない判定を直す。"""
+        """種類が決まったあとに呼ぶ: 種類ごとのレベルを覚え、読めていない個体に付ける。
+        読めたレベルから種類を付け替えることはしない (それは belief.py が、確定した種類についてだけ、手がかりの 1 つとして使う)。"""
         for u in enemies:
             i, kind = u.get("id"), u.get("type")
             if i is None or kind in (None, "unknown"):
@@ -205,11 +206,3 @@ class LevelVotes:
                 continue
             if own is None:
                 u["level"] = known                        # 同じ種類のコマは同じレベル: 読み直さずに付ける
-            elif own != known and tracker is not None:
-                votes = tracker._tracks.get(i, {}).get("votes", {})
-                top = votes.get(kind, 0.0)
-                better = [(v, k) for k, v in votes.items() if k not in ("unknown", "none", kind)
-                          and self.known(k) == own and v >= self.SWITCH_SHARE * top]
-                if better:
-                    u["type"] = max(better)[1]            # 読めたレベルと合う種類の候補があれば、そちらに直す
-                    u["level_fixed"] = True

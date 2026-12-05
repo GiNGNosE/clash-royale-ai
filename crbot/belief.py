@@ -9,8 +9,16 @@
 時間がたつほど絞られる。「いつ、どの情報を使うか」を決める決まりは無い。
 
 重みは、その測定がどれくらいぶれるかで決まる (ぶれる測定は、細かい違いには効かない)。
-確からしさが CONFIRM を超えた組は確定とし、以後は見た目の判定をやり直さない (自信の無い個体にだけ計算を使う)。
-確定のあとでも、強く矛盾する事実が出て確からしさが REOPEN を下回れば、確定を解く。
+確信は、証拠の量と一貫性から作る:
+- 識別器が「分からない」と答えた画面は、どの種類の後押しにもならない (枚数にも数えない)。そのうえで、
+  答える確からしさは「見た目の判定のうち、その種類だと言った割合」(agree) を掛けて下げる。
+  分からない・別の種類、という画面が多いほど、確信は下がる
+- 確定するのは、種類を言えた画面が LOOK_MIN 枚ぶん以上あり、その大半 (AGREE_MIN) が同じ種類を指しているときだけ。
+  答えが画面ごとに割れている間は確定しない
+- 確定した組も、間隔を空けて見続ける (units.EnemyTracker.rested)。一貫性が崩れたり、確からしさが REOPEN を
+  下回ったりすれば、確定を解く
+- 「相手のデッキにいる」「レベルが一致」の後押しは、この基準で確定した種類にだけ使う (1 回の見間違いが、
+  次の個体の判定を後押しして広がらないように)
 """
 import json
 import math
@@ -23,6 +31,8 @@ TYPES = [k for k in ENEMY if k != "unknown"]
 
 CONFIRM = 0.95           # 確からしさがこれを超えたら確定
 REOPEN = 0.6             # 確定のあと、これを下回ったら確定を解く
+LOOK_MIN = 4.0           # 確定に必要な、種類を言えた画面の枚数 (重みつき)
+AGREE_MIN = 0.6          # 確定に必要な、見た目の判定のうち同じ種類を指した割合 (「分からない」も分母に入る)
 CONFIRM_AGE = 1.5        # 出てからこの秒数は、確定しない (仲間が見え切るのと、動き出すのを待つ)
 ANSWER = 0.5             # 確からしさがこれ未満なら「不明」と答える
 LOOK_FLOOR = 0.02        # 識別器がその種類に 0 を付けても、これだけは残す (識別器の間違いを見込む)
@@ -72,7 +82,7 @@ class Beliefs:
                 level = live[i].get("level") if i in live else None
                 self._look(lp, votes)
                 if level is not None:
-                    for t in TYPES:
+                    for t in self.deck:                       # レベルの後押しは、確定した種類にだけ
                         known = levels.known(t)
                         if known is not None:
                             lp[t] += math.log(LEVEL_MATCH if known == level else LEVEL_MISMATCH)
@@ -82,13 +92,23 @@ class Beliefs:
             total = sum(math.exp(v - top) for v in lp.values())
             best = max(lp, key=lp.get)
             p = 1.0 / total
+            # 見た目の証拠の量 (種類を言えた画面の枚数) と一貫性 (全部の画面のうち、この種類を指した割合)
+            said = looks = 0.0
+            for i in squad["ids"]:
+                for k, v in (squads._votes.get(i) or {}).items():
+                    if k != "none":
+                        looks += v
+                        said += v if k == best else 0.0
+            agree = said / looks if looks > 0 else 0.0
+            p *= agree
             g["type"], g["p"] = best, p
             age = now - squad["t"]
-            if not g["frozen"] and p >= CONFIRM and age >= CONFIRM_AGE:
+            solid = said >= LOOK_MIN and agree >= AGREE_MIN
+            if not g["frozen"] and p / max(agree, 1e-9) >= CONFIRM and solid and age >= CONFIRM_AGE:
                 g["frozen"] = True
                 if best not in self.deck:
                     self.deck.append(best)
-            elif g["frozen"] and p < REOPEN:
+            elif g["frozen"] and (p < REOPEN * AGREE_MIN or not solid):
                 g["frozen"] = False
             for i in ids:
                 live[i]["type"] = best if p >= ANSWER else "unknown"
@@ -106,13 +126,13 @@ class Beliefs:
 
     def _look(self, lp, votes):
         """見た目: 識別器の判定を足し合わせたもの (votes) から。識別器が外すことを見込んで、0 にはしない。"""
-        total = sum(v for k, v in votes.items() if k != "none")
+        # 「分からない」と答えた画面は、どの種類の後押しにもならない: 枚数にも割合にも入れない
+        total = sum(v for k, v in votes.items() if k not in ("none", "unknown"))
         if total <= 0:
             return
-        spread = votes.get("unknown", 0.0) / total / len(TYPES)        # 「見本に無い」の分は、全部の種類に薄く配る
         k = min(total, LOOK_FRAMES) * LOOK_PER_FRAME
         for t in TYPES:
-            lp[t] += k * math.log(votes.get(t, 0.0) / total + spread + LOOK_FLOOR)
+            lp[t] += k * math.log(votes.get(t, 0.0) / total + LOOK_FLOOR)
 
     def _motion(self, lp, track, now):
         """動き: 歩く速さ、動かない、橋以外の川の上にいた。"""
