@@ -20,6 +20,7 @@ REGIONS = {
     "own_king": (430, 1715, 690, 1775),
 }
 
+PINK_MIN = 0                 # 敵タワーの数字とみなす画素の、赤 - 青 の下限 (数字は赤み、氷の地面は青み)
 LIGHT_MIN = 140              # RGB の最小値がこれより大きい画素を「文字の色」とみなす
 GLYPH_H = (20, 40)           # 1 文字の高さの範囲 (px)
 GLYPH_W = (5, 32)            # 1 文字の幅の範囲 (px)
@@ -58,12 +59,16 @@ def _components(mask):
 UNREADABLE = -1     # 数字は出ているが読めない (数字同士がくっついている)
 
 
-def find_glyphs(region):
+def find_glyphs(region, pink=False):
     """範囲の画像から、横一列に並んだ数字らしいかたまりを左から順に返す。各要素は 2 値画像。
 
     数字同士がくっついていて切り出せないときは None を返す。
     """
     mask = region.min(axis=2) > LIGHT_MIN
+    if pink:
+        # 敵タワーの数字は、白に少し赤みがかった色。氷のアリーナのように地面が青白いと、明るさだけでは
+        # 地面と数字がつながってしまうので、青みがかった明るい画素 (地面) は除く
+        mask &= region[..., 0].astype(np.int16) - region[..., 2] > PINK_MIN
     every = _components(mask)
     comps = [c for c in every
              if GLYPH_H[0] <= c[3] - c[1] <= GLYPH_H[1] and GLYPH_W[0] <= c[2] - c[0] <= GLYPH_W[1]]
@@ -116,9 +121,10 @@ def _load_templates():
 _TEMPLATES = _load_templates()
 
 
-def read_number(region):
-    """範囲の画像から数字を読む。数字が出ていなければ None、出ているが読めなければ UNREADABLE。"""
-    glyphs = find_glyphs(region)
+def read_number(region, pink=False):
+    """範囲の画像から数字を読む。数字が出ていなければ None、出ているが読めなければ UNREADABLE。
+    pink=True は敵タワーの数字 (赤みがかった白) を読むとき。"""
+    glyphs = find_glyphs(region, pink)
     if glyphs is None:
         return UNREADABLE
     if not glyphs or len(glyphs) > 4:
@@ -139,7 +145,8 @@ def read_towers(full_frame):
     None の意味: プリンセスタワーなら破壊済み (数字が消える)、キングタワーなら無傷 (数字が出ない)。
     数字は出ているが読めなかったときは UNREADABLE (-1)。
     """
-    return {name: read_number(full_frame[y0:y1, x0:x1]) for name, (x0, y0, x1, y1) in REGIONS.items()}
+    return {name: read_number(full_frame[y0:y1, x0:x1], pink=name.startswith("enemy"))
+            for name, (x0, y0, x1, y1) in REGIONS.items()}
 
 
 class TowerTracker:

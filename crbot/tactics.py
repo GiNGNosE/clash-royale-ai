@@ -274,6 +274,9 @@ def attack_options(ctx, cards):
     for slot, name in cards:
         c = CARDS[name]
         for lane in ("left", "right"):
+            if ctx.towers.get(f"enemy_{lane}") == 0:
+                out.append((slot, name, (LANE_COL[lane], POCKET_ROW)))     # 倒したレーンは、敵陣の中から出せる
+                continue
             if c.get("jumps_river"):
                 out.append((slot, name, (0 if lane == "left" else 17, BRIDGE_ROW)))     # 得が同じなら端を先に
             out.append((slot, name, (LANE_COL[lane], BRIDGE_ROW)))
@@ -957,8 +960,11 @@ def defend(ctx):
                 how = f"タワーの射程内 {tile} に置いて、タワーと一緒に戦わせる"
             # 置く場所は、候補 (上のルールの場所、狙う相手の真上とその 1 マス手前、中央寄り、タワーの前、遠距離の定位置)
             # を位置付きの模擬戦にかけて、一番得な所にする。模擬戦が使えないときは上のルールの場所のまま
-            spots = {tile, (cx, min(max(cy, BRIDGE_ROW), 31)), (cx, min(max(cy + 1, BRIDGE_ROW), 31)),
-                     lure_tile(lane, cx, cy), (cx, min(max(cy + 1, DEFEND_ROW), 31)), ranged_tile(name, cx, cy)}
+            if CARDS[name]["range"] >= RANGED_MIN:
+                spots = {tile}       # 遠距離は離して置く定位置だけ (敵の真上に出す候補は、明らかに悪いので比べない)
+            else:
+                spots = {tile, (cx, min(max(cy, BRIDGE_ROW), 31)), (cx, min(max(cy + 1, BRIDGE_ROW), 31)),
+                         lure_tile(lane, cx, cy), (cx, min(max(cy + 1, DEFEND_ROW), 31))}
             try:
                 placed = planner.best(ctx, CARDS, [(slot, name, t) for t in sorted(spots)])
             except Exception:
@@ -1004,22 +1010,17 @@ def formation_gap(follower):
 
 
 def support_row(tank, tank_row, support, front=BRIDGE_ROW):
-    """補助を置く row。盾役と補助が、敵タワーの射程に入る地点 (MEET_ROW) へ同時に着くように決める。
+    """補助を置く row。いつも盾役のすぐ後ろ (近接は密着、遠距離は少し離す)。
 
-    補助が盾役より速いと、すぐ後ろに置いても追い越して先に敵タワーや守りのユニットに狙われる
-    (コウモリのような飛行ユニットは特に)。そこで、速さの比のぶんだけ後ろに下げて置く:
-    盾役が MEET_ROW まで歩く時間と、補助がそこまで行く時間が同じになる位置 + 並びの間隔。
-    それだけ後ろに下がれない (自陣の端を超える) なら None を返す: 盾役がもっと進むまで待つ。
-    補助が盾役と同じか遅いなら、すぐ後ろ (近接は密着、遠距離は少し離す)。
+    補助が盾役より速いと、早く出せば追い越して先に狙われる。後ろへ下げて出すと、歩いてくる間に相手に
+    見られて準備される。なので速い補助は「遅く出す」: 盾役が敵タワーの射程 (MEET_ROW) に入る頃に
+    ちょうど追い付く時点まで待って、すぐ後ろに出す。まだ早ければ None を返す (待つ)。
     """
     v_tank, v_sup = CARDS[tank]["speed"], CARDS[support]["speed"]
     gap = formation_gap(support)
-    if v_sup <= v_tank or tank_row <= MEET_ROW:
-        return min(max(round(tank_row + gap), front), BACK_ROW)
-    row = MEET_ROW + (tank_row - MEET_ROW) * v_sup / v_tank + gap
-    if row > BACK_ROW + 0.5:
-        return None
-    return min(max(round(row), front), BACK_ROW)
+    if v_sup > v_tank and tank_row > MEET_ROW + gap * v_tank / (v_sup - v_tank):
+        return None                  # いま出すと、敵タワーの射程に入る前に追い越してしまう
+    return min(max(round(tank_row + gap), front), BACK_ROW)
 
 
 def support_tank(ctx):

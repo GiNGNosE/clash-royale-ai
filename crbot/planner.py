@@ -88,7 +88,9 @@ def evaluate(ctx, cards, plays):
         card = _card(name)
         if card is None:
             return None, None
-        arena.add("own", card, col + 0.5, max(row, 17) + 0.5, level=cards[name].get("level", 9), at=0.3 * i)
+        lane = "left" if col < 9 else "right"
+        low = 11 if ctx.towers.get(f"enemy_{lane}") == 0 else 17     # 倒したレーンは敵陣の中 (行 11 まで) に置ける
+        arena.add("own", card, col + 0.5, max(row, low) + 0.5, level=cards[name].get("level", 9), at=0.3 * i)
         cost += cards[name]["cost"]
     result = arena.run(until, stop_when_quiet=False)
     return _score(result) - base - cost, result
