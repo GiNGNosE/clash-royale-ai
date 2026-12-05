@@ -21,7 +21,8 @@ BIND_BUILDING = 2.5      # 同じく建物
 CATCH_UP = 0.8           # 位置を画面の値へ寄せる速さの上限 (歩く速さの何倍ぶんを上乗せするか)。寄せている間も、歩く速さの 2 倍は超えない
 READ_ERROR = 0.6         # 位置の読み取りの誤差 (タイル)。これより小さいずれでは位置を直さない
 LOOK_PULL = 4.0          # 見た目がその種類に完全に一致したとき、何タイルぶん近いものとして扱うか
-CONTRADICT_SEC = 2.5     # 「記憶の中では殴られているのに、画面に傷ついた表示が無い」がこれだけ続いたら、記憶を直す
+CONTRADICT_SEC = 6.0     # 「記憶の中では殴られているのに、画面に傷ついた表示が無い」がこれだけ続いたら、記憶を直す (表示の見落としがあるので長めに待つ)
+HIT_GAP = 1.5            # 殴られた間隔がこれ以内なら「殴られ続けている」とみなす
 SHIELD = 1e7             # 盤面の記憶を進める間だけタワーに足しておく体力 (記憶の中の戦いでタワーが折れないように)
 MAX_STEP = 1.0           # 1 回に進める時間の上限 (秒)。画面が長く途切れたときに暴走させない
 LOOK = {"bats": "bat", "skeletons": "skeleton", "goblins": "goblin", "spear_goblins": "spear_goblin"}
@@ -39,6 +40,7 @@ class World:
         self.hp_seen = {}                        # 個体 → 表示から読んだ残り体力の割合
         self._tower_hp = {}                      # タワー → 画面で最後に読めた体力
         self._hurt = {}                          # 個体 → 表示が出ていないのに、記憶の中で殴られ続けている秒数
+        self._hit_at = {}                        # 個体 → 記憶の中で最後に殴られた時刻
 
     # ── 自分が出したカード ──
     def play(self, name, col, row):
@@ -83,7 +85,11 @@ class World:
                 self._hurt.pop(u.uid, None)
                 continue
             if u.hp < u.maxhp - 1.0:
-                self._hurt[u.uid] = self._hurt.get(u.uid, 0.0) + dt
+                self._hit_at[u.uid] = now                 # 記憶の中で、いま殴られた
+            if now - self._hit_at.get(u.uid, -99.0) <= HIT_GAP:
+                self._hurt[u.uid] = self._hurt.get(u.uid, 0.0) + dt      # 殴られ続けている時間
+            else:
+                self._hurt.pop(u.uid, None)
             if u.uid not in self.hp_seen:
                 u.hp = u.maxhp
         self._dt = dt
@@ -154,6 +160,10 @@ class World:
         fallen = [k for k, t in self.arena.towers.items() if t.hp <= 0.0]
         taken = set(self.bound.values())
         dt = self._dt
+        # 読めたレベルが、場にいる自分のどのカードのレベルとも違うなら、それは読み違い (10 を 11 と読むなど)。
+        # 自分のカードのレベルは分かっているので、あり得ない値は「読めなかった」として扱う
+        mine = {u.level for u in alive.values()}
+        own_seen = [dict(s, level=s.get("level") if s.get("level") in mine else None) for s in own_seen]
         for s in own_seen:
             i = s.get("id")
             if i is None:
@@ -212,7 +222,8 @@ class World:
             if sec < CONTRADICT_SEC:
                 continue
             del self._hurt[uid]
-            match = [s for s in free if s.get("level") in (None, u.level)]
+            mine = {v.level for v in alive.values()}
+            match = [s for s in free if s.get("level") == u.level or s.get("level") not in mine]
             if match:
                 s = min(match, key=lambda s: (s["pos"][0] - u.x) ** 2 + (s["pos"][1] - u.y) ** 2)
                 free.remove(s)

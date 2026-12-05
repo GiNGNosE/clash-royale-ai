@@ -322,9 +322,10 @@ def find_units(full_frame, background=None, classify=True):
                 continue        # 敵キングタワーのレベル表示 (赤い四角) をユニットと見間違えたもの
             if side == "own":
                 level = levels.read(full_frame, cx, cy, "own")
-                if level is None:
-                    continue    # 青い四角に見えても、中にレベルの数字が読めないもの (氷のアリーナの飾りなど) は自分のユニットではない
-                u["level"] = level      # 自分のカードのレベルは分かっているので、どのカードの表示かを決める手がかりになる
+                if level is None and levels.read_hp(full_frame, cx, cy, "own") is None:
+                    continue    # 青い四角に見えても、レベルの数字も体力ゲージも読めないもの (氷のアリーナの飾りなど) は自分のユニットではない
+                if level is not None:
+                    u["level"] = level      # 自分のカードのレベルは分かっているので、どのカードの表示かを決める手がかりになる
             units.append(u)
     if not classify:             # 位置だけ欲しいとき (リプレイから学習素材を集めるとき) は、種類の判定を省く
         return units
