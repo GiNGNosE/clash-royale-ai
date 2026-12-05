@@ -192,8 +192,65 @@ def _load_prototypes():
 _PROTO_F, _PROTO_L = _load_prototypes()
 
 
+CNN_MIN = 0.35         # 形の識別器の一番高い確からしさがこれ未満なら「分からない」(unknown) とする
+NONE_MIN = 0.6         # 「コマではない」の確からしさがこれ以上なら、検出そのものを捨てる
+
+
+def _load_net():
+    """形で見分ける識別器 (templates/units_cnn.pt、tools/train_units.py が作る)。無ければ None で、色の見本で判定する。"""
+    path = Path(__file__).parent / "templates" / "units_cnn.pt"
+    if not path.exists():
+        return None, []
+    try:
+        import torch
+        from .unitnet import UnitNet
+        saved = torch.load(path, map_location="cpu")
+        net = UnitNet(len(saved["classes"]))
+        net.load_state_dict(saved["state"])
+        torch.set_num_threads(2)
+        return net.eval(), saved["classes"]
+    except Exception:
+        return None, []
+
+
+_NET, _NET_CLASSES = _load_net()
+
+
+def classify_many(pairs):
+    """[(切り出し, 背景), ...] をまとめて判定して、それぞれの {種類: 確からしさ} を返す。
+    「コマではない」と判定したものは {"none": 1.0}。切り出しや背景が無いものは {"unknown": 1.0}。"""
+    out = [{"unknown": 1.0} for _ in pairs]
+    ok = [i for i, (c, b) in enumerate(pairs) if c is not None and b is not None]
+    if not ok:
+        return out
+    if _NET is None:
+        for i in ok:
+            out[i] = _classify_by_color(*pairs[i])
+        return out
+    import torch
+    from .unitnet import to_tensor
+    with torch.no_grad():
+        probs = torch.softmax(_NET(torch.stack([to_tensor(*pairs[i]) for i in ok])), 1).numpy()
+    for i, p in zip(ok, probs):
+        scores = {name: float(v) for name, v in zip(_NET_CLASSES, p) if v >= 0.03}
+        none = scores.pop("none", 0.0)
+        if none >= NONE_MIN:
+            out[i] = {"none": 1.0}
+        elif not scores or max(scores.values()) < CNN_MIN:
+            out[i] = {"unknown": 1.0}
+        else:
+            total = sum(scores.values())
+            out[i] = {k: v / total for k, v in scores.items()}
+    return out
+
+
 def classify_scores(crop, bg):
-    """見た目だけから、種類ごとの確からしさ {種類: 0-1} を返す (合計 1)。見本に近いものがなければ {"unknown": 1.0}。"""
+    """見た目だけから、種類ごとの確からしさ {種類: 0-1} を返す (合計 1)。分からなければ {"unknown": 1.0}。"""
+    return classify_many([(crop, bg)])[0]
+
+
+def _classify_by_color(crop, bg):
+    """色の分布を見本 (units.npz) と比べる、以前の判定。形の識別器が無いときだけ使う。"""
     if crop is None or bg is None or len(_PROTO_F) == 0:
         return {"unknown": 1.0}
     dist = ((_PROTO_F - color_signature(crop, bg)) ** 2).sum(axis=1)
@@ -239,12 +296,15 @@ def find_units(full_frame, background=None):
                  "pos": [round(pos[0], 2), round(pos[1], 2)]}
             if side == "enemy" and u["tile"][1] <= KING_BADGE_ROWS and KING_BADGE_COLS[0] <= u["tile"][0] <= KING_BADGE_COLS[1]:
                 continue        # 敵キングタワーのレベル表示 (赤い四角) をユニットと見間違えたもの
-            if side == "enemy":
-                u["_scores"] = classify_scores(unit_crop(full_frame, cx, cy),
-                                               background.crop(cx, cy) if background else None)
-                u["type"] = max(u["_scores"], key=u["_scores"].get)
             units.append(u)
-    return units
+    # 敵はまとめて判定する (1 体ずつより速い)。「コマではない」と出たもの (エフェクトだけ、など) は捨てる
+    enemies = [u for u in units if u["side"] == "enemy"]
+    scores = classify_many([(unit_crop(full_frame, u["x"], u["y"]),
+                             background.crop(u["x"], u["y"]) if background else None) for u in enemies])
+    for u, sc in zip(enemies, scores):
+        u["_scores"] = sc
+        u["type"] = max(sc, key=sc.get)
+    return [u for u in units if u.get("type") != "none"]
 
 
 def _enemy_data():

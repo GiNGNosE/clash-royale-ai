@@ -6,7 +6,8 @@
     .venv/bin/python -m tools.unit_samples drop 4             # グループ 4 の写真を捨てる (爆発の絵など、コマではないもの)
 
 sheet は unknown_units/sheet.png (グループごとに 1 行、左端がグループ番号) と groups.json を作る。
-add は crbot/templates/units.npz に特徴を足し、足した写真を unknown_units/ から消す。
+add は写真を samples/<種類名>/ に移し (形の識別器の学習用)、色の見本 crbot/templates/units.npz にも足す。
+足したあと tools/train_units.py を回すと、識別器に反映される。
 新しい種類の名前を使うときは、tools/build_carddata.py の ENEMIES にもその種類を足すこと (速さや体力の表)。
 """
 import json
@@ -80,8 +81,11 @@ def add(spec, name):
     features = np.concatenate([data["features"], np.array(feats, dtype=np.float32)])
     labels = np.concatenate([data["labels"], np.array([name] * len(feats))])
     np.savez(SAMPLES, features=features, labels=labels)
+    # 写真そのものは samples/<種類名>/ に移す (形の識別器の学習に使う: tools/train_units.py)
+    store = Path("samples") / name
+    store.mkdir(parents=True, exist_ok=True)
     for path in paths:
-        path.unlink()
+        path.rename(store / f"S_{path.parent.name}_{path.name}")
     print(f"{len(feats)} 枚を {name} として見本に足しました (見本は全部で {len(labels)} 枚、{name} は {int((labels == name).sum())} 枚)")
 
 
