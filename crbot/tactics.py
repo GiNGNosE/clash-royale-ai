@@ -24,6 +24,7 @@ WEIGHTS = {
     "defend": 1.0,           # 自陣に入ってきた敵を止める
     "assist": 1.1,           # 敵に殴られている味方ユニットの所へ、援護を直接出す
     "cycle": 1.0,            # 守れるカードが手札に無いとき、安いカードを出して次の守りのカードを引く
+    "lure": 1.05,            # 守れるカードが手札に無いとき、どのユニットでもよいので中央に置いて敵を釣る
     "counter_pressure": 0.9, # 守れるカードが手札に無いとき、逆サイドに攻めを仕掛ける
     "spell_value": 0.9,      # 呪文のコスト以上の敵をまとめて消せるときに撃つ
     "support_tank": 0.8,     # 前にいる盾役の後ろに補助を付ける
@@ -112,6 +113,13 @@ ESCORT_BEHIND_ROWS = 6        # 盾役の後ろ、この row 数以内にいる�
 PULL_LATEST_ROW = 20          # 盾役がこの row まで来たら、補助の処理を待たずに誘導の建物を置く
 CROWD_SIZE = 3                # 同じレーンにこの体数以上の敵が来たら「たくさん来た」とみなす
 FAST_CLEAR_SEC = 6.0          # 手札のユニットがこの秒数以内に片付けられるなら、建物より先にそれを出す
+# 中央への誘導: 敵のユニット (建物狙い以外) は、近くに出たこちらのユニットへ向きを変えて追ってくる。
+# 守りのユニットをレーンの真上ではなく中央寄りに置けば、敵は中央へ曲がり、両方のタワーの射程の中で戦うことになる
+LURE_COLS = 3                 # 敵の位置から中央へ寄せるマス数 (敵がこちらに気付く距離 = 5 マスほどの内側に収める)
+LURE_AHEAD = 2                # 敵の進む先 (タワー側) へずらすマス数
+LURE_ROWS = (19, 23)          # 釣るユニットを置く row の範囲 (両方のタワーの射程が重なるあたり)
+LURE_ENGAGE_ROW = 20          # 敵がこの row まで来たら釣りに出る (これより手前だと、釣り場がタワーの射程の外になる)
+LURE_LATEST_ROW = 22          # 敵がこの row を過ぎたら、もうタワーを殴り始めるので釣れない
 PULL_FROM_ROW = 15            # 敵の盾役がこの row まで来たら誘導の建物を置く (橋を渡る頃)
 BUILD_ELIXIR = 7              # 相手が動いていないときに建物を置いておくエリクサー
 RANGED_MIN = 3.0              # 射程がこれ以上のユニットは「遠距離」として、敵から離して置く
@@ -568,7 +576,9 @@ def defend(ctx):
         # 盾役はこちらのユニットを殴らないので、補助を先に消せば残りはタワーと建物で削れる)
         escorted = len(escorts) < len(threats) and escorts \
             and max(predict(u, DEPLOY_DELAY)[1] for u in escorts) >= ESCORT_ENGAGE_ROW
-        if max(predict(u, DEPLOY_DELAY)[1] for u in threats) < engage_row and not escorted:
+        # 建物狙いでない敵は釣れるので、中央の釣り場に届く距離まで来たら仕掛ける
+        lurable = not only_tanks and max(predict(u, DEPLOY_DELAY)[1] for u in escorts) >= LURE_ENGAGE_ROW
+        if max(predict(u, DEPLOY_DELAY)[1] for u in threats) < engage_row and not escorted and not lurable:
             continue                 # まだ遠い。タワーの射程に入るまで引きつける
                                      # (遅い盾役だけなら、後ろの補助を見極めるためにさらに待つ)
         urgency = 0.6 + 0.2 * threat + 0.05 * (front_row - RIVER_ROW)
@@ -625,7 +635,10 @@ def defend(ctx):
             elif tanks and supports:           # 盾役の後ろの補助を狙う近接は、補助の真上に置く (盾役には殴られない)
                 tile = (cx, min(max(cy, BRIDGE_ROW), 31))
                 how = f"補助のいる {tile} に直接置いて、盾役より先に倒す"
-            else:                              # 近接は狙う相手のすぐそば、タワー寄りに置く
+            elif cy < LURE_LATEST_ROW:         # まだタワーに着いていない: 中央寄りに置いて釣る
+                tile = lure_tile(lane, cx, cy)
+                how = f"中央寄りの {tile} に置いて敵を中央へ釣り、両方のタワーの射程の中で戦わせる"
+            else:                              # もうタワーの前。近接は狙う相手のすぐそば、タワー寄りに置く
                 tile = (cx, min(max(cy + 1, DEFEND_ROW), 31))
                 how = f"タワーの射程内 {tile} に置いて、タワーと一緒に戦わせる"
             p = Proposal("defend", WEIGHTS["defend"] * urgency,
@@ -638,6 +651,13 @@ def defend(ctx):
         if best is None or p.score > best.score:
             best = p
     return best
+
+
+def lure_tile(lane, cx, cy):
+    """lane を (cx, cy) あたりまで来た敵を、中央へ釣るためにユニットを置く場所。"""
+    center = PULL_TILE[lane][0]
+    col = min(cx + LURE_COLS, center) if cx < center else max(cx - LURE_COLS, center)
+    return int(col), int(min(max(cy + LURE_AHEAD, LURE_ROWS[0]), LURE_ROWS[1]))
 
 
 def enemy_near(ctx, col, row):
@@ -1154,7 +1174,36 @@ def counter_pressure(ctx):
                     [(slot, name, (LANE_COL[other], front))])
 
 
-TACTICS = [spell_finisher, pull_building, defend_center, assist, defend, cycle, counter_pressure, spell_value, support_tank,
+def lure(ctx):
+    """守れるカードが手札に無いとき、どのユニットでもよいので中央に置いて敵を釣る。
+
+    敵は近くのユニットを追うので、倒せなくても、中央へ引っ張るだけで両方のタワーが撃てる時間が延びる
+    (攻城バーバリアンのような攻め用のカードでも釣れる。釣った後はそのまま攻めに向かう)。
+    """
+    found = _cannot_defend(ctx)
+    if not found:
+        return None
+    lane, threats, threat = found
+    chasers = [u for u in threats if u["type"] not in ENEMY_TANKS and BRIDGE_ROW <= u["tile"][1] < LURE_LATEST_ROW]
+    if not chasers:
+        return None                      # まだ橋を渡っていないか、もうタワーに着いた。建物狙いの敵は釣れない
+    if ctx.ready("building") and ctx.own.buildings_alive(ctx.now) < MAX_BUILDINGS:
+        return None                      # 建物を置けるなら、その方が長く釣れる (pull_building に任せる)
+    troops = [sn for sn in ctx.ready("troop") if CARDS[sn[1]]["cost"] <= threat + 1]
+    if not troops:
+        return None
+    slot, name = min(troops, key=lambda sn: CARDS[sn[1]]["cost"])
+    front = max(chasers, key=lambda u: u["tile"][1])
+    tile = lure_tile(lane, front["tile"][0], front["tile"][1])
+    kinds = ", ".join(sorted({u["type"] for u in chasers}))
+    return Proposal("lure", WEIGHTS["lure"] * (0.6 + 0.2 * threat),
+                    f"{lane} レーンに敵 ({kinds}、脅威 {threat:.1f}) が来ているが、手札に守れるカードが無い。"
+                    f"敵は近くのユニットを追うので、{name} (コスト {CARDS[name]['cost']}) を中央寄りの {tile} に置いて釣り、"
+                    f"両方のタワーの射程の中を歩かせる",
+                    [(slot, name, tile)], lanes=(lane,))
+
+
+TACTICS = [spell_finisher, pull_building, defend_center, assist, defend, lure, cycle, counter_pressure, spell_value, support_tank,
            tank_in_front, build, bridge_push, pressure_push, tank_push, cycle_hand, avoid_leak]
 
 
@@ -1215,7 +1264,7 @@ def decide(ctx):
         for _, name, _tile in proposals[0].plays:
             if CARDS[name]["type"] == "building":
                 ctx.own.note_building(real_name(name), ctx.now)
-    if proposals and proposals[0].tactic in ("cycle", "counter_pressure"):
+    if proposals and proposals[0].tactic in ("cycle", "counter_pressure", "lure"):
         ctx.own.last_counter = ctx.now
     if proposals and proposals[0].tactic in ("defend", "assist"):
         for _, name, (col, _row) in proposals[0].plays:

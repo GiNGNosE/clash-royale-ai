@@ -256,7 +256,7 @@ def run(cap, ctl, log=print, match_log=None):
                     "radius": tactics.CARDS[name]["radius"], "towers": dict(towers.hp),
                     "impact": time.time() + tactics.spell_flight(name, col + 0.5, row + 0.5) - tactics.CAST_DELAY,
                 })
-            if ok and choice.tactic in ("defend", "assist", "cycle", "pull_building"):
+            if ok and choice.tactic in ("defend", "assist", "cycle", "pull_building", "lure"):
                 for lane in choice.lanes or (tactics.lane_of(col),):
                     ep = defenses.setdefault(lane, {"lane": lane, "start": now, "seen": now, "threat": 0.0,
                                                     "spent": 0, "cards": [], "towers": dict(towers.hp),
