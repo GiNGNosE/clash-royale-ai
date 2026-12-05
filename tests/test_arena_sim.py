@@ -1,3 +1,4 @@
+import os
 """crbot/arena_sim.py の動作確認。
 
     PYTHONPATH=. .venv/bin/python tests/test_arena_sim.py
@@ -232,6 +233,8 @@ def test_card_table():
         sc = A.load_scenario(path)
         for d in sc["deploy"]:
             A.card_info(d["card"])
+            if os.path.basename(path).startswith('R'):
+                continue      # 実戦から写した場面: 歩いて敵陣に入ったユニットがいる
             assert A.can_deploy(d["side"], d["col"], d["row"]), (path.name, d)
     print(f"ok cards: {len(A.CARDS)} 枚")
 
