@@ -61,6 +61,14 @@ ENEMIES = {
     "mini_pekka": ("MiniPekka", 4, 1),
     "skeleton": ("Skeleton", 1, 3),
     "bomber": ("Bomber", 2, 1),
+    # ここから下は、まだ画面からは見分けられない種類 (見本を登録すれば、この値がそのまま使われる)
+    "wizard": ("Wizard", 5, 1),
+    "valkyrie": ("Valkyrie", 4, 1),
+    "musketeer": ("Musketeer", 4, 1),
+    "barbarian": ("Barbarian", 5, 5),
+    "hog_rider": ("HogRider", 4, 1),
+    "battle_ram": ("BattleRam", 4, 1),
+    "bat": ("Bat", 2, 5),
 }
 ENEMY_LEVEL_INDEX = 2
 # 種類を見分けられない敵と、建物 (小屋) に仮定する値
@@ -157,7 +165,14 @@ def main():
     enemies = dict(ENEMY_DEFAULTS)
     for key, (name, cost, count) in ENEMIES.items():
         c = chars[name]
+        pr = projs.get(c["projectile"]) if c["projectile"] else None
+        damage = (pr or c)["damage_per_level"][ENEMY_LEVEL_INDEX]
+        splash = ((pr.get("radius") if pr else c.get("area_damage_radius")) or 0) / 1000
         enemies[key] = {
+            "damage": damage,                          # 1 回の攻撃のダメージ
+            "splash": splash,                          # 範囲攻撃の半径 (0 なら 1 体ずつ)
+            "range": c["range"] / 1000,
+            "hits_air": bool(c["attacks_air"]),
             "threat": round(cost / count, 2),          # 1 体あたりエリクサー何個ぶんか
             "count": count,                            # 1 枚で出る体数
             "hp": c["hitpoints_per_level"][ENEMY_LEVEL_INDEX],
@@ -165,6 +180,7 @@ def main():
             "flying": c["flying_height"] > 0,
             "buildings_only": bool(c["target_only_buildings"]),
         }
+    enemies["battle_ram"]["speed"] = 1.5       # 歩きと突進の中間 (データは歩きの速さだけ)
     path = Path(__file__).parent.parent / "crbot" / "enemydata.json"
     path.write_text(json.dumps(enemies, indent=2) + "\n")
     print(f"wrote {path}")

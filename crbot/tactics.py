@@ -68,6 +68,9 @@ SUPPORT_EARLY_ELIXIR = 9      # ただしエリクサーがここまで貯まっ
 SUPPORT_TANK_MIN_ROW = 14     # 盾役がこの row より先 (敵陣の奥) まで進んでいたら、補助は出さない
                               # (今から出しても追い付かず、補助だけが橋前に 1 体で立つことになる)
 CLEAR_RADIUS = 5.0            # 攻めのユニットを置く場所から、この距離以内に敵がいたら置かない
+TOWER_FRONT_ROW = 25.5        # 自分のプリンセスタワーの前 (敵がここに着くとタワーを殴り始める)
+ENGAGE_SEC = 3.5              # 敵がタワーの前に着くまでの残り時間がこれを切ったら守りを出す
+SPLASH_WATCH_ROW = 9          # 範囲攻撃の敵がこの row より手前にいたら、脆いユニットは出さない
 ENGAGE_ROW = 22               # 守りを出すのは、敵の先頭がこの row まで来てから (タワーのすぐ前まで引きつける)
 TANK_ENGAGE_ROW = 24          # 来ているのが遅い盾役だけのときは、ここまで待ってから守る。
                               # 後ろから補助が出てくることが多いので、それを見てから何を出すか決める
@@ -93,6 +96,7 @@ ENEMY_HP = {k: v["hp"] for k, v in ENEMY.items()}
 ENEMY_SPEED = {k: v["speed"] for k, v in ENEMY.items()}
 ENEMY_TANKS = {k for k, v in ENEMY.items() if v["buildings_only"]}
 ENEMY_FLYING = {k for k, v in ENEMY.items() if v["flying"]}
+ENEMY_SPLASH = {k for k, v in ENEMY.items() if v.get("splash")}        # 範囲攻撃をする敵
 ENEMY_BUILDINGS = {k for k, v in ENEMY.items() if v["speed"] == 0}     # 動かない敵 (小屋、墓石など)
 DEFEND_MIN_THREAT = 2.0       # 脅威の合計がこれ未満ならタワーに任せて何も出さない (初期値。結果から学ぶ)
 WEAK_TOWER_HP = 500           # 守るタワーの HP がこれ未満なら、小さな脅威でも守る
@@ -104,7 +108,6 @@ CAST_DELAY = 0.35             # 決めてから呪文が飛び始めるまで (�
 DEPLOY_DELAY = 1.3            # 決めてからユニットが動き出すまで (入力の遅れ + 出現時間 1 秒)
 FINISHER_MIN_HP = 10          # 呪文で仕留めにいくタワーの残り HP の下限 (これ未満は読み違いを疑う)
 TOWER_BUSY_SEC = 4.0          # タワーがこの秒数以内に HP を減らしていたら、誰かが殴っている最中とみなす
-ENEMY_TANKS = {"giant"}       # 盾役として前を歩く敵 (建物しか狙わないので、こちらのユニットは殴られない)
 INCOMING_ROW = 8              # 敵がこの row より手前 (こちら寄り) にいたら「向かってきている」とみなす
 OFFENSE = {"support_tank", "tank_in_front", "bridge_push", "tank_push", "pressure_push", "cycle_hand", "avoid_leak"}
 # 守りの「足りているか」の目安。経験則なので、後で対戦結果や人の評価から調整する対象
@@ -325,6 +328,33 @@ def predict(u, dt):
     if vr > 0:
         new_row = min(new_row, max(row, STOP_ROW))
     return min(max(col + vc * dt, 0.0), 17.99), min(max(new_row, 0.0), 31.99)
+
+
+def enemy_speed(u):
+    """敵 u の足の速さ (タイル / 秒)。種類ごとの値と、画面で測った速度の大きい方。"""
+    measured = (u.get("vel") or (0.0, 0.0))[1]
+    return max(ENEMY_SPEED.get(u["type"], 1.0), measured)
+
+
+def engage_row(u):
+    """敵 u がこの row まで来たら守りを出す。タワーの前に着くまでの残り時間で決めるので、
+    遅い敵 (ジャイアントなど) は深く引きつけ、速い敵 (ホグ、攻城バーバリアンなど) には早く出す。"""
+    return min(max(TOWER_FRONT_ROW - enemy_speed(u) * ENGAGE_SEC, BRIDGE_ROW), TANK_ENGAGE_ROW)
+
+
+def shredded(name, ctx, lane):
+    """カード name を lane に出すと、範囲攻撃の敵に一撃でまとめて倒されるか。
+    その敵がまだ後ろに控えているだけでも、前に出たユニットはすぐ射程に入るので数える。"""
+    c = CARDS[name]
+    for e in attackers(ctx):
+        d = ENEMY.get(e["type"])
+        if not d or not d.get("splash") or lane_of(e["tile"][0]) != lane or e["tile"][1] < SPLASH_WATCH_ROW:
+            continue
+        if c["flying"] and not d.get("hits_air"):
+            continue
+        if c["hp"] <= d["damage"]:
+            return e["type"]
+    return None
 
 
 def spell_flight(name, col, row):
@@ -576,7 +606,6 @@ def defend(ctx):
         # ユニットが動き出す頃 (DEPLOY_DELAY 秒後) に、先頭がタワーの射程に入っているかで判断する。
         # 足の速い敵ほど早めに出すことになる
         only_tanks = all(u["type"] in ENEMY_TANKS for u in threats)
-        engage_row = TANK_ENGAGE_ROW if only_tanks else ENGAGE_ROW
         escorts = [u for u in threats if u["type"] not in ENEMY_TANKS] if not only_tanks else []
         # 盾役 + 補助で来ているときは、補助が橋を渡りきった時点で仕掛ける (盾役がタワーに着くのを待たない。
         # 盾役はこちらのユニットを殴らないので、補助を先に消せば残りはタワーと建物で削れる)
@@ -584,7 +613,8 @@ def defend(ctx):
             and max(predict(u, DEPLOY_DELAY)[1] for u in escorts) >= ESCORT_ENGAGE_ROW
         # 建物狙いでない敵は釣れるので、中央の釣り場に届く距離まで来たら仕掛ける
         lurable = not only_tanks and max(predict(u, DEPLOY_DELAY)[1] for u in escorts) >= LURE_ENGAGE_ROW
-        if max(predict(u, DEPLOY_DELAY)[1] for u in threats) < engage_row and not escorted and not lurable:
+        due = any(predict(u, DEPLOY_DELAY)[1] >= engage_row(u) for u in threats)
+        if not due and not escorted and not lurable:
             continue                 # まだ遠い。タワーの射程に入るまで引きつける
                                      # (遅い盾役だけなら、後ろの補助を見極めるためにさらに待つ)
         urgency = 0.6 + 0.2 * threat + 0.05 * (front_row - RIVER_ROW)
@@ -629,13 +659,19 @@ def defend(ctx):
             # 相手に攻撃が届くカードだけを候補にする (飛んでいる敵に地上専用のカードは出さない)
             troops = [(s, n) for s, n in ctx.ready("troop")
                       if not CARDS[n]["buildings_only"] and kill_time(n, targets) != float("inf")]
+            # 範囲攻撃の敵がいる (後ろに控えている場合も) なら、一撃でまとめて消されるカードは出さない
+            troops = [sn for sn in troops if not shredded(sn[1], ctx, lane)]
             if not troops:
                 continue
             affordable = [sn for sn in troops if CARDS[sn[1]]["cost"] <= budget]
             pool = affordable or [min(troops, key=lambda sn: CARDS[sn[1]]["cost"])]
             # 足りる中で一番安いカードを選ぶ (足りるものがなければ、一番速く倒せるカード)
             enough = [sn for sn in pool if enemy_hp / (TOWER_DPS + have + clear_dps(sn[1], targets)) <= accept]
-            if enough:
+            splashers = [sn for sn in pool if CARDS[sn[1]].get("splash")]
+            if len(targets) > CROWD_SIZE and splashers:
+                # わちゃわちゃ来たときは、安さより「まとめて速く片付く」ことを優先する (範囲攻撃のカード)
+                slot, name = min(splashers, key=lambda sn: kill_time(sn[1], targets))
+            elif enough:
                 slot, name = min(enough, key=lambda sn: (CARDS[sn[1]]["cost"], kill_time(sn[1], targets)))
             else:
                 slot, name = min(pool, key=lambda sn: kill_time(sn[1], targets))
@@ -646,6 +682,9 @@ def defend(ctx):
             elif tanks and supports:           # 盾役の後ろの補助を狙う近接は、補助の真上に置く (盾役には殴られない)
                 tile = (cx, min(max(cy, BRIDGE_ROW), 31))
                 how = f"補助のいる {tile} に直接置いて、盾役より先に倒す"
+            elif only_tanks:                   # 建物狙いの敵は釣れない。進む先に直接置いて、着く前から殴る
+                tile = (cx, min(max(cy + 1, BRIDGE_ROW), 31))
+                how = f"建物狙いで釣れないので、進む先の {tile} に直接置いて止める"
             elif cy < LURE_LATEST_ROW:         # まだタワーに着いていない: 中央寄りに置いて釣る
                 tile = lure_tile(lane, cx, cy)
                 how = f"中央寄りの {tile} に置いて敵を中央へ釣り、両方のタワーの射程の中で戦わせる"
@@ -1203,7 +1242,7 @@ def lure(ctx):
     if (ctx.ready("building") and ctx.own.buildings_alive(ctx.now) < MAX_BUILDINGS
             and any(u["type"] not in ENEMY_FLYING for u in chasers)):
         return None                      # 建物を置けるなら、その方が長く釣れる (pull_building に任せる)
-    troops = [sn for sn in ctx.ready("troop") if CARDS[sn[1]]["cost"] <= threat + 1]
+    troops = [sn for sn in ctx.ready("troop") if CARDS[sn[1]]["cost"] <= threat + 1 and not shredded(sn[1], ctx, lane)]
     if not troops:
         return None
     slot, name = min(troops, key=lambda sn: CARDS[sn[1]]["cost"])
