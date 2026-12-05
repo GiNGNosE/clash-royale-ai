@@ -108,6 +108,7 @@ ENEMY_HP = {k: v["hp"] for k, v in ENEMY.items()}
 ENEMY_SPEED = {k: v["speed"] for k, v in ENEMY.items()}
 ENEMY_TANKS = {k for k, v in ENEMY.items() if v["buildings_only"]}
 ENEMY_FLYING = {k for k, v in ENEMY.items() if v["flying"]}
+ENEMY_SPAWNERS = {"witch"}                                             # 歩きながら兵を出し続ける敵
 ENEMY_SPAWNED = {"goblin_brute"}                                        # カードではなく、建物から出てくる敵
 ENEMY_SPLASH = {k for k, v in ENEMY.items() if v.get("splash")}        # 範囲攻撃をする敵
 ENEMY_BUILDINGS = {k for k, v in ENEMY.items() if v["speed"] == 0}     # 動かない敵 (小屋、墓石など)
@@ -623,7 +624,8 @@ class EnemyElixir:
         self.lost = [(t, p) for t, p in self.lost if now - t <= REACQUIRE_SEC]
         self.lost += [(now, p) for i, p in self.prev.items() if i not in seen]
         self.prev = seen
-        buildings = [u["pos"] for u in enemies if u["type"] in ENEMY_BUILDINGS]
+        # 兵を出し続ける敵 (小屋や墓石、ネクロマンサー) のそばに現れた敵は、カードではなく出てきた兵
+        buildings = [u["pos"] for u in enemies if u["type"] in ENEMY_BUILDINGS or u["type"] in ENEMY_SPAWNERS]
         for u in enemies:
             i = u.get("id")
             if i is None or i in self.counted:

@@ -71,6 +71,7 @@ ENEMIES = {
     "bat": ("Bat", 2, 5),
     "skeleton_dragon": ("SkeletonDragon", 4, 2),
     "pekka": ("Pekka", 7, 1),
+    "witch": ("Witch", 5, 1),      # ネクロマンサー。歩きながらスケルトンを出し続ける
 }
 ENEMY_LEVEL_INDEX = 2
 # 種類を見分けられない敵と、建物 (小屋) に仮定する値

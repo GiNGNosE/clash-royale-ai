@@ -281,5 +281,18 @@
     "speed": 0.75,
     "flying": false,
     "buildings_only": false
+  },
+  "witch": {
+    "damage": 101,
+    "hit_speed": 1.1,
+    "splash": 1.0,
+    "range": 5.5,
+    "hits_air": true,
+    "threat": 5.0,
+    "count": 1,
+    "hp": 634,
+    "speed": 1.0,
+    "flying": false,
+    "buildings_only": false
   }
 }
