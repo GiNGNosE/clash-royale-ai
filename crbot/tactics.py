@@ -1208,16 +1208,8 @@ def pull_building(ctx):
         if front["tile"][1] > 22:
             return None              # もうタワーのそば。今から置いても引き寄せられない
         lane = lane_of(front["tile"][0])
-        # 盾役に補助が付いて来ているなら、補助の処理が先。建物と補助への守りの両方は出せないエリクサーのときは、
-        # 盾役がタワーに近づくまで建物を待つ (その間に defend が補助へユニットを出す)
-        escorts = [u for u in ctx.enemies if lane_of(u["tile"][0]) == lane and u["type"] not in ENEMY_TANKS
-                   and u["type"] not in ENEMY_BUILDINGS and u["tile"][1] >= front["tile"][1] - ESCORT_BEHIND_ROWS]
-        if escorts and front["tile"][1] < PULL_LATEST_ROW:
-            answers = [CARDS[n]["cost"] for n, _ in ctx.hand
-                       if n and CARDS[n]["type"] == "troop" and not CARDS[n]["buildings_only"] and kill_time(n, escorts) != float("inf")]
-            cheapest = min(CARDS[n]["cost"] for _, n in buildings)
-            if answers and ctx.elixir < cheapest + min(answers):
-                return None
+        # 建物狙いの敵は、建物を置けばそちらへ曲がる。遅い盾役 (ジャイアント) でも速いホグでも、橋を渡る頃には
+        # 置いておく: 遅れると、曲がる前にタワーへ着いてしまう。後ろの補助への守りは、その後に defend が出す
         # 体力の多い盾役には、攻撃できる建物 (インフェルノタワーなど) があればそれを優先する
         slot, name = max(buildings, key=lambda sn: CARDS[sn[1]].get("dps", 0))
         return Proposal("pull_building", WEIGHTS["pull_building"],
