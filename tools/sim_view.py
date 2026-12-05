@@ -43,12 +43,19 @@ NAMES = {
 }
 
 
+def _opponent(name):
+    """opponents/<場面名>.png (相手の名前の画像) があれば、ページに埋め込める形で返す。"""
+    import base64
+    p = Path("opponents") / f"{name}.png"
+    return "data:image/png;base64," + base64.b64encode(p.read_bytes()).decode() if p.exists() else None
+
+
 def record(path):
     """シナリオのファイルを模擬戦にかけて、再生用のデータにする。"""
     sc = arena_sim.load_scenario(path)
     r = arena_sim.simulate(sc, record=True)
     return {
-        "id": Path(path).stem, "title": sc.get("title", Path(path).stem), "note": sc.get("note", ""),
+        "id": Path(path).stem, "title": sc.get("title", Path(path).stem), "note": sc.get("note", ""), "opponent": _opponent(Path(path).stem),
         "duration": r["time"], "king_level": sc.get("king_level", 9),
         "frames": r["frames"], "events": r["events"], "meta": r["meta"],
         "towers": r["towers"], "tower_damage": r["tower_damage"], "units": r["units"],
@@ -125,6 +132,7 @@ PAGE = r"""<!doctype html>
       <h1>模擬戦ビューア</h1>
       <select id="pick" aria-label="シナリオ"></select>
       <p class="note" id="note"></p>
+      <p class="note" id="oppline" hidden>相手: <img id="opp" alt="相手の名前" style="height:28px;vertical-align:middle;border-radius:4px"></p>
     </div>
     <div class="card">
       <div class="controls">
@@ -194,6 +202,7 @@ function load(i) {
   sc.maps = new Array(sc.frames.length);
   t = 0; playing = false; selected = null; hover = null; logCount = -1;
   $("note").textContent = sc.note;
+  $("oppline").hidden = !sc.opponent; if (sc.opponent) $("opp").src = sc.opponent;
   $("seek").max = sc.duration; $("seek").value = 0;
   $("end").textContent = sc.duration.toFixed(1);
   $("log").innerHTML = "";

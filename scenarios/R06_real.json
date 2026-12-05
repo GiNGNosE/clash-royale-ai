@@ -1,6 +1,6 @@
 {
- "title": "実戦 221901 残り 2:47 ごろ",
- "note": "実際の試合の一場面を写したもの。敵の種類は識別器の判定のまま (誤りを含む)。 模擬戦に無い種類は入っていない: unknown。",
+ "title": "実戦 230325 残り 1:08 ごろ",
+ "note": "実際の試合の一場面を写したもの。敵の種類は識別器の判定のまま (誤りを含む)。 模擬戦に無い種類は入っていない: unknown。 自タワーの被害 (左/右): 実際 0/?、模擬戦 0/?。",
  "duration": 22.0,
  "king_level": {
   "own": 9,
@@ -8,122 +8,106 @@
  },
  "towers": {
   "enemy_left": 2534,
-  "enemy_right": 2534,
+  "enemy_right": 0,
   "own_left": 2534,
-  "own_right": 2534
+  "own_right": 0,
+  "own_king": 2533
  },
  "deploy": [
   {
    "t": 0.0,
    "side": "enemy",
-   "card": "giant",
+   "card": "minions",
    "level": 8,
-   "col": 1.9,
-   "row": 14.5,
+   "col": 15.4,
+   "row": 22.4,
    "count": 1
   },
   {
    "t": 0.0,
    "side": "enemy",
-   "card": "barbarians",
+   "card": "witch",
    "level": 8,
-   "col": 3.6,
-   "row": 12.2,
+   "col": 14.4,
+   "row": 21.1,
    "count": 1
   },
   {
    "t": 0.0,
-   "side": "enemy",
-   "card": "barbarians",
-   "level": 8,
-   "col": 4.9,
-   "row": 14.1,
-   "count": 1
-  },
-  {
-   "t": 0.0,
-   "side": "enemy",
-   "card": "barbarians",
-   "level": 8,
-   "col": 4.0,
-   "row": 14.8,
-   "count": 1
-  },
-  {
-   "t": 0.0,
-   "side": "enemy",
-   "card": "barbarians",
-   "level": 8,
-   "col": 4.3,
-   "row": 15.7,
-   "count": 1
-  },
-  {
-   "t": 0.0,
-   "side": "own",
-   "card": "hog_rider",
-   "level": 9,
-   "col": 0.5,
-   "row": 9.9
-  },
-  {
-   "t": 0.0,
-   "side": "own",
-   "card": "tombstone",
-   "level": 8,
-   "col": 8.5,
-   "row": 21.5
-  },
-  {
-   "t": 1.1,
-   "side": "enemy",
-   "card": "barbarians",
-   "level": 8,
-   "col": 3.8,
-   "row": 16.5,
-   "count": 1
-  },
-  {
-   "t": 2.1,
    "side": "own",
    "card": "bats",
    "level": 9,
-   "col": 4.5,
-   "row": 18.5
+   "col": 13.5,
+   "row": 8.0
   },
   {
-   "t": 5.3,
+   "t": 0.0,
+   "side": "own",
+   "card": "knight",
+   "level": 9,
+   "col": 10.5,
+   "row": 21.6
+  },
+  {
+   "t": 5.5,
    "side": "own",
    "card": "baby_dragon",
    "level": 10,
-   "col": 6.5,
+   "col": 12.5,
    "row": 25.5
   },
   {
-   "t": 5.6,
+   "t": 5.8,
    "side": "enemy",
-   "card": "barbarians",
+   "card": "minions",
    "level": 8,
-   "col": 6.3,
-   "row": 20.0,
+   "col": 14.2,
+   "row": 21.7,
+   "count": 1
+  },
+  {
+   "t": 5.8,
+   "side": "enemy",
+   "card": "minions",
+   "level": 8,
+   "col": 15.3,
+   "row": 23.2,
+   "count": 1
+  },
+  {
+   "t": 5.8,
+   "side": "enemy",
+   "card": "minions",
+   "level": 8,
+   "col": 14.2,
+   "row": 21.3,
+   "count": 1
+  },
+  {
+   "t": 5.8,
+   "side": "enemy",
+   "card": "minions",
+   "level": 8,
+   "col": 13.7,
+   "row": 23.8,
+   "count": 1
+  },
+  {
+   "t": 6.9,
+   "side": "enemy",
+   "card": "electro_spirit",
+   "level": 8,
+   "col": 11.3,
+   "row": 22.8,
    "count": 1
   },
   {
    "t": 10.9,
-   "side": "enemy",
-   "card": "mini_pekka",
-   "level": 8,
-   "col": 14.5,
-   "row": 14.5,
-   "count": 1
-  },
-  {
-   "t": 13.8,
    "side": "own",
-   "card": "knight",
+   "card": "hog_rider",
    "level": 9,
-   "col": 11.5,
-   "row": 21.5
+   "col": 0.5,
+   "row": 17.5
   }
  ]
 }

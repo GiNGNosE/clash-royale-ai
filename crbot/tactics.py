@@ -801,6 +801,9 @@ def spell_finisher(ctx):
     return None
 
 
+RANGED_KEEP_AWAY = 3.0       # 遠距離を置く候補から外す、敵との近さ (タイル)。これより近いと出した直後に殴られる
+
+
 def ranged_tile(name, target_col, target_row):
     """遠距離ユニット name を、相手 (target) に射程が届く範囲でできるだけ自陣の奥・中央寄りに置く場所。
 
@@ -962,7 +965,18 @@ def defend(ctx):
             # 置く場所は、候補 (上のルールの場所、狙う相手の真上とその 1 マス手前、中央寄り、タワーの前、遠距離の定位置)
             # を位置付きの模擬戦にかけて、一番得な所にする。模擬戦が使えないときは上のルールの場所のまま
             if CARDS[name]["range"] >= RANGED_MIN:
-                spots = {tile}       # 遠距離は離して置く定位置だけ (敵の真上に出す候補は、明らかに悪いので比べない)
+                # 遠距離は、離して置ける場所をいくつか比べる: このレーンの相手に届く定位置に加えて、
+                # 場にいる敵ぜんたい (逆サイドも含む) の真ん中に届く場所と、その中央寄り。両サイドから来ているときは、
+                # 両方に撃てる真ん中が模擬戦で高く出る。敵のすぐそば (近接に殴られる距離) は明らかに悪いので比べない
+                spots = {tile}
+                everyone = [u for u in attackers(ctx) if u["tile"][1] >= POCKET_ROW]
+                if everyone:
+                    mx, my = _centroid([u.get("pos") or u["tile"] for u in everyone])
+                    wide = ranged_tile(name, mx, my)
+                    spots |= {wide, (PULL_TILE["left"][0], wide[1]), (PULL_TILE["right"][0], wide[1]),
+                              (PULL_TILE["left"][0], tile[1]), (PULL_TILE["right"][0], tile[1])}
+                    spots = {t for t in spots if t == tile or all(
+                        ((t[0] - u["tile"][0]) ** 2 + (t[1] - u["tile"][1]) ** 2) ** 0.5 >= RANGED_KEEP_AWAY for u in everyone)}
             else:
                 spots = {tile, (cx, min(max(cy, BRIDGE_ROW), 31)), (cx, min(max(cy + 1, BRIDGE_ROW), 31)),
                          lure_tile(lane, cx, cy), (cx, min(max(cy + 1, DEFEND_ROW), 31))}

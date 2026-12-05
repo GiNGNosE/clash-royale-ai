@@ -17,6 +17,7 @@ from crbot import arena_sim as A
 CARDS = json.loads(Path("crbot/carddata.json").read_text())
 SPAWNERS = {"witch", "tombstone", "goblin_hut", "goblin_cage"}
 SPAWNED = {"skeleton", "goblin", "goblin_brute"}
+NAME_BOX = (95, 100, 520, 165)   # 対戦画面で相手の名前が出る場所 (実画面座標)
 BEFORE_SEC = 14.0            # 開始より前に出した自分のカードを、どこまでさかのぼって場に置くか
 
 
@@ -79,9 +80,23 @@ def make(log, t0, dur, title=None):
                      + (f" 模擬戦に無い種類は入っていない: {', '.join(sorted(missing))}。" if missing else ""),
              "duration": dur, "king_level": {"own": 9, "enemy": 9}, "towers": towers,
              "deploy": sorted(deploy, key=lambda d: d["t"])}
+    scene["_match"], scene["_t"] = Path(log).stem, start["t"]
     real = {k: (start["towers"].get(k) or 0) - (end["towers"].get(k) or 0)
             for k in ("own_left", "own_right") if start["towers"].get(k) and end["towers"].get(k) is not None}
     return scene, real
+
+
+def save(scene, name):
+    """場面を scenarios/<name>.json に書く。相手の名前が写っている部分の画像は opponents/<name>.png に置く
+    (リプレイと見比べるとき、どの相手との試合か分かるように。ほかの人の名前なので、公開のリポジトリには入れない)。"""
+    from PIL import Image
+    match, t = scene.pop("_match"), scene.pop("_t")
+    Path(f"scenarios/{name}.json").write_text(json.dumps(scene, ensure_ascii=False, indent=1) + "\n")
+    frames = sorted(glob.glob(f"_frames/{match}/*.jpg"))
+    if frames:
+        Path("opponents").mkdir(exist_ok=True)
+        path = min(frames, key=lambda f: abs(float(Path(f).stem) - t))
+        Image.open(path).crop(NAME_BOX).save(f"opponents/{name}.png")
 
 
 def compare(scene, real):
@@ -108,11 +123,13 @@ if __name__ == "__main__":
     if args[:1] == ["--auto"]:
         for i, (n, log, t) in enumerate(auto(int(args[1]) if len(args) > 1 else 6), 1):
             scene, real = make(log, max(0.0, t - 6.0), 22.0)
-            Path(f"scenarios/R{i:02d}_real.json").write_text(json.dumps(scene, ensure_ascii=False, indent=1) + "\n")
+            scene["note"] += " " + compare(scene, real) + "。"
+            save(scene, f"R{i:02d}_real")
             print(f"R{i:02d} {scene['title']} (敵 {n} 体): {compare(scene, real)}")
     elif len(args) >= 4:
         scene, real = make(args[0], float(args[1]), float(args[2]), args[4] if len(args) > 4 else None)
-        Path(f"scenarios/{args[3]}.json").write_text(json.dumps(scene, ensure_ascii=False, indent=1) + "\n")
+        scene["note"] += " " + compare(scene, real) + "。"
+        save(scene, args[3])
         print(scene["title"], compare(scene, real))
     else:
         print(__doc__)

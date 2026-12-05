@@ -1,0 +1,27 @@
+{
+ "duration": 14,
+ "king_level": {
+  "own": 9,
+  "enemy": 9
+ },
+ "title": "敵の樽ゴブ: 着地に合わせてナイト",
+ "note": "同じ場面でナイトを出した場合。",
+ "deploy": [
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "goblin_barrel",
+   "level": 8,
+   "col": 14.5,
+   "row": 24.5
+  },
+  {
+   "t": 2.0,
+   "side": "own",
+   "card": "knight",
+   "level": 9,
+   "col": 14.5,
+   "row": 23.5
+  }
+ ]
+}

@@ -1,0 +1,19 @@
+{
+ "duration": 14,
+ "king_level": {
+  "own": 9,
+  "enemy": 9
+ },
+ "title": "敵の樽ゴブ: 何も出さない",
+ "note": "樽は敵キングタワーから飛んできて、着地するとゴブリン 3 体が出る。守らないとタワーをどれだけ削られるか。",
+ "deploy": [
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "goblin_barrel",
+   "level": 8,
+   "col": 14.5,
+   "row": 24.5
+  }
+ ]
+}

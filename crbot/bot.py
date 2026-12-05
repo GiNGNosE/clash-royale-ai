@@ -16,7 +16,7 @@ from .controller import Controller
 from .matchlog import MatchLog
 from .menu import wait_result
 from .state import read_elixir
-from . import learning, menu, scout, tactics
+from . import barrel, learning, menu, scout, tactics
 from .towers import TowerTracker
 from .units import Background, EnemyTracker, find_units
 
@@ -134,6 +134,7 @@ def run(cap, ctl, log=print, match_log=None):
     defenses = {}            # レーン → 進行中の防衛 (敵が自陣に入ってから消えるまで)
     frames_seen, frame_time = cap.count, time.time()
     enemy_elixir = tactics.EnemyElixir(time.time())     # 相手のエリクサーの推定
+    barrels = barrel.BarrelWatch()                      # 飛んでくる樽ゴブを見つけて、着地点に現れるゴブリンを先に知らせる
     unknown_units = scout.Scout()                       # 見分けられない敵の写真と動きを記録する
     unknown_since, unknown_saved = {}, set()    # 手札の、見分けられないスロット
     frame_dir, next_frame = None, 0.0
@@ -237,9 +238,10 @@ def run(cap, ctl, log=print, match_log=None):
             if match_log:
                 match_log.state(elixir, hand, dict(towers.hp), units, enemy_elixir=round(enemy_elixir.value, 1))
 
+        incoming = barrels.update(now, full, background, towers.hp)     # 樽が着地すると現れるゴブリン (仮の敵)
         ctx = tactics.Context(now=now, elixir=elixir, hand=hand, towers=dict(towers.hp),
                               enemy_elixir=enemy_elixir.value, match_time=now - start,
-                              enemies=[u for u in units if u["side"] == "enemy"], own=own,
+                              enemies=[u for u in units if u["side"] == "enemy"] + incoming, own=own,
                               own_seen=[u for u in units if u["side"] == "own"],
                       last_defend=last_defend, tower_hit=tower_hit)
         choice, candidates = tactics.decide(ctx)

@@ -1,0 +1,27 @@
+{
+ "duration": 14,
+ "king_level": {
+  "own": 9,
+  "enemy": 9
+ },
+ "title": "敵の樽ゴブ: 着地に合わせてコウモリ",
+ "note": "樽が飛んでいる間にコウモリを着地点へ出す。見る点: ゴブリンが動き出す前後で処理できるか。",
+ "deploy": [
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "goblin_barrel",
+   "level": 8,
+   "col": 14.5,
+   "row": 24.5
+  },
+  {
+   "t": 2.0,
+   "side": "own",
+   "card": "bats",
+   "level": 9,
+   "col": 14.5,
+   "row": 23.5
+  }
+ ]
+}

@@ -48,6 +48,7 @@ TOWER_BIAS = 2.0          # 建物狙いのユニットが狙いを選ぶとき�
 # 敵が近くにいる間だけ兵を出す建物: データ上の名前 → (反応する距離, 出す間隔の秒数)。
 # 公開データ (2023 年) のゴブリンの小屋は「11 秒ごとに 3 体」の古い仕様なので、いまの仕様に置き換えている。
 # 距離と間隔はデータに無く、仮の値 (実際の動きを見て直す)
+THROWN = {"goblin_barrel": ("goblins", 3, 400 / 60.0)}    # 樽ゴブ: 中身、体数、樽の速さ (タイル/秒、ゲームのデータ)
 SPAWN_WHEN_NEAR = {"GoblinHut": (6.5, 1.9)}
 KEEP_MARGIN = 1.0         # 狙いを乗り換えるのは、別の相手がこの距離 (タイル) 以上近いときだけ
 BRIDGE_HALF = 1.0         # 橋の幅の半分 (橋は 2 マス幅)。中心がこの内側にいれば橋の上
@@ -122,6 +123,9 @@ def _data():
 
 def card_info(name):
     """bot のカード名 (単数形でもよい) → (種別, データ上の名前, 1 枚で出る体数)。"""
+    if name in THROWN:                       # 投げ込まれる樽は、中身のユニットとして扱う
+        kind, cname, _ = CARDS[THROWN[name][0]]
+        return kind, cname, THROWN[name][1]
     return CARDS[ALIASES.get(name, name)]
 
 
@@ -353,6 +357,12 @@ class Arena:
     def add(self, side, name, col, row, level=9, at=0.0, count=None):
         """side ("own" / "enemy") のカード name を位置 (col, row) に出す。at は出す時刻 (秒)。
         count を省くとそのカード 1 枚ぶんの体数 (ゴブリンなら 4 体)。画面で見えた 1 体だけ置くなら count=1。"""
+        if name in THROWN:
+            # 投げ込まれる樽: キングタワーから飛んで、着地した所に中身が出る (飛んでいる間は何も起きない)
+            inside, n, speed = THROWN[name]
+            kx, ky = (COLS / 2, 3.0) if _side(side) == _side("enemy") else (COLS / 2, ROWS - 3.0)
+            at += ((col - kx) ** 2 + (row - ky) ** 2) ** 0.5 / speed
+            name, count = inside, count if count and count > 1 else n
         kind, cname, n = card_info(name)
         item = (at, len(self._queue), _side(side), name, cname, level, float(col), float(row), count or n)
         self._queue.append(item)

@@ -233,6 +233,8 @@ def test_card_table():
         sc = A.load_scenario(path)
         for d in sc["deploy"]:
             A.card_info(d["card"])
+            if d["card"] in A.THROWN:
+                continue      # 投げ込む樽は、どこにでも落とせる
             if os.path.basename(path).startswith('R'):
                 continue      # 実戦から写した場面: 歩いて敵陣に入ったユニットがいる
             assert A.can_deploy(d["side"], d["col"], d["row"]), (path.name, d)

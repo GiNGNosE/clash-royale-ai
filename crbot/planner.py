@@ -54,7 +54,8 @@ def board(ctx, cards):
         if name is None:
             continue
         col, row = u.get("pos") or (u["tile"][0] + 0.5, u["tile"][1] + 0.5)
-        arena.add_unit("enemy", name, col, row, level=ENEMY_LEVEL)
+        # 樽ゴブのように「これから現れる」敵は、現れる時刻に置く
+        arena.add_unit("enemy", name, col, row, level=ENEMY_LEVEL, at=max(u.get("eta", ctx.now) - ctx.now, 0.0))
     for name, lane, row in ctx.own.active(ctx.now):
         card = _card(name)
         if card is None:
