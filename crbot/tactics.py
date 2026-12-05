@@ -110,6 +110,8 @@ PULL_TILE = {"left": (8, 21), "right": (9, 21)}   # 誘導用の建物を置く�
 ESCORT_ENGAGE_ROW = 18        # 盾役に付いて来た補助がこの row まで来たら (橋を渡りきったら) 補助を倒しに行く
 ESCORT_BEHIND_ROWS = 6        # 盾役の後ろ、この row 数以内にいる敵を「付いて来ている補助」とみなす
 PULL_LATEST_ROW = 20          # 盾役がこの row まで来たら、補助の処理を待たずに誘導の建物を置く
+CROWD_SIZE = 3                # 同じレーンにこの体数以上の敵が来たら「たくさん来た」とみなす
+FAST_CLEAR_SEC = 6.0          # 手札のユニットがこの秒数以内に片付けられるなら、建物より先にそれを出す
 PULL_FROM_ROW = 15            # 敵の盾役がこの row まで来たら誘導の建物を置く (橋を渡る頃)
 BUILD_ELIXIR = 7              # 相手が動いていないときに建物を置いておくエリクサー
 RANGED_MIN = 3.0              # 射程がこれ以上のユニットは「遠距離」として、敵から離して置く
@@ -278,6 +280,15 @@ def kill_time(name, targets):
     # 範囲攻撃 (ウィザード、バルキリーなど) は固まった敵をまとめて殴れるので、一番硬い 1 体ぶんの回数で済むとみなす
     hits = max(each) if c.get("splash") and each else sum(each)
     return hits * c["hit_speed"] / c["count"]
+
+
+def clear_dps(name, targets):
+    """カード name が敵 targets を相手にしたときの実質の火力 (敵の体力の合計 / 倒しきる秒数)。
+    範囲攻撃のカードは、敵が多いほど 1 回で削る量が増えるので大きくなる。攻撃が届かなければ 0。"""
+    secs = kill_time(name, targets)
+    if not targets or secs == float("inf"):
+        return 0.0
+    return max(sum(ENEMY_HP.get(u["type"], 600) for u in targets) / max(secs, 0.1), CARDS[name]["dps"])
 
 
 def main_type(units):
@@ -602,12 +613,12 @@ def defend(ctx):
             affordable = [sn for sn in troops if CARDS[sn[1]]["cost"] <= budget]
             pool = affordable or [min(troops, key=lambda sn: CARDS[sn[1]]["cost"])]
             # 足りる中で一番安いカードを選ぶ (足りるものがなければ、一番速く倒せるカード)
-            enough = [sn for sn in pool if enemy_hp / (TOWER_DPS + have + CARDS[sn[1]]["dps"]) <= accept]
+            enough = [sn for sn in pool if enemy_hp / (TOWER_DPS + have + clear_dps(sn[1], targets)) <= accept]
             if enough:
                 slot, name = min(enough, key=lambda sn: (CARDS[sn[1]]["cost"], kill_time(sn[1], targets)))
             else:
                 slot, name = min(pool, key=lambda sn: kill_time(sn[1], targets))
-            secs = enemy_hp / (TOWER_DPS + have + CARDS[name]["dps"])
+            secs = enemy_hp / (TOWER_DPS + have + clear_dps(name, targets))
             if CARDS[name]["range"] >= RANGED_MIN:
                 tile = ranged_tile(name, cx, cy)
                 how = f"射程 {CARDS[name]['range']:.0f} が届く範囲で自陣の奥寄り {tile} に置いて撃たせる"
@@ -913,6 +924,14 @@ def pull_building(ctx):
     if not ground or threat < BUILDING_DEFEND_THREAT:
         return None
     lane = lane_of(max(ground, key=lambda u: u["tile"][1])["tile"][0])
+    # 敵が何体も来ているなら、まとめて速く倒せるユニット (範囲攻撃のウィザードなど) の方が建物より効く。
+    # 手札にそういうカードがあり、もう出せるか、あと少しで出せるなら、建物は置かずにそちらに任せる
+    crowd = [u for u in attackers(ctx) if lane_of(u["tile"][0]) == lane and u["tile"][1] >= PULL_FROM_ROW - 4]
+    if len(crowd) >= CROWD_SIZE:
+        fast = [n for n, _ in ctx.hand if n and CARDS[n]["type"] == "troop" and not CARDS[n]["buildings_only"]
+                and kill_time(n, crowd) <= FAST_CLEAR_SEC and ctx.elixir >= CARDS[n]["cost"] - 1]
+        if fast:
+            return None
     affordable = [(s, n) for s, n in buildings if CARDS[n]["cost"] <= threat + 1]
     if not affordable:
         return None
