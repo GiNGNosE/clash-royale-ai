@@ -149,6 +149,9 @@ LURE_AHEAD = 2                # 敵の進む先 (タワー側) へずらすマ�
 LURE_ROWS = (19, 23)          # 釣るユニットを置く row の範囲 (両方のタワーの射程が重なるあたり)
 LURE_ENGAGE_ROW = 20          # 敵がこの row まで来たら釣りに出る (これより手前だと、釣り場がタワーの射程の外になる)
 LURE_LATEST_ROW = 22          # 敵がこの row を過ぎたら、もうタワーを殴り始めるので釣れない
+PRINCESS_FULL_HP, KING_FULL_HP = 2500, 4000     # 敵タワーの HP が読めていないときに仮定する値
+REGULATION_SEC = 180.0        # 試合の長さ (延長を除く)
+LATE_SEC = 60.0               # 残りがこの秒数を切ったら「終盤」。勝っていなければ、守りに残すぶんを減らし始める
 PRESSURE_KEEP = 3             # 圧力カードを単体で出すとき、守りのカード 1 枚ぶんとして残すエリクサー
 PUNISH_KEEP = 3               # 攻められている最中に橋前攻めをするなら、守り用にこれだけエリクサーを残す
 REINFORCE_ARRIVE_SEC = 5.0    # 橋前から出した加勢が、敵タワーのまわりの戦いに届くまでのおおよその秒数
@@ -700,6 +703,36 @@ class Context:
         name, cost, _ = self.held
         return [(s, n) for s, n in self.ready(kind) if n != name and CARDS[n]["cost"] <= self.elixir - cost]
 
+    def target_hp(self, lane):
+        """lane を攻めたときに殴ることになる敵タワーの残り HP: プリンセスタワーが残っていればそれ、
+        もう倒していればキングタワー。読めていないときは無傷の値とみなす。"""
+        hp = self.towers.get(f"enemy_{lane}")
+        if hp == 0:
+            king = self.towers.get("enemy_king")
+            return king if king else KING_FULL_HP
+        return hp if hp else PRINCESS_FULL_HP
+
+    def best_target_lane(self):
+        """いちばん早く倒せそうなタワーがあるレーン (残り HP が少ない方)。勝敗は取った王冠の数で決まるので、
+        攻めは「あと少しで落ちるタワー」に集める。プリンセスタワーを倒したレーンの奥はキングタワーで、
+        それが残りのプリンセスタワーより硬いなら、そちらには攻めを足さない。"""
+        return min(("left", "right"), key=lambda ln: (self.target_hp(ln), ln != "left"))
+
+    def crowns(self):
+        """(自分が取った王冠, 相手が取った王冠)。倒したタワーの数。"""
+        own = sum(self.towers.get(f"enemy_{k}") == 0 for k in ("left", "right", "king"))
+        enemy = sum(self.towers.get(f"own_{k}") == 0 for k in ("left", "right", "king"))
+        return own, enemy
+
+    def keep_for_defence(self, normal):
+        """攻めるときに守り用として残すエリクサー。ふだんは normal。残り時間が少なく、勝っていないなら、
+        残り時間に比例して減らす: 守って時間切れになれば負け (か引き分け) なので、守りに残す価値が下がる。"""
+        own, enemy = self.crowns()
+        if own > enemy:
+            return normal
+        left = REGULATION_SEC - self.match_time
+        return normal * min(max(left / LATE_SEC, 0.0), 1.0)
+
     def push_lane(self):
         """攻めるレーン: 残っている敵プリンセスタワーのうち HP が低い方 (同じなら左)。"""
         hp = {lane: self.towers.get(f"enemy_{lane}") for lane in ("left", "right")}
@@ -1080,13 +1113,13 @@ def pressure_push(ctx):
         return None                          # こちらの陣地に敵がいる間は守りが先 (攻め返すのは counter_pressure / punish)
     # 出した後に、守りのカード 1 枚ぶん (PRESSURE_KEEP) のエリクサーが残るカードだけ
     cards = [(s, n) for s, n in ctx.ready_offense("troop")
-             if lone_pressure(n) >= PRESSURE_MIN and not is_soaker(n) and ctx.elixir - CARDS[n]["cost"] >= PRESSURE_KEEP]
+             if lone_pressure(n) >= PRESSURE_MIN and not is_soaker(n)
+             and ctx.elixir - CARDS[n]["cost"] >= ctx.keep_for_defence(PRESSURE_KEEP)]
     if not cards:
         return None
     slot, name = max(cards, key=lambda sn: lone_pressure(sn[1]))
     # 相手の守り (敵陣に残っているユニットや建物) が少ない側から出す
-    lanes = [ln for ln in ("left", "right") if ctx.towers.get(f"enemy_{ln}") != 0] or [ctx.push_lane()]
-    lane = min(lanes, key=lambda ln: (lane_guard(ctx, ln), ln != ctx.push_lane()))
+    lane = min(("left", "right"), key=lambda ln: (lane_guard(ctx, ln), ctx.target_hp(ln), ln != "left"))
     front = front_row(ctx, lane)
     if enemy_near(ctx, LANE_COL[lane], front) or any(real_name(n) == real_name(name) for n, _, _ in ctx.own.active(ctx.now)):
         return None
@@ -1145,6 +1178,9 @@ def tank_in_front(ctx):
     active = ctx.own.active(ctx.now)
     for lane in ("left", "right"):
         front = front_row(ctx, lane)
+        if lane != ctx.best_target_lane() and ctx.towers.get(f"enemy_{lane}") == 0:
+            continue        # このレーンの奥はキングタワーで、もう片方のプリンセスタワーの方が早く落ちる。
+                            # ここに盾役を足して攻めを厚くしても、王冠に結び付きにくい
         # 盾を付ける相手は、攻めの補助として働くユニットだけ。守りに出したスケルトンのような
         # 脆いユニットが残っていても、それを軸に攻めは組まない
         group = [(n, r) for n, ln, r in active if ln == lane and r >= front
