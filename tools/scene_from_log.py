@@ -79,7 +79,8 @@ def make(log, t0, dur, title=None):
             spawner = spawner or u["type"] in SPAWNERS
             col, row = u.get("pos") or (u["tile"][0] + 0.5, u["tile"][1] + 0.5)
             deploy.append({"t": round(max(0.0, r["t"] - start["t"]), 1), "side": "enemy", "card": card,
-                           "level": u.get("level", 8), "col": round(col, 1), "row": round(row, 1), "count": 1, "ready": True})
+                           "level": u.get("level", 8), "col": round(col, 1), "row": round(row, 1), "count": 1, "ready": True,
+                           **({"hp": u["hp"]} if u.get("hp") is not None else {})})
     for r in rows:
         if r["type"] != "action" or not r.get("ok") or r["card"] not in CARDS:
             continue

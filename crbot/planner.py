@@ -71,13 +71,14 @@ def board(ctx, cards):
         col, row = u.get("pos") or (u["tile"][0] + 0.5, u["tile"][1] + 0.5)
         # 樽ゴブのように「これから現れる」敵は、現れる時刻に置く
         arena.add_unit("enemy", name, col, row, level=u.get("level", ENEMY_LEVEL), at=max(u.get("eta", ctx.now) - ctx.now, 0.0),
-                       ready="eta" not in u and u.get("age", 9.0) >= 1.0)     # もう場にいる敵は、出現の待ち時間なしで動かす
+                       ready="eta" not in u and u.get("age", 9.0) >= 1.0,     # もう場にいる敵は、出現の待ち時間なしで動かす
+                       hp=u.get("hp"))                                          # 体力ゲージから読んだ残り体力 (読めていなければ満タン)
     # 自分のユニットと建物: 画面で確かめた記録 (倒された・壊されたものは入らない)
-    for name, col, row in ctx.own.on_field(ctx.now):
+    for (name, col, row), hp in zip(ctx.own.on_field(ctx.now), ctx.own.on_field_hp(ctx.now)):
         card = _card(name)
         if card is None:
             continue
-        arena.add("own", card, col, max(row, 0.5), level=cards[name].get("level", 9), ready=True)
+        arena.add("own", card, col, max(row, 0.5), level=cards[name].get("level", 9), ready=True, hp=hp)
     return arena
 
 

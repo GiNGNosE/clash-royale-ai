@@ -2,6 +2,7 @@
 
     .venv/bin/python -m tools.match_view            # 直近 1 試合 → sim_view/matches.html
     .venv/bin/python -m tools.match_view 3          # 直近 3 試合
+    .venv/bin/python -m tools.match_view logs/<試合>.jsonl ...   # 試合を名指し
 
 1 試合につき、次の場面を作る:
 - 「bot が見た盤面」: 試合の最初から最後まで、bot が画面から読み取ったもの (敵の種類・レベル・位置、タワーの体力、
@@ -174,7 +175,8 @@ def observed(log):
             a_ = acts.pop(0)
             if a_["card"] in T.CARDS and T.CARDS[a_["card"]].get("type") in ("troop", "building"):
                 memory.add(a_["card"], a_["tile"][0], a_["tile"][1], a_["t"])
-        memory.observe(r["t"], [u for u in r["units"] if u["side"] == "own" and u.get("pos") and not phantom(u, r["t"])])
+        memory.observe(r["t"], [u for u in r["units"] if u["side"] == "own" and u.get("pos") and not phantom(u, r["t"])],
+                       [u for u in r["units"] if u["side"] == "enemy"])
         us = []
         for name, (x, y, kind) in TOWERS.items():
             if r["towers"].get(name) is not None:
@@ -202,7 +204,7 @@ def observed(log):
                     uid, next_own = next_own, next_own + 1
                     meta[str(uid)] = _meta("own", "own_unit", 0)
                 linked.append((uid, (x, y)))
-            us.append([uid, round(x, 2), round(y, 2), meta[str(uid)]["max"], -1, 1])
+            us.append([uid, round(x, 2), round(y, 2), int(meta[str(uid)]["max"] * (u.get("hp") if u.get("hp") is not None else 1.0)), -1, 1])
         own_tracks = linked
         us = [e for e in us if meta[str(e[0])]["name"] != "own_unit"]      # 名前の無い「味方」の印は出さず、覚えているカードで出す
         for e in getattr(memory, "_field", []):
@@ -212,7 +214,8 @@ def observed(log):
             if str(uid) not in meta:
                 meta[str(uid)] = _meta("own", e["name"], T.CARDS[e["name"]].get("level", 9))
             x, y = memory._expected(e, r["t"])
-            us.append([uid, round(x, 2), round(y, 2), meta[str(uid)]["max"], -1, 0 if r["t"] - e["t"] < 1.0 else 1])
+            us.append([uid, round(x, 2), round(y, 2), int(meta[str(uid)]["max"] * (e.get("hp") if e.get("hp") is not None else 1.0)),
+                       -1, 0 if r["t"] - e["t"] < 1.0 else 1])
         frames.append({"t": round(r["t"] + START_OFFSET, 2), "u": us, "s": []})
     events = [{"t": round(r["t"] + START_OFFSET, 2), "type": "deploy", "side": "own", "name": r["card"], "count": 1,
                "level": SL.CARDS.get(r["card"], {}).get("level", 9), "col": r["tile"][0], "row": r["tile"][1]}
@@ -260,8 +263,11 @@ def match(log):
 
 
 if __name__ == "__main__":
-    count = int(sys.argv[1]) if len(sys.argv) > 1 else 1
-    logs = [l for l in sorted(glob.glob("logs/*.jsonl")) if sum(1 for _ in open(l)) > 150][-count:]
+    if len(sys.argv) > 1 and not sys.argv[1].isdigit():
+        logs = sys.argv[1:]                                 # 記録のファイルを名指し
+    else:
+        count = int(sys.argv[1]) if len(sys.argv) > 1 else 1
+        logs = [l for l in sorted(glob.glob("logs/*.jsonl")) if sum(1 for _ in open(l)) > 150][-count:]
     scenes = [s for log in logs for s in match(log)]
     out = Path("sim_view/matches.html")
     out.parent.mkdir(exist_ok=True)

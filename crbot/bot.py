@@ -249,9 +249,14 @@ def run(cap, ctl, log=print, match_log=None):
                     tower_hit[name] = now
             if match_log:
                 match_log.state(elixir, hand, dict(towers.hp), units, enemy_elixir=round(enemy_elixir.value, 1),
-                                own_field=[[n, round(c, 2), round(r, 2)] for n, c, r in own.on_field(now)])   # 自分が出して、まだ場にいるとみなしているカード
+                                own_field=[[n, round(c, 2), round(r, 2), hp] for (n, c, r), hp in zip(own.on_field(now), own.on_field_hp(now))])   # 自分が出して、まだ場にいるとみなしているカード
 
-        own.observe(now, [u for u in units if u["side"] == "own"])     # 自分のユニット・建物が今も場にいるか、画面で確かめる
+        for u in units:
+            if u["side"] == "own":
+                hp = levels.read_hp(full, u["x"], u["y"], "own")
+                if hp is not None:
+                    u["hp"] = round(hp, 2)
+        own.observe(now, [u for u in units if u["side"] == "own"], enemies)     # 自分のユニット・建物が今も場にいるか、画面で確かめる
         incoming = barrels.update(now, full, background, towers.hp)     # 樽が着地すると現れるゴブリン (仮の敵)
         ctx = tactics.Context(now=now, elixir=elixir, hand=hand, towers=dict(towers.hp),
                               enemy_elixir=enemy_elixir.value, match_time=now - start,

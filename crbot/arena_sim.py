@@ -917,6 +917,32 @@ def load_scenario(path):
     return json.loads(Path(path).read_text())
 
 
+_PATHS = {}
+
+
+def lone_path(name, level, col, row, age):
+    """自分のカード name を (col, row) に出してから age 秒後に、敵に会わなければいる場所 (col, row)。
+    橋を通る道すじと、敵タワーの前で止まるところまで、模擬戦と同じ動かし方で求める (結果は覚えておく)。"""
+    key = (name, round(col, 1), round(row, 1), level)
+    path = _PATHS.get(key)
+    if path is None:
+        arena = Arena(seed=0, king_level=9)
+        arena.add("own", name, col, row, level=level, count=1)
+        frames = arena.run(40.0, record=True, stop_when_quiet=False)["frames"]
+        path = []
+        for f in frames:
+            me = [u for u in f["u"] if u[0] >= 6]            # 0〜5 はタワー
+            path.append((f["t"], (me[0][1], me[0][2]) if me else None))
+        _PATHS[key] = path
+    last = (col, row)
+    for t, pos in path:
+        if pos is not None:
+            last = pos
+        if t >= age:
+            break
+    return last
+
+
 # ── 速さの測定 ─────────────────────────────────────────────────
 def benchmark_arena(seed=0):
     """12 体の戦い: 敵のジャイアント + ウィザード + ガーゴイル 3 体を、ナイト・マスケット銃士・スケルトン 3 体・

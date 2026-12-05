@@ -576,6 +576,7 @@ def lead(u, name):
 
 OWN_MATCH_TROOP = 5.0         # 見えた自分のユニットを、出したカードの見積もり位置と結びつける距離の上限 (タイル)
 OWN_MATCH_BUILDING = 2.5      # 同じく建物 (動かないので狭い)
+OWN_MEET_COLS = 3.0           # 自分のユニットの進む先にいるとみなす、敵との横のずれの上限 (タイル)
 OWN_LOST_SEC = 1.5            # 一度見えた自分のユニット・建物が、これだけ見えなければ倒された (壊された) とみなす
 
 
@@ -607,13 +608,26 @@ class OwnUnits:
             return e["pos"]
         if e["building"]:
             return (e["col"], e["row"])
-        speed = CARDS[e["name"]]["speed"]
-        return (e["col"], max(ENEMY_TOWER_ROW, e["row"] - speed * max(0.0, now - e["t"] - 1.0)))
+        # まだ傷ついていない (画面に表示が出ない) 間は、模擬戦と同じ道すじ (橋を通る) で進んだ場所を見積もる
+        card = planner.A.ALIASES.get(e["name"], e["name"])
+        if card in planner.A.CARDS:
+            col, row = planner.A.lone_path(card, CARDS[e["name"]].get("level", 9), e["col"], e["row"], max(0.0, now - e["t"]))
+        else:
+            speed = CARDS[e["name"]]["speed"]
+            col, row = e["col"], max(ENEMY_TOWER_ROW, e["row"] - speed * max(0.0, now - e["t"] - 1.0))
+        # 進む先に敵がいれば、そこで戦っているはず: 出した場所からその敵の手前までで止める
+        flying = CARDS[e["name"]].get("flying")
+        for u in getattr(self, "_enemies", ()):
+            ex, ey = u.get("pos") or (u["tile"][0] + 0.5, u["tile"][1] + 0.5)
+            if abs(ex - e["col"]) <= OWN_MEET_COLS and row < ey <= e["row"] and (flying or not u.get("flying")):
+                row, col = max(row, ey + 1.0), e["col"] if ey >= RIVER_ROW + 2 else col
+        return (col, row)
 
-    def observe(self, now, own_seen):
+    def observe(self, now, own_seen, enemies=()):
         """画面に見えている自分のユニット (レベル表示) を、出したカードの記録と結びつける。
         自分のユニットの表示は傷ついてから出るので、「一度見えたのに見えなくなった」ものは倒されたとみなす。
         建物は置いた直後から表示が出るので、見えなくなったら壊されたとみなす。"""
+        self._enemies = list(enemies)        # 今見えている敵 (見えていない自分のユニットが、どこで足止めされているかの見積もりに使う)
         entries = [e for e in getattr(self, "_field", []) if not self._gone(e, now)]
         pairs = []
         for i, u in enumerate(own_seen):
@@ -629,6 +643,8 @@ class OwnUnits:
             used_u.add(i)
             used_e.add(key)
             e["seen"] = now
+            if own_seen[i].get("hp") is not None:
+                e["hp"] = own_seen[i]["hp"]               # 体力ゲージから読んだ残り体力の割合
             if not e["building"]:
                 e["pos"] = (own_seen[i]["pos"][0], own_seen[i]["pos"][1])
         self._field = entries
@@ -649,6 +665,10 @@ class OwnUnits:
         """今も場にいるとみなせる自分のユニットと建物: [(カード名, col, row), ...] (位置は小数つき)。
         画面で見えたものは見えた位置、まだ見えていないものは出した場所からの見積もり。"""
         return [(e["name"],) + tuple(self._expected(e, now)) for e in getattr(self, "_field", []) if not self._gone(e, now)]
+
+    def on_field_hp(self, now):
+        """on_field と同じ並びで、残り体力の割合 (ゲージが読めたもの。読めていなければ None = 満タン扱い)。"""
+        return [e.get("hp") for e in getattr(self, "_field", []) if not self._gone(e, now)]
 
     def last_played(self):
         """直前に出したカード (ミラー自身は除く)。ミラーが写すのはこのカード。まだ何も出していなければ None。"""
