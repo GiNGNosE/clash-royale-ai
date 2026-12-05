@@ -130,6 +130,7 @@ DUEL_STEP = 0.1
 DEPLOY_SEC = 1.0              # カードを出してから動き出すまで
 DUEL_HEAD_MAX = 3.0           # 射程の差で一方的に撃てる時間の上限
 DUEL_SPLASH_TARGETS = 5       # 範囲攻撃 1 回に巻き込める最大の体数 (全員が固まっているとは限らないので)
+COVER_LOSS = 1.0              # 今の守りで受けるタワーのダメージがエリクサーこの個数ぶん以下なら「足りている」
 DUEL_TIME_COST = 0.1          # 守りが 1 秒長引くことの損 (エリクサー換算。タワーのダメージとは別に、手がふさがるぶん)
 DUEL_LEFT_COST = 2.0          # 倒しきれずに残った敵の脅威 1 あたりの損
 DUEL_ALIVE_GAIN = 0.3         # 生き残ったユニットの価値 (コストに対する割合)
@@ -342,8 +343,9 @@ def clear_dps(name, targets):
     return max(sum(ENEMY_HP.get(u["type"], 600) for u in targets) / max(secs, 0.1), CARDS[name]["dps"])
 
 
-def duel(name, enemies, tower_dps=None):
-    """カード name を敵 enemies にぶつけたらどうなるかを、性能の数字だけから計算する小さな模擬戦。
+def duel(names, enemies, tower_dps=None):
+    """こちらのカード names (1 枚の名前か、名前の一覧) を敵 enemies にぶつけたらどうなるかを、
+    性能の数字だけから計算する小さな模擬戦。
 
     使うのは、こちらのカードの体数・体力・攻撃力・攻撃間隔・射程・範囲攻撃・対空・飛行と、
     敵の同じ項目 (enemydata.json)。カードごと・敵ごとの個別ルールは持たない:
@@ -351,63 +353,85 @@ def duel(name, enemies, tower_dps=None):
     - 攻撃力の高い単体に群れが効くのは、敵の 1 回の攻撃で 1 体しか倒れないから
     - 範囲攻撃の敵に群れが効かないのは、1 回でまとめて倒されるから
     - 飛んでいる敵に対空できないカードが無意味なのは、攻撃が 1 回も入らないから
-    タワーも一緒に撃つ (tower_dps)。DUEL_SEC 秒まで進めて、結果を返す:
+    建物は「殴られ役」として入る (攻撃できる建物は攻撃もする)。タワーも一緒に撃つ (tower_dps)。
+    DUEL_SEC 秒まで進めて、結果を返す:
     {"time": 敵を全部倒すまでの秒数 (倒しきれなければ DUEL_SEC), "left": 残った敵の脅威の合計,
      "alive": 生き残ったこちらのユニットの割合, "tower_damage": その間にタワーが受けるダメージ}
     こちらのユニットが相手をしていない敵 (ユニットが全滅した後や、空のユニットを殴れない敵) はタワーを殴る。
     """
-    c = CARDS[name]
+    names = [names] if isinstance(names, str) else list(names)
     tower_dps = TOWER_DPS if tower_dps is None else tower_dps
-    ours = [float(c["hp"])] * c["count"]
+    ours = []
+    for name in names:
+        c = CARDS[name]
+        if c["type"] == "building":
+            dps = c.get("dps", 0)
+            ours.append({"hp": float(c["hp"]), "damage": dps, "every": 1.0, "splash": bool(c.get("splash")),
+                         "hits_air": bool(c.get("hits_air")), "flying": False, "range": c.get("range", 0.0),
+                         "next": DEPLOY_SEC + 0.5, "building": True})
+            continue
+        if c["type"] != "troop":
+            continue
+        for _ in range(c["count"]):
+            ours.append({"hp": float(c["hp"]), "damage": c["damage"], "every": c["hit_speed"],
+                         "splash": bool(c.get("splash")), "hits_air": c["hits_air"], "flying": c["flying"],
+                         "range": c["range"], "next": DEPLOY_SEC + c["hit_speed"] / 2, "building": False})
+    reach = max((o["range"] for o in ours), default=0.0)
     foes = []
     for u in enemies:
         d = ENEMY.get(u["type"]) or ENEMY["unknown"]
         if d["speed"] == 0:
             continue                                   # 建物は数えない
-        reach_us = not d["buildings_only"] and (d.get("hits_air", True) or not c["flying"])
         # こちらの射程が長いぶん、敵が近づいてくるまで一方的に撃てる
-        head = min(max(0.0, c["range"] - d.get("range", 1.2)) / max(d["speed"], 0.5), DUEL_HEAD_MAX)
+        head = min(max(0.0, reach - d.get("range", 1.2)) / max(d["speed"], 0.5), DUEL_HEAD_MAX)
         foes.append({"hp": float(d["hp"]), "threat": d["threat"], "damage": d.get("damage", 100),
-                     "every": d.get("hit_speed", 1.2), "splash": bool(d.get("splash")), "reach_us": reach_us,
-                     "hittable": c["hits_air"] or not d["flying"],
+                     "every": d.get("hit_speed", 1.2), "splash": bool(d.get("splash")), "flying": d["flying"],
+                     "troops": not d["buildings_only"], "hits_air": d.get("hits_air", True),
                      # 射程の長い敵は、こちらが出現する 1 秒の間にも撃ってくる (遠距離の範囲攻撃が怖い理由)。
                      # 近接の敵は、向きを変えて近づくぶん遅れる
                      "next": head + d.get("hit_speed", 1.2) / 2 + (0.0 if d.get("range", 1.2) >= RANGED_MIN else DEPLOY_SEC)})
+    total = max(len(ours), 1)
     if not foes:
         return {"time": 0.0, "left": 0.0, "alive": 1.0, "tower_damage": 0}
-    tower_damage = 0
-    t, our_next = 0.0, DEPLOY_SEC + c["hit_speed"] / 2
+    tower_damage, t = 0, 0.0
     while t < DUEL_SEC:
         alive = [f for f in foes if f["hp"] > 0]
         if not alive:
             break
         alive[0]["hp"] -= tower_dps * DUEL_STEP        # タワーは先頭の 1 体を撃ち続ける
-        if t >= our_next:
-            our_next += c["hit_speed"]
-            targets = [f for f in foes if f["hp"] > 0 and f["hittable"]]
-            for hp in ours:
-                if hp <= 0 or not targets:
-                    continue
-                if c.get("splash"):
-                    for f in targets[:DUEL_SPLASH_TARGETS]:
-                        f["hp"] -= c["damage"]
-                else:
-                    targets[0]["hp"] -= c["damage"]
-                targets = [f for f in targets if f["hp"] > 0]
+        for o in ours:
+            if o["hp"] <= 0 or t < o["next"] or not o["damage"]:
+                continue
+            o["next"] += o["every"]
+            targets = [f for f in foes if f["hp"] > 0 and (o["hits_air"] or not f["flying"])]
+            for f in (targets[:DUEL_SPLASH_TARGETS] if o["splash"] else targets[:1]):
+                f["hp"] -= o["damage"]
         for f in foes:
             if f["hp"] <= 0 or t < f["next"]:
                 continue
             f["next"] += f["every"]
-            up = [i for i, hp in enumerate(ours) if hp > 0] if f["reach_us"] else []
+            # 殴れる相手: 建物狙いの敵は建物だけ、対空できない敵は地上だけ
+            up = [o for o in ours if o["hp"] > 0 and (f["troops"] or o["building"]) and (f["hits_air"] or not o["flying"])]
             if not up:
                 tower_damage += f["damage"]            # 相手をするユニットがいない敵は、タワーを殴る
                 continue
-            for i in (up[:DUEL_SPLASH_TARGETS] if f["splash"] else up[:1]):
-                ours[i] -= f["damage"]
+            for o in (up[:DUEL_SPLASH_TARGETS] if f["splash"] else up[:1]):
+                o["hp"] -= f["damage"]
         t += DUEL_STEP
     left = sum(f["threat"] for f in foes if f["hp"] > 0)
-    return {"time": round(t, 1), "left": left, "alive": sum(hp > 0 for hp in ours) / len(ours),
+    return {"time": round(t, 1), "left": left, "alive": sum(o["hp"] > 0 for o in ours) / total,
             "tower_damage": tower_damage}
+
+
+def covered(ctx, lane, enemies):
+    """lane に来ている敵 enemies は、もう出してある守り (ユニットと建物) とタワーだけで片付くか。
+    模擬戦で、敵を倒しきれて、その間にタワーが受けるダメージがエリクサー COVER_LOSS 個ぶん以下なら足りている。
+    足りているなら、それ以上は出さない (余ったエリクサーは攻めに回る)。"""
+    names = ctx.own.defending(lane, ctx.now) + ctx.own.standing_buildings(ctx.now)
+    if not names:
+        return False
+    r = duel(names, enemies)
+    return not r["left"] and r["tower_damage"] <= COVER_LOSS * learning.damage_per_elixir(LEARNED)
 
 
 def duel_cost(name, enemies):
@@ -546,6 +570,10 @@ class OwnUnits:
     def defending(self, lane, now):
         """lane で今も守っているとみなすカード名の一覧。"""
         return [n for ln, n, t in getattr(self, "_defense", []) if ln == lane and now - t <= DEFENDER_LIFE]
+
+    def standing_buildings(self, now):
+        """まだ残っているとみなせる自分の建物の名前の一覧。"""
+        return [n for n, t in getattr(self, "_buildings", []) if now - t < CARDS[n].get("lifetime", 30)]
 
     def note_building(self, name, now):
         self._buildings = getattr(self, "_buildings", []) + [(name, now)]
@@ -794,8 +822,8 @@ def defend(ctx):
         # 「何秒で倒しきれれば足りるか」は、防衛の結果から学んだ値を使う
         accept = learned["accept_clear_sec"] / (2 if weak_tower else 1)
         clear_now = enemy_hp / (TOWER_DPS + have)
-        if have and clear_now <= accept:
-            continue                 # 出してある守りで約 clear_now 秒で倒しきれる。足りている
+        if (have and clear_now <= accept) or covered(ctx, lane, threats):
+            continue                 # 出してある守りとタワーで片付く。これ以上は出さない
 
         # 盾役 + 補助で来ているときは、補助から処理する。盾役 (ジャイアント) はこちらのユニットを
         # 殴らないので後回しでよく、後ろの火力を先に消せば盾役はタワーで削れる
@@ -1187,6 +1215,8 @@ def pull_building(ctx):
     if not ground or threat < BUILDING_DEFEND_THREAT:
         return None
     lane = lane_of(max(ground, key=lambda u: u["tile"][1])["tile"][0])
+    if covered(ctx, lane, [u for u in attackers(ctx) if lane_of(u["tile"][0]) == lane and u["tile"][1] >= PULL_FROM_ROW - 4]):
+        return None                  # もう出してある守りで足りている。建物まで足さない
     # 敵が何体も来ているなら、まとめて速く倒せるユニット (範囲攻撃のウィザードなど) の方が建物より効く。
     # 手札にそういうカードがあり、もう出せるか、あと少しで出せるなら、建物は置かずにそちらに任せる
     crowd = [u for u in attackers(ctx) if lane_of(u["tile"][0]) == lane and u["tile"][1] >= PULL_FROM_ROW - 4]
@@ -1318,8 +1348,8 @@ def assist(ctx):
         enemy_hp = sum(ENEMY_HP.get(u["type"], 600) for u in targets)
         have = sum(CARDS[n]["dps"] for n in ctx.own.defending(lane, ctx.now))
         accept = learning.defense(main_type(fight), LEARNED)["accept_clear_sec"]
-        if have and enemy_hp / have <= accept:
-            continue                 # さっき出した援護で足りている
+        if (have and enemy_hp / have <= accept) or covered(ctx, lane, fight):
+            continue                 # さっき出した守りで足りている
         names = effective_defenders([n for _, n in ctx.ready("troop")], targets)
         pool = [(s, n) for s, n in ctx.ready("troop") if n in names and CARDS[n]["cost"] <= threat + 1]
         if not pool:
@@ -1435,7 +1465,7 @@ def lure(ctx):
         return None
     lane, threats, threat = found
     chasers = [u for u in threats if u["type"] not in ENEMY_TANKS and BRIDGE_ROW <= u["tile"][1] < LURE_LATEST_ROW]
-    if not chasers:
+    if not chasers or covered(ctx, lane, threats):
         return None                      # まだ橋を渡っていないか、もうタワーに着いた。建物狙いの敵は釣れない
     if (ctx.ready("building") and ctx.own.buildings_alive(ctx.now) < MAX_BUILDINGS
             and any(u["type"] not in ENEMY_FLYING for u in chasers)):
@@ -1551,7 +1581,7 @@ def decide(ctx):
                 ctx.own.note_building(real_name(name), ctx.now)
     if proposals and proposals[0].tactic in ("cycle", "counter_pressure", "lure"):
         ctx.own.last_counter = ctx.now
-    if proposals and proposals[0].tactic in ("defend", "assist"):
+    if proposals and proposals[0].tactic in ("defend", "assist", "lure"):
         for _, name, (col, _row) in proposals[0].plays:
             if is_troop(name):
                 for lane in proposals[0].lanes or (lane_of(col),):
