@@ -20,7 +20,7 @@ DECK = {
     "battle_ram": ("troop", "BattleRam", 7, 1),
     "valkyrie": ("troop", "Valkyrie", 5, 1),
     "goblin_cage": ("building", "GoblinCage", 6, 1),
-    "knight": ("troop", "Knight", 9, 1),
+    "knight": ("troop", "Knight", 10, 1),
     "minions": ("troop", "Minion", 3, 3),
     "arrows": ("spell", "ArrowsSpell", 3, 3),      # 矢の雨は 3 回に分けて降る
     "goblin_hut": ("building", "GoblinHut", 5, 1),
