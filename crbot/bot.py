@@ -202,7 +202,7 @@ def run(cap, ctl, log=print, match_log=None):
         enemy_squads.update(now, enemies, enemy_tracker)
         enemy_levels.settle(enemies, enemy_tracker)
         planner.legalise(enemies, towers.hp)            # あり得ない位置 (川の中、タワーの上) は、ここで直してから先へ渡す     # 種類ごとのレベルを覚えて使い回す。レベルと合わない判定は直す
-        enemy_elixir.update(now, enemies)
+        enemy_elixir.update(now, enemies, elixir if played == 0 else None)
         unknown_units.observe(now, enemies, full, background)
         # 防衛の区切り: レーンの自陣に敵が入ったら始め、いなくなって少し経ったら結果をまとめる
         for lane in ("left", "right"):
@@ -266,6 +266,10 @@ def run(cap, ctl, log=print, match_log=None):
         own.observe(now, [u for u in units if u["side"] == "own"], enemies, [k for k, hp in towers.hp.items() if hp == 0])
         try:
             board.step(now, enemies, own_tracker.update(now, mine), towers.hp)
+            est = board.enemy_hp()
+            for u in enemies:                             # 体力の見積もりを記録にも残す (ゲージが読めない間も、与えたダメージぶん減らした値)
+                if u.get("id") in est:
+                    u["hp_est"] = est[u["id"]]
         except Exception as e:                           # 盤面の記憶が壊れても対戦は続ける (出した場所からの見積もりに戻る)
             if own.world is not None:
                 log(f"盤面の記憶でエラー: {e!r}。見積もりに切り替えます")

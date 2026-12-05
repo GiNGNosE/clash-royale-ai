@@ -765,7 +765,12 @@ class EnemyElixir:
         self.lost = []           # 見失った個体の (時刻, 位置)
         self.spent = 0.0
 
-    def update(self, now, enemies):
+    def update(self, now, enemies, own_untouched=None):
+        """own_untouched: こちらがまだ 1 枚も出していない間の、自分のエリクサー (読んだ値)。
+        対戦の開始からエリクサーは両者同じ速さで貯まるので、相手もまだ何も出していなければ、相手の値は自分と同じ。
+        bot が対戦の開始に気づくのは数秒遅れるので、決まった初期値から数え始めると、その数秒ぶん少なく見積もってしまう。"""
+        if own_untouched is not None and not self.counted:
+            self.value = max(self.value, float(own_untouched))
         elapsed = now - self.start
         speed = 3 if elapsed >= TRIPLE_ELIXIR_AT else 2 if elapsed >= DOUBLE_ELIXIR_AT else 1
         self.value = min(10.0, self.value + (now - self.t) * speed / ELIXIR_SEC)

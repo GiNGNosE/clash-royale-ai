@@ -222,6 +222,7 @@ def observed(log):
         planner.legalise(enemies, {n: hp[n] for n in TOWERS})
         mine = own_tracker.update(r["t"], [dict(u) for u in r["units"] if u["side"] == "own" and u.get("pos") and not phantom(u, r["t"])])
         world.step(r["t"], enemies, mine, r["towers"])
+        est = world.enemy_hp()
         for u in enemies:
             if u.get("id") is None:
                 continue
@@ -231,7 +232,8 @@ def observed(log):
                 kind = max(votes[u["id"]], key=votes[u["id"]].get)
                 level = max(levels[u["id"]], key=levels[u["id"]].get) if u["id"] in levels else type_level.get(kind, 0)
                 meta[str(uid)] = _meta("enemy", kind, level)
-            us.append([uid, round(x, 2), round(y, 2), int(meta[str(uid)]["max"] * (u.get("hp") if u.get("hp") is not None else 1.0)), -1, 1])
+            frac = u.get("hp") if u.get("hp") is not None else est.get(u["id"], 1.0)      # ゲージが読めたらその値、読めなければ見積もり
+            us.append([uid, round(x, 2), round(y, 2), int(meta[str(uid)]["max"] * frac), -1, 1])
         for o in world.own_units():
             uid = 3000 + o["uid"]
             if str(uid) not in meta:

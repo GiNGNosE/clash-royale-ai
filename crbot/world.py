@@ -22,6 +22,7 @@ CATCH_UP = 0.8           # 位置を画面の値へ寄せる速さの上限 (歩
 READ_ERROR = 0.6         # 位置の読み取りの誤差 (タイル)。これより小さいずれでは位置を直さない
 LOOK_PULL = 4.0          # 見た目がその種類に完全に一致したとき、何タイルぶん近いものとして扱うか
 RESOLVE_DIST = 6.0       # 記憶の位置を画面の表示へ置き直してよい距離の上限 (これより遠い表示は、別の物の見間違いを疑う)
+HEAL_SLACK = 0.15        # 読んだ体力が記憶よりこの割合以上多ければ、読み違いとして記憶の値を保つ
 REACH_SLACK = 2.0        # 歩いて行ける範囲に足す余裕 (位置の読み取り誤差、タイル)
 SHIELD = 1e7             # 盤面の記憶を進める間だけタワーに足しておく体力 (記憶の中の戦いでタワーが折れないように)
 MAX_STEP = 1.0           # 1 回に進める時間の上限 (秒)。画面が長く途切れたときに暴走させない
@@ -141,9 +142,11 @@ class World:
                 unit = self.enemy[key] = arena._make(1, st, x, y, 0.0 if u.get("age", 9.0) >= 1.0 else st["deploy"])
             unit.x, unit.y = x, y
             if u.get("hp") is not None:
-                unit.hp = max(1.0, unit.maxhp * u["hp"])
-            elif unit.hp < unit.maxhp and not unit.decay:
-                unit.hp = unit.maxhp                   # 敵は常に表示が出ている。ゲージが無いなら満タン
+                # ゲージが読めた: その値にする。ただし体力は増えないので、記憶の値より大きく読めたときは小さいほうを取る
+                # (ゲージに何かが重なって、実際より多く読めることがある)
+                unit.hp = max(1.0, min(unit.maxhp * u["hp"], unit.hp if unit.hp < unit.maxhp * u["hp"] - unit.maxhp * HEAL_SLACK else unit.maxhp * u["hp"]))
+            # ゲージが読めなかったとき: 満タンに戻さない。記憶の中でこちらのユニットやタワーが与えたダメージを、そのまま信じる
+            # (ゲージは重なりで読めないことが多く、そのたびに満タンへ戻すと、殴り続けている敵がいつまでも減らない)
             seen.add(key)
         for key in [k for k in self.enemy if k not in seen]:
             self._drop(self.enemy.pop(key))            # 画面からいなくなった敵
@@ -284,6 +287,11 @@ class World:
             self.arena.over = False
 
     # ── 取り出し ──
+    def enemy_hp(self):
+        """敵の個体 (追跡の番号) ごとの、残り体力の割合の見積もり: ゲージが読めたときはその値、読めない間は
+        記憶の中でこちらが与えたダメージを引いた値。"""
+        return {k: round(max(u.hp, 0.0) / u.maxhp, 2) for k, u in self.enemy.items() if not isinstance(k, tuple)}
+
     def own_units(self):
         """いま盤面にいる自分のユニットと建物: [{"uid", "card", "name", "col", "row", "hp" (割合), "seen" (表示で確かめたか)}, ...]。"""
         return [{"uid": u.uid, "card": self.card_of.get(u.uid, u.name), "name": u.name, "col": round(u.x, 2), "row": round(u.y, 2),

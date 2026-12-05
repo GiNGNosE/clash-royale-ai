@@ -27,7 +27,7 @@ DECK = {
     "archers": ("troop", "Archer", 8, 2),
     "spear_goblins": ("troop", "SpearGoblin", 4, 3),
     "goblins": ("troop", "Goblin", 4, 4),
-    "giant": ("troop", "Giant", 10, 1),
+    "giant": ("troop", "Giant", 11, 1),
     "mini_pekka": ("troop", "MiniPekka", 4, 1),
     "musketeer": ("troop", "Musketeer", 5, 1),
     "fireball": ("spell", "FireballSpell", 3, 1),
