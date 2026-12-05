@@ -156,6 +156,7 @@ REINFORCE_KILL_SEC = 6.0      # 加勢に出すのは、相手の守りをこの
 BRIDGE_CORNER = 1             # 橋の正面の列から、外側の角までの列数
 OPENING_SEC = 25.0            # 試合開始からこの秒数は、相手が動くまで自分から攻めを始めない
 TANK_PUSH_ENEMY_ELIXIR = 5.0  # 相手の推定エリクサーがこれ以下なら、満タンでなくても盾役を後ろから出して攻めを始める
+TANK_CONFIRM_SEC = 0.6        # 建物狙いの敵と判定された個体が、この秒数見え続けてから誘導の建物を置く
 PULL_EARLY_ROWS = 5           # 敵の速さが 1 タイル/秒 速いごとに、誘導の建物をこの row 数だけ早く置く
 PULL_FROM_ROW = 15            # 敵の盾役がこの row まで来たら誘導の建物を置く (橋を渡る頃)
 BUILD_ELIXIR = 7              # 相手が動いていないときに建物を置いておくエリクサー
@@ -1228,7 +1229,9 @@ def pull_building(ctx):
     if not buildings or ctx.own.buildings_alive(ctx.now) >= MAX_BUILDINGS or (since is not None and since < BUILDING_GAP_SEC):
         return None                  # 建物は 2 つまで。置いたばかりなら、その建物が引き寄せている最中
     # 足の速い建物狙い (ホグ、攻城バーバリアン) は橋からタワーまですぐなので、そのぶん早く (敵陣にいるうちに) 置く
-    tanks = [u for u in ctx.enemies if u["type"] in ENEMY_TANKS
+    # 見つけたばかりの個体は種類の判定がまだ固まっていない (1 コマだけ別の種類に見えることがある) ので、
+    # TANK_CONFIRM_SEC 秒見え続けたものだけを建物狙いの敵として扱う
+    tanks = [u for u in ctx.enemies if u["type"] in ENEMY_TANKS and u.get("age", TANK_CONFIRM_SEC) >= TANK_CONFIRM_SEC
              and u["tile"][1] >= PULL_FROM_ROW - max(0.0, enemy_speed(u) - 1.0) * PULL_EARLY_ROWS]
     if tanks:
         front = max(tanks, key=lambda u: u["tile"][1])

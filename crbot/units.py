@@ -379,6 +379,7 @@ class EnemyTracker:
             t = self._tracks[u["id"]]
             scores = u.pop("_scores", None) or {u["type"]: 1.0}
             u["raw_type"] = max(scores, key=scores.get)
+            u["age"] = round(now - self._tracks[u["id"]]["born"], 2)     # この個体を見つけてからの秒数
             overlapped = any(abs(x - u["x"]) < self.OVERLAP_DX and 20 < y - u["y"] < self.OVERLAP_DY
                              for x, y in boxes)
             weight = self.OVERLAP_WEIGHT if overlapped else 1.0
