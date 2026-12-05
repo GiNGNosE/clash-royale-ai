@@ -576,6 +576,8 @@ def lead(u, name):
 
 OWN_MATCH_TROOP = 5.0         # 見えた自分のユニットを、出したカードの見積もり位置と結びつける距離の上限 (タイル)
 OWN_MATCH_BUILDING = 2.5      # 同じく建物 (動かないので狭い)
+OWN_LOOK = {"bats": "bat", "skeletons": "skeleton", "goblins": "goblin", "spear_goblins": "spear_goblin"}   # 自分のカード名 → 識別器の種類名
+OWN_LOOK_PULL = 4.0           # 見た目がそのカードに完全に一致したとき、何タイルぶん近いものとして扱うか
 OWN_MEET_COLS = 3.0           # 自分のユニットの進む先にいるとみなす、敵との横のずれの上限 (タイル)
 OWN_LOST_SEC = 1.5            # 一度見えた自分のユニット・建物が、これだけ見えなければ倒された (壊された) とみなす
 
@@ -635,7 +637,10 @@ class OwnUnits:
                 ex, ey = self._expected(e, now)
                 d = ((u["pos"][0] - ex) ** 2 + (u["pos"][1] - ey) ** 2) ** 0.5
                 if d <= (OWN_MATCH_BUILDING if e["building"] else OWN_MATCH_TROOP):
-                    pairs.append((d, i, id(e), e))
+                    # 見た目の判定 (識別器) があれば、そのカードらしいほど近いものとして扱う: 位置の見積もりは粗いので、
+                    # 近さだけで結びつけると、ホグの表示をナイトの記録に付けるような取り違えが起きる
+                    look = (u.get("scores") or {}).get(OWN_LOOK.get(e["name"], e["name"]), 0.0)
+                    pairs.append((d - OWN_LOOK_PULL * look, i, id(e), e))
         used_u, used_e = set(), set()
         for d, i, key, e in sorted(pairs, key=lambda p: p[0]):
             if i in used_u or key in used_e:

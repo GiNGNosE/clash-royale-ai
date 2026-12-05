@@ -19,7 +19,7 @@ from .menu import wait_result
 from .state import read_elixir
 from . import barrel, learning, levels, menu, scout, squads, tactics
 from .towers import TowerTracker
-from .units import Background, EnemyTracker, find_units
+from .units import Background, EnemyTracker, classify_many, find_units, unit_crop
 
 BATTLE_END_SEC = 4.0              # これだけ対戦画面が見えなければ終了とみなす
 CONFIRM_SEC = 0.5                 # 出した後、エリクサーが減るのを待つ時間
@@ -253,11 +253,12 @@ def run(cap, ctl, log=print, match_log=None):
                 match_log.state(elixir, hand, dict(towers.hp), units, enemy_elixir=round(enemy_elixir.value, 1),
                                 own_field=[[n, round(c, 2), round(r, 2), hp] for (n, c, r), hp in zip(own.on_field(now), own.on_field_hp(now))])   # 自分が出して、まだ場にいるとみなしているカード
 
-        for u in units:
-            if u["side"] == "own":
-                hp = levels.read_hp(full, u["x"], u["y"], "own")
-                if hp is not None:
-                    u["hp"] = round(hp, 2)
+        mine = [u for u in units if u["side"] == "own"]
+        for u, sc in zip(mine, classify_many([(unit_crop(full, u["x"], u["y"]), background.crop(u["x"], u["y"])) for u in mine])):
+            u["scores"] = {k: round(v, 2) for k, v in sorted(sc.items(), key=lambda kv: -kv[1])[:3]}    # 見た目の判定 (出したカードとの照合に使う)
+            hp = levels.read_hp(full, u["x"], u["y"], "own")
+            if hp is not None:
+                u["hp"] = round(hp, 2)
         own.observe(now, [u for u in units if u["side"] == "own"], enemies)     # 自分のユニット・建物が今も場にいるか、画面で確かめる
         incoming = barrels.update(now, full, background, towers.hp)     # 樽が着地すると現れるゴブリン (仮の敵)
         ctx = tactics.Context(now=now, elixir=elixir, hand=hand, towers=dict(towers.hp),

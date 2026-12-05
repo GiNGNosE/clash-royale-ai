@@ -14,6 +14,7 @@ import base64
 import glob
 import io
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -210,12 +211,16 @@ def observed(log):
         for e in getattr(memory, "_field", []):
             if memory._gone(e, r["t"]):
                 continue
-            uid = own_uid.setdefault(id(e), 3000 + len(own_uid))
-            if str(uid) not in meta:
-                meta[str(uid)] = _meta("own", e["name"], T.CARDS[e["name"]].get("level", 9))
             x, y = memory._expected(e, r["t"])
-            us.append([uid, round(x, 2), round(y, 2), int(meta[str(uid)]["max"] * (e.get("hp") if e.get("hp") is not None else 1.0)),
-                       -1, 0 if r["t"] - e["t"] < 1.0 else 1])
+            count = int(T.CARDS[e["name"]].get("count", 1))          # 1 枚で何体も出るカード (コウモリは 5 体) は、その体数ぶん並べる
+            for k in range(count):
+                uid = own_uid.setdefault((id(e), k), 3000 + len(own_uid))
+                if str(uid) not in meta:
+                    meta[str(uid)] = _meta("own", e["name"], T.CARDS[e["name"]].get("level", 9))
+                dx, dy = (0.0, 0.0) if count == 1 else (0.55 * math.cos(2 * math.pi * k / count), 0.55 * math.sin(2 * math.pi * k / count))
+                us.append([uid, round(x + dx, 2), round(y + dy, 2),
+                           int(meta[str(uid)]["max"] * (e.get("hp") if e.get("hp") is not None else 1.0)),
+                           -1, 0 if r["t"] - e["t"] < 1.0 else 1])
         frames.append({"t": round(r["t"] + START_OFFSET, 2), "u": us, "s": []})
     events = [{"t": round(r["t"] + START_OFFSET, 2), "type": "deploy", "side": "own", "name": r["card"], "count": 1,
                "level": SL.CARDS.get(r["card"], {}).get("level", 9), "col": r["tile"][0], "row": r["tile"][1]}

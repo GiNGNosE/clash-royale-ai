@@ -251,11 +251,26 @@ function drawField() {
   const w = COLS * S, h = ROWS * S;
   ctx.clearRect(0, 0, cv.width, cv.height);
   ctx.fillStyle = "#f4f1ea"; ctx.fillRect(0, 0, w + PAD, h + PAD);
-  ctx.fillStyle = "#8fbf73"; ctx.fillRect(X(0), Y(0), w, h);
-  ctx.fillStyle = "#86b86b"; ctx.fillRect(X(0), Y(0), w, (DATA.river[0]) * S);          // 敵陣は少し濃く
-  ctx.fillStyle = "#5aa9d6"; ctx.fillRect(X(0), Y(DATA.river[0]), w, (DATA.river[1] - DATA.river[0]) * S);
-  ctx.fillStyle = "#b08a5a";
-  for (const bx of DATA.bridges) ctx.fillRect(X(bx - DATA.bridge_half), Y(DATA.river[0]) - 2, DATA.bridge_half * 2 * S, (DATA.river[1] - DATA.river[0]) * S + 4);
+  // 芝は本物と同じ市松模様。川の向こう (敵陣) は少し暗く
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+    const enemy = r < DATA.river[0], light = (r + c) % 2 === 0;
+    ctx.fillStyle = enemy ? (light ? "#8cc152" : "#84b94b") : (light ? "#9bd05f" : "#92c857");
+    ctx.fillRect(X(c), Y(r), S + 0.5, S + 0.5);
+  }
+  // 川と岸
+  const ry = Y(DATA.river[0]), rh = (DATA.river[1] - DATA.river[0]) * S;
+  ctx.fillStyle = "#6b5a3e"; ctx.fillRect(X(0), ry - 3, w, rh + 6);
+  ctx.fillStyle = "#3fa7e0"; ctx.fillRect(X(0), ry, w, rh);
+  ctx.fillStyle = "rgba(255,255,255,0.18)"; ctx.fillRect(X(0), ry + rh * 0.25, w, rh * 0.12);
+  // 橋 (木の板)
+  for (const bx of DATA.bridges) {
+    const x0 = X(bx - DATA.bridge_half), bw = DATA.bridge_half * 2 * S;
+    ctx.fillStyle = "#8a6238"; ctx.fillRect(x0 - 2, ry - 5, bw + 4, rh + 10);
+    ctx.fillStyle = "#c4975c"; ctx.fillRect(x0, ry - 3, bw, rh + 6);
+    ctx.strokeStyle = "rgba(90,60,30,0.6)"; ctx.lineWidth = 1; ctx.beginPath();
+    for (let k = 1; k < 5; k++) { const y = ry - 3 + (rh + 6) * k / 5; ctx.moveTo(x0, y); ctx.lineTo(x0 + bw, y); }
+    ctx.stroke();
+  }
   if ($("grid").checked) {
     ctx.strokeStyle = "rgba(0,0,0,0.08)"; ctx.lineWidth = 1; ctx.beginPath();
     for (let c = 0; c <= COLS; c++) { ctx.moveTo(X(c) + .5, Y(0)); ctx.lineTo(X(c) + .5, Y(ROWS)); }
@@ -338,25 +353,48 @@ function draw() {
   const fs = Math.max(9, Math.min(12, S * 0.55));
   ctx.font = "600 " + fs + "px -apple-system,'Hiragino Sans','Yu Gothic UI',sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
   for (const u of units) {
-    const m = u.m, x = X(u.x), y = Y(u.y), r = Math.max(5, m.r * S), color = m.side === "own" ? OWN : ENEMY;
+    const m = u.m, x = X(u.x), y = Y(u.y), r = Math.max(6, m.r * S), color = m.side === "own" ? OWN : ENEMY;
+    const dark = m.side === "own" ? "#1f4fa8" : "#a52a24";
     ctx.globalAlpha = u.state === 0 ? 0.45 : 1;
-    ctx.fillStyle = color; ctx.strokeStyle = "#fff"; ctx.lineWidth = u.id === focus ? 3 : 1.5;
-    if (m.building) {
-      ctx.fillRect(x - r, y - r, r * 2, r * 2); ctx.strokeRect(x - r, y - r, r * 2, r * 2);
+    if (m.tower) {
+      // タワー: 石の土台 + 陣営の色の屋根。キングタワーは大きく、王冠の印
+      ctx.fillStyle = "#9a9a9a"; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      ctx.strokeStyle = "#5f5f5f"; ctx.lineWidth = 2; ctx.strokeRect(x - r, y - r, r * 2, r * 2);
+      ctx.fillStyle = color; ctx.fillRect(x - r * 0.7, y - r * 0.7, r * 1.4, r * 1.4);
+      ctx.strokeStyle = dark; ctx.strokeRect(x - r * 0.7, y - r * 0.7, r * 1.4, r * 1.4);
+    } else if (m.building) {
+      ctx.fillStyle = "#b9a27c"; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      ctx.strokeStyle = color; ctx.lineWidth = u.id === focus ? 4 : 2.5; ctx.strokeRect(x - r, y - r, r * 2, r * 2);
     } else {
-      ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); ctx.stroke();
-      if (m.flying) { ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, r + 3.5, 0, 7); ctx.stroke(); }
+      if (m.flying) { ctx.fillStyle = "rgba(0,0,0,0.18)"; ctx.beginPath(); ctx.ellipse(x, y + r * 0.9, r * 0.8, r * 0.35, 0, 0, 7); ctx.fill(); }   // 飛行は影を落とす
+      const yy = m.flying ? y - r * 0.5 : y;
+      ctx.fillStyle = m.side === "own" ? "#dbe8ff" : "#ffe1de"; ctx.strokeStyle = color; ctx.lineWidth = u.id === focus ? 4 : 2.5;
+      ctx.beginPath(); ctx.arc(x, yy, r, 0, 7); ctx.fill(); ctx.stroke();
     }
     ctx.globalAlpha = 1;
-    hpBar(x, y - r - (m.flying ? 10 : 7), Math.max(16, r * 2), u.hp / m.max, m.side === "own" ? "#7fb4ff" : "#ff8f86");
-    const label = m.tower ? String(u.hp) : shortName(m.name) + (m.level ? " " + m.level : "");   // 名前とレベル
-    ctx.lineWidth = 3; ctx.strokeStyle = "rgba(255,255,255,0.85)"; ctx.fillStyle = "#1c1f23";
-    const ly = m.tower ? y : y + r + fs * 0.75;
+    const top = y - r - (m.flying && !m.tower && !m.building ? r * 0.5 : 0);
+    // 名前 (駒の中)
+    const nfs = Math.max(8, Math.min(11, S * 0.5));
+    ctx.font = "700 " + nfs + "px -apple-system,'Hiragino Sans','Yu Gothic UI',sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
     if (m.tower) {
-      ctx.fillStyle = "#fff"; ctx.fillText(label, x, ly);
-      if (m.level) { ctx.strokeText("Lv " + m.level, x, y + r + fs * 0.75); ctx.fillStyle = "#1c1f23"; ctx.fillText("Lv " + m.level, x, y + r + fs * 0.75); }
+      ctx.fillStyle = "#fff"; ctx.fillText(String(u.hp), x, y);
+    } else {
+      ctx.lineWidth = 3; ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.fillStyle = "#1c1f23";
+      const ny = m.flying && !m.building ? y - r * 0.5 : y;
+      ctx.strokeText(shortName(m.name), x, ny + r + nfs * 0.75); ctx.fillText(shortName(m.name), x, ny + r + nfs * 0.75);
     }
-    else { ctx.strokeText(label, x, ly); ctx.fillText(label, x, ly); }
+    // 本物と同じ並び: レベルの四角 (陣営の色、白い数字)、その右に体力ゲージ (減っているときだけ)
+    const bs = Math.max(11, S * 0.62), bx = x - bs * 0.5 - (u.hp < m.max ? bs * 0.9 : 0), by = top - bs - 2;
+    if (m.level) {
+      ctx.fillStyle = color; ctx.strokeStyle = dark; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.roundRect(bx, by, bs, bs, 3); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#fff"; ctx.font = "800 " + (bs * 0.72) + "px -apple-system,sans-serif"; ctx.fillText(String(m.level), bx + bs / 2, by + bs / 2 + 0.5);
+    }
+    if (u.hp < m.max || m.tower) {
+      const gw = bs * 1.9, gx = m.level ? bx + bs + 1 : x - gw / 2, gy = by + bs * 0.25, gh = bs * 0.5;
+      ctx.fillStyle = m.side === "own" ? "#1b2d55" : "#55202a"; ctx.beginPath(); ctx.roundRect(gx, gy, gw, gh, 2); ctx.fill();
+      ctx.fillStyle = m.side === "own" ? "#58c7f5" : "#e8456f"; ctx.beginPath(); ctx.roundRect(gx, gy, gw * Math.max(0, Math.min(1, u.hp / m.max)), gh, 2); ctx.fill();
+    }
   }
   $("now").textContent = t.toFixed(1);
   // ゲーム内の時計 (リプレイの画面と見比べるとき、この表示が同じになるように合わせる)
