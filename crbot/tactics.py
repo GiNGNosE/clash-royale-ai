@@ -1131,6 +1131,8 @@ def tank_in_front(ctx):
       足の速い味方ほど早く橋に着くので、そのぶん早く出すことになる。遅い味方なら待ってエリクサーを貯める
     - 間隔は後ろのユニットで変える: 近接 (ゴブリンなど) は密着、遠距離は離す
     """
+    if opening(ctx):
+        return None                          # 試合開始直後は、相手が動くまで攻めを組み始めない
     best = None
     active = ctx.own.active(ctx.now)
     for lane in ("left", "right"):
@@ -1337,15 +1339,19 @@ def avoid_leak(ctx):
                         f"エリクサーが満タンで、相手は仕掛けてきていない。溢れるのを防ぐために、一番安い {name} "
                         f"(コスト {CARDS[name]['cost']}) を {lane} レーンの後ろに出す",
                         [(slot, name, (col, BACK_ROW))])
-    if troops:
-        # 敵の攻めが迫っている: 後ろからは出さない。攻められているレーンのタワーの前に、一番安いカードを足す
+    # 敵の攻めが迫っていて満タン: 後ろからは出さない。どうせその攻めを受けるカードが要るので、模擬戦で一番よく
+    # 受けられるカードを、攻められているレーンのタワーの前に先に出しておく (守りに取っておいたカードも使ってよい)。
+    # 建物へ走るだけのカード (ジャイアント、ホグ) は敵を相手にできないので、ここでは出さない
+    fighters = [sn for sn in ctx.ready("troop") if not CARDS[sn[1]]["buildings_only"]]
+    if fighters:
         hot = max(("left", "right"), key=lambda ln: sum(ENEMY_THREAT.get(u["type"], 2.0)
                                                          for u in attackers(ctx) if lane_of(u["tile"][0]) == ln))
-        slot, name = min(troops, key=lambda sn: CARDS[sn[1]]["cost"])
+        foes = [u for u in attackers(ctx) if lane_of(u["tile"][0]) == hot] or attackers(ctx)
+        slot, name = min(fighters, key=lambda sn: duel_cost(sn[1], foes)[0])
         return Proposal("avoid_leak", WEIGHTS["avoid_leak"],
-                        f"エリクサーが満タンで、敵の攻めが {hot} レーンに迫っている。溢れさせないよう、一番安い {name} を"
-                        f"そのレーンのタワーの前に出しておく (後ろからの展開はしない)",
-                        [(slot, name, (LANE_COL[hot] + (2 if hot == "left" else -2), DEFEND_ROW))])
+                        f"エリクサーが満タンで、敵の攻めが {hot} レーンに迫っている。溢れさせないよう、その攻めを一番よく"
+                        f"受けられる {name} をそのレーンのタワーの前に先に出しておく (後ろからの展開はしない)",
+                        [(slot, name, (LANE_COL[hot] + (2 if hot == "left" else -2), DEFEND_ROW))], lanes=(hot,))
     spells = ctx.ready_offense("spell")
     if spells:
         slot, name = max(spells, key=lambda sn: CARDS[sn[1]]["tower_damage"])
@@ -1605,7 +1611,8 @@ def decide(ctx):
         kept = []
         for p in proposals:
             spend = sum(CARDS[n]["cost"] for _, n, _ in p.plays)
-            if p.tactic in OFFENSE and (any(n == name for _, n, _ in p.plays) or ctx.elixir - spend < cost):
+            prepares = p.tactic == "avoid_leak" and p.lanes      # 満タンで、来ている攻めへの守りを先に出す案 (守りそのもの)
+            if p.tactic in OFFENSE and not prepares and (any(n == name for _, n, _ in p.plays) or ctx.elixir - spend < cost):
                 continue             # 攻めに使うと守りのカードかエリクサーが足りなくなる
             kept.append(p)
         proposals = kept
