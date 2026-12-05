@@ -255,7 +255,7 @@ function drawField() {
   for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
     const enemy = r < DATA.river[0], light = (r + c) % 2 === 0, th = sc.theme;      // 試合のアリーナから測った色 (無ければ草原)
     ctx.fillStyle = th ? (enemy ? (light ? th.elight : th.edark) : (light ? th.light : th.dark))
-                       : (enemy ? (light ? "#8cc152" : "#84b94b") : (light ? "#9bd05f" : "#92c857"));
+                       : (light ? "#9bd05f" : "#92c857");
     ctx.fillRect(X(c), Y(r), S + 0.5, S + 0.5);
   }
   // 川と岸

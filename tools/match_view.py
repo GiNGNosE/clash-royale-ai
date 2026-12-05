@@ -51,8 +51,8 @@ def theme(match):
     frames = sorted(glob.glob(f"_frames/{match}/*.jpg"))
     if len(frames) < 8:
         return None
-    # 試合の最初の数枚を使う: まだユニットがおらず、カードを選んだときに敵陣へ重なる赤い色も出ていない
-    stack = np.median(np.stack([np.asarray(Image.open(f).convert("RGB")) for f in frames[:3]]), axis=0)
+    # 試合の最初の画面を使う: まだユニットがおらず、カードを選んだときに敵陣へ重なる赤い色も出ていない
+    stack = np.asarray(Image.open(frames[0]).convert("RGB")).astype(np.float32)      # 最初の 1 枚 (カードを選ぶ前)
 
     def tone(tiles):
         px = []
@@ -63,9 +63,8 @@ def theme(match):
         return "#%02x%02x%02x" % tuple(int(k) for k in v)
 
     own = [(c, r) for r in range(18, 23) for c in (6, 7, 8, 9, 10, 11)]
-    enemy = [(c, r) for r in range(9, 14) for c in (6, 7, 8, 9, 10, 11)]
-    return {"light": tone([t for t in own if sum(t) % 2 == 0]), "dark": tone([t for t in own if sum(t) % 2 == 1]),
-            "elight": tone([t for t in enemy if sum(t) % 2 == 0]), "edark": tone([t for t in enemy if sum(t) % 2 == 1]),
+    light, dark = tone([t for t in own if sum(t) % 2 == 0]), tone([t for t in own if sum(t) % 2 == 1])
+    return {"light": light, "dark": dark, "elight": light, "edark": dark,      # 敵陣も同じ地面の色 (色分けはしない)
             "river": tone([(c, 15) for c in (7, 8, 9, 10)] + [(c, 16) for c in (7, 8, 9, 10)]),
             "bridge": tone([(3, 15), (3, 16), (14, 15), (14, 16)])}
 
