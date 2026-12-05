@@ -74,6 +74,7 @@ ENEMIES = {
     "skeleton_dragon": ("SkeletonDragon", 4, 2),
     "pekka": ("Pekka", 7, 1),
     "baby_dragon": ("BabyDragon", 4, 1),
+    "mega_minion": ("MegaMinion", 3, 1),
     "goblin_giant": ("GoblinGiant", 6, 1),
     "electro_spirit": ("ElectroSpirit", 1, 1),
     "witch": ("Witch", 5, 1),      # ネクロマンサー。歩きながらスケルトンを出し続ける

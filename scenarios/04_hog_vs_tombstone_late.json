@@ -1,0 +1,27 @@
+{
+ "title": "敵ホグライダー vs 中央の墓石 (遅れて 5.5 秒後に置く)",
+ "note": "ホグがタワーを殴り始めた直後に墓石を置く。殴り始めたホグは狙いを変えないはず。見る点: 実戦でもこのタイミングだと釣れないか。",
+ "duration": 25,
+ "king_level": {
+  "own": 9,
+  "enemy": 9
+ },
+ "deploy": [
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "hog_rider",
+   "level": 8,
+   "col": 3.5,
+   "row": 14.5
+  },
+  {
+   "t": 5.5,
+   "side": "own",
+   "card": "tombstone",
+   "level": 8,
+   "col": 8.5,
+   "row": 21.5
+  }
+ ]
+}

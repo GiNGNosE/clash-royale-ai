@@ -101,7 +101,7 @@ def score(nets, classes):
     ok = total = 0
     wrong = []
     for i, b in enumerate(bench):
-        path = Path(f"bench/crops/{i:03d}.png")
+        path = Path("bench/crops") / b.get("crop", f"{i:03d}.png")
         if not path.exists():
             continue
         with torch.no_grad():

@@ -5,7 +5,8 @@
   "x": 235,
   "y": 854,
   "truth": "skeleton",
-  "was": "skeleton"
+  "was": "skeleton",
+  "crop": "000.png"
  },
  {
   "match": "20261205-205344",
@@ -13,7 +14,8 @@
   "x": 869,
   "y": 648,
   "truth": "barbarian",
-  "was": "barbarian"
+  "was": "barbarian",
+  "crop": "001.png"
  },
  {
   "match": "20261205-205344",
@@ -21,15 +23,17 @@
   "x": 811,
   "y": 889,
   "truth": "barbarian",
-  "was": "barbarian"
+  "was": "barbarian",
+  "crop": "002.png"
  },
  {
   "match": "20261205-205344",
   "frame": "0091.4.jpg",
   "x": 187,
   "y": 944,
-  "truth": "mini_pekka",
-  "was": "minions"
+  "truth": "mega_minion",
+  "was": "minions",
+  "crop": "003.png"
  },
  {
   "match": "20261205-204140",
@@ -37,7 +41,8 @@
   "x": 699,
   "y": 324,
   "truth": "other",
-  "was": "minions"
+  "was": "minions",
+  "crop": "004.png"
  },
  {
   "match": "20261205-204140",
@@ -45,7 +50,8 @@
   "x": 238,
   "y": 670,
   "truth": "baby_dragon",
-  "was": "giant"
+  "was": "giant",
+  "crop": "005.png"
  },
  {
   "match": "20261205-204740",
@@ -53,15 +59,17 @@
   "x": 241,
   "y": 1044,
   "truth": "skeleton",
-  "was": "skeleton"
+  "was": "skeleton",
+  "crop": "006.png"
  },
  {
   "match": "20261205-205344",
   "frame": "0089.4.jpg",
   "x": 215,
   "y": 829,
-  "truth": "mini_pekka",
-  "was": "barbarian"
+  "truth": "mega_minion",
+  "was": "barbarian",
+  "crop": "007.png"
  },
  {
   "match": "20261205-205344",
@@ -69,7 +77,8 @@
   "x": 803,
   "y": 660,
   "truth": "barbarian",
-  "was": "barbarian"
+  "was": "barbarian",
+  "crop": "008.png"
  },
  {
   "match": "20261205-204451",
@@ -77,7 +86,8 @@
   "x": 781,
   "y": 1159,
   "truth": "knight",
-  "was": "knight"
+  "was": "knight",
+  "crop": "009.png"
  },
  {
   "match": "20261205-204140",
@@ -85,7 +95,8 @@
   "x": 388,
   "y": 962,
   "truth": "barbarian",
-  "was": "barbarian"
+  "was": "barbarian",
+  "crop": "010.png"
  },
  {
   "match": "20261205-204740",
@@ -93,7 +104,8 @@
   "x": 372,
   "y": 878,
   "truth": "skeleton",
-  "was": "skeleton"
+  "was": "skeleton",
+  "crop": "011.png"
  },
  {
   "match": "20261205-204140",
@@ -101,7 +113,8 @@
   "x": 223,
   "y": 860,
   "truth": "barbarian",
-  "was": "barbarian"
+  "was": "barbarian",
+  "crop": "012.png"
  },
  {
   "match": "20261205-204740",
@@ -109,7 +122,8 @@
   "x": 881,
   "y": 902,
   "truth": "archers",
-  "was": "knight"
+  "was": "knight",
+  "crop": "013.png"
  },
  {
   "match": "20261205-204740",
@@ -117,23 +131,17 @@
   "x": 826,
   "y": 838,
   "truth": "electro_spirit",
-  "was": "skeleton"
- },
- {
-  "match": "20261205-205051",
-  "frame": "0040.9.jpg",
-  "x": 177,
-  "y": 889,
-  "truth": "pekka",
-  "was": "minions"
+  "was": "skeleton",
+  "crop": "014.png"
  },
  {
   "match": "20261205-205344",
   "frame": "0090.4.jpg",
   "x": 202,
   "y": 887,
-  "truth": "mini_pekka",
-  "was": "barbarian"
+  "truth": "mega_minion",
+  "was": "barbarian",
+  "crop": "016.png"
  },
  {
   "match": "20261205-205344",
@@ -141,7 +149,8 @@
   "x": 234,
   "y": 1075,
   "truth": "barbarian",
-  "was": "minions"
+  "was": "minions",
+  "crop": "017.png"
  },
  {
   "match": "20261205-204140",
@@ -149,7 +158,8 @@
   "x": 309,
   "y": 777,
   "truth": "skeleton_dragon",
-  "was": "skeleton_dragon"
+  "was": "skeleton_dragon",
+  "crop": "018.png"
  },
  {
   "match": "20261205-204740",
@@ -157,7 +167,8 @@
   "x": 817,
   "y": 913,
   "truth": "archers",
-  "was": "archers"
+  "was": "archers",
+  "crop": "019.png"
  },
  {
   "match": "20261205-204451",
@@ -165,15 +176,17 @@
   "x": 887,
   "y": 817,
   "truth": "minions",
-  "was": "skeleton"
+  "was": "skeleton",
+  "crop": "020.png"
  },
  {
   "match": "20261205-205344",
   "frame": "0134.1.jpg",
   "x": 829,
   "y": 636,
-  "truth": "mini_pekka",
-  "was": "mini_pekka"
+  "truth": "mega_minion",
+  "was": "mini_pekka",
+  "crop": "021.png"
  },
  {
   "match": "20261205-204451",
@@ -181,7 +194,8 @@
   "x": 903,
   "y": 824,
   "truth": "minions",
-  "was": "skeleton"
+  "was": "skeleton",
+  "crop": "022.png"
  },
  {
   "match": "20261205-205051",
@@ -189,7 +203,8 @@
   "x": 829,
   "y": 538,
   "truth": "minions",
-  "was": "minions"
+  "was": "minions",
+  "crop": "023.png"
  },
  {
   "match": "20261205-204140",
@@ -197,7 +212,8 @@
   "x": 408,
   "y": 1067,
   "truth": "barbarian",
-  "was": "barbarian"
+  "was": "barbarian",
+  "crop": "024.png"
  },
  {
   "match": "20261205-204451",
@@ -205,7 +221,8 @@
   "x": 827,
   "y": 854,
   "truth": "valkyrie",
-  "was": "pekka"
+  "was": "pekka",
+  "crop": "025.png"
  },
  {
   "match": "20261205-204140",
@@ -213,7 +230,8 @@
   "x": 766,
   "y": 1006,
   "truth": "knight",
-  "was": "knight"
+  "was": "knight",
+  "crop": "026.png"
  },
  {
   "match": "20261205-204140",
@@ -221,7 +239,8 @@
   "x": 142,
   "y": 967,
   "truth": "skeleton_dragon",
-  "was": "skeleton_dragon"
+  "was": "skeleton_dragon",
+  "crop": "027.png"
  },
  {
   "match": "20261205-204140",
@@ -229,7 +248,8 @@
   "x": 836,
   "y": 978,
   "truth": "knight",
-  "was": "knight"
+  "was": "knight",
+  "crop": "028.png"
  },
  {
   "match": "20261205-205051",
@@ -237,7 +257,8 @@
   "x": 264,
   "y": 1144,
   "truth": "pekka",
-  "was": "mini_pekka"
+  "was": "mini_pekka",
+  "crop": "029.png"
  },
  {
   "match": "20261205-204740",
@@ -245,7 +266,8 @@
   "x": 175,
   "y": 601,
   "truth": "tombstone",
-  "was": "tombstone"
+  "was": "tombstone",
+  "crop": "030.png"
  },
  {
   "match": "20261205-204140",
@@ -253,15 +275,8 @@
   "x": 293,
   "y": 963,
   "truth": "skeleton_dragon",
-  "was": "skeleton_dragon"
- },
- {
-  "match": "20261205-205051",
-  "frame": "0142.9.jpg",
-  "x": 222,
-  "y": 1128,
-  "truth": "pekka",
-  "was": "minions"
+  "was": "skeleton_dragon",
+  "crop": "031.png"
  },
  {
   "match": "20261205-204451",
@@ -269,7 +284,8 @@
   "x": 921,
   "y": 1065,
   "truth": "goblin",
-  "was": "goblin"
+  "was": "goblin",
+  "crop": "033.png"
  },
  {
   "match": "20261205-204740",
@@ -277,7 +293,8 @@
   "x": 406,
   "y": 693,
   "truth": "tombstone",
-  "was": "tombstone"
+  "was": "tombstone",
+  "crop": "034.png"
  },
  {
   "match": "20261205-205344",
@@ -285,7 +302,8 @@
   "x": 182,
   "y": 886,
   "truth": "valkyrie",
-  "was": "barbarian"
+  "was": "barbarian",
+  "crop": "035.png"
  },
  {
   "match": "20261205-204140",
@@ -293,7 +311,8 @@
   "x": 178,
   "y": 811,
   "truth": "barbarian",
-  "was": "barbarian"
+  "was": "barbarian",
+  "crop": "036.png"
  },
  {
   "match": "20261205-204740",
@@ -301,7 +320,8 @@
   "x": 153,
   "y": 696,
   "truth": "skeleton",
-  "was": "skeleton"
+  "was": "skeleton",
+  "crop": "037.png"
  },
  {
   "match": "20261205-204451",
@@ -309,7 +329,8 @@
   "x": 898,
   "y": 853,
   "truth": "skeleton",
-  "was": "unknown"
+  "was": "unknown",
+  "crop": "038.png"
  },
  {
   "match": "20261205-204740",
@@ -317,7 +338,8 @@
   "x": 778,
   "y": 874,
   "truth": "archers",
-  "was": "archers"
+  "was": "archers",
+  "crop": "039.png"
  },
  {
   "match": "20261205-204740",
@@ -325,7 +347,8 @@
   "x": 245,
   "y": 996,
   "truth": "skeleton",
-  "was": "skeleton"
+  "was": "skeleton",
+  "crop": "040.png"
  },
  {
   "match": "20261205-204451",
@@ -333,7 +356,8 @@
   "x": 814,
   "y": 892,
   "truth": "minions",
-  "was": "minions"
+  "was": "minions",
+  "crop": "041.png"
  },
  {
   "match": "20261205-204740",
@@ -341,7 +365,8 @@
   "x": 635,
   "y": 820,
   "truth": "skeleton",
-  "was": "skeleton"
+  "was": "skeleton",
+  "crop": "042.png"
  },
  {
   "match": "20261205-204451",
@@ -349,7 +374,8 @@
   "x": 891,
   "y": 910,
   "truth": "skeleton",
-  "was": "skeleton"
+  "was": "skeleton",
+  "crop": "043.png"
  },
  {
   "match": "20261205-205051",
@@ -357,7 +383,8 @@
   "x": 238,
   "y": 898,
   "truth": "minions",
-  "was": "minions"
+  "was": "minions",
+  "crop": "044.png"
  },
  {
   "match": "20261205-204451",
@@ -365,7 +392,8 @@
   "x": 825,
   "y": 894,
   "truth": "valkyrie",
-  "was": "valkyrie"
+  "was": "valkyrie",
+  "crop": "045.png"
  },
  {
   "match": "20261205-204451",
@@ -373,7 +401,8 @@
   "x": 929,
   "y": 1060,
   "truth": "goblin",
-  "was": "barbarian"
+  "was": "barbarian",
+  "crop": "046.png"
  },
  {
   "match": "20261205-204140",
@@ -381,7 +410,8 @@
   "x": 262,
   "y": 963,
   "truth": "skeleton_dragon",
-  "was": "skeleton_dragon"
+  "was": "skeleton_dragon",
+  "crop": "047.png"
  },
  {
   "match": "20261205-204740",
@@ -389,7 +419,8 @@
   "x": 868,
   "y": 809,
   "truth": "cannon",
-  "was": "cannon"
+  "was": "cannon",
+  "crop": "048.png"
  },
  {
   "match": "20261205-205344",
@@ -397,7 +428,8 @@
   "x": 785,
   "y": 831,
   "truth": "barbarian",
-  "was": "barbarian"
+  "was": "barbarian",
+  "crop": "049.png"
  },
  {
   "match": "20261205-204740",
@@ -405,7 +437,8 @@
   "x": 241,
   "y": 912,
   "truth": "skeleton",
-  "was": "skeleton"
+  "was": "skeleton",
+  "crop": "050.png"
  },
  {
   "match": "20261205-205051",
@@ -413,7 +446,8 @@
   "x": 801,
   "y": 758,
   "truth": "minions",
-  "was": "minions"
+  "was": "minions",
+  "crop": "051.png"
  },
  {
   "match": "20261205-204140",
@@ -421,7 +455,8 @@
   "x": 420,
   "y": 1074,
   "truth": "barbarian",
-  "was": "barbarian"
+  "was": "barbarian",
+  "crop": "052.png"
  },
  {
   "match": "20261205-204451",
@@ -429,7 +464,8 @@
   "x": 887,
   "y": 817,
   "truth": "minions",
-  "was": "minions"
+  "was": "minions",
+  "crop": "053.png"
  },
  {
   "match": "20261205-205051",
@@ -437,7 +473,8 @@
   "x": 858,
   "y": 672,
   "truth": "minions",
-  "was": "minions"
+  "was": "minions",
+  "crop": "054.png"
  },
  {
   "match": "20261205-205344",
@@ -445,7 +482,8 @@
   "x": 755,
   "y": 700,
   "truth": "barbarian",
-  "was": "barbarian"
+  "was": "barbarian",
+  "crop": "055.png"
  },
  {
   "match": "20261205-204451",
@@ -453,7 +491,8 @@
   "x": 880,
   "y": 938,
   "truth": "goblin",
-  "was": "goblin"
+  "was": "goblin",
+  "crop": "056.png"
  },
  {
   "match": "20261205-204140",
@@ -461,7 +500,8 @@
   "x": 73,
   "y": 806,
   "truth": "other",
-  "was": "musketeer"
+  "was": "musketeer",
+  "crop": "057.png"
  },
  {
   "match": "20261205-205344",
@@ -469,7 +509,8 @@
   "x": 382,
   "y": 487,
   "truth": "barbarian",
-  "was": "barbarian"
+  "was": "barbarian",
+  "crop": "058.png"
  },
  {
   "match": "20261205-204451",
@@ -477,7 +518,8 @@
   "x": 834,
   "y": 839,
   "truth": "knight",
-  "was": "goblin"
+  "was": "goblin",
+  "crop": "059.png"
  },
  {
   "match": "20261205-205344",
@@ -485,7 +527,8 @@
   "x": 773,
   "y": 787,
   "truth": "barbarian",
-  "was": "barbarian"
+  "was": "barbarian",
+  "crop": "060.png"
  },
  {
   "match": "20261205-205051",
@@ -493,7 +536,8 @@
   "x": 324,
   "y": 1148,
   "truth": "barbarian",
-  "was": "battle_ram"
+  "was": "battle_ram",
+  "crop": "061.png"
  },
  {
   "match": "20261205-204451",
@@ -501,7 +545,8 @@
   "x": 819,
   "y": 917,
   "truth": "minions",
-  "was": "minions"
+  "was": "minions",
+  "crop": "062.png"
  },
  {
   "match": "20261205-204451",
@@ -509,7 +554,8 @@
   "x": 843,
   "y": 1107,
   "truth": "goblin",
-  "was": "minions"
+  "was": "minions",
+  "crop": "063.png"
  },
  {
   "match": "20261205-204451",
@@ -517,7 +563,8 @@
   "x": 806,
   "y": 905,
   "truth": "knight",
-  "was": "knight"
+  "was": "knight",
+  "crop": "064.png"
  },
  {
   "match": "20261205-205051",
@@ -525,7 +572,8 @@
   "x": 200,
   "y": 1152,
   "truth": "battle_ram",
-  "was": "giant"
+  "was": "giant",
+  "crop": "065.png"
  },
  {
   "match": "20261205-204740",
@@ -533,7 +581,8 @@
   "x": 405,
   "y": 693,
   "truth": "tombstone",
-  "was": "tombstone"
+  "was": "tombstone",
+  "crop": "066.png"
  },
  {
   "match": "20261205-205344",
@@ -541,7 +590,8 @@
   "x": 396,
   "y": 529,
   "truth": "valkyrie",
-  "was": "barbarian"
+  "was": "barbarian",
+  "crop": "067.png"
  },
  {
   "match": "20261205-204740",
@@ -549,7 +599,8 @@
   "x": 806,
   "y": 949,
   "truth": "archers",
-  "was": "wizard"
+  "was": "wizard",
+  "crop": "068.png"
  },
  {
   "match": "20261205-205051",
@@ -557,7 +608,8 @@
   "x": 829,
   "y": 540,
   "truth": "minions",
-  "was": "minions"
+  "was": "minions",
+  "crop": "069.png"
  },
  {
   "match": "20261205-205344",
@@ -565,7 +617,8 @@
   "x": 830,
   "y": 632,
   "truth": "barbarian",
-  "was": "barbarian"
+  "was": "barbarian",
+  "crop": "070.png"
  },
  {
   "match": "20261205-204140",
@@ -573,7 +626,8 @@
   "x": 286,
   "y": 878,
   "truth": "barbarian",
-  "was": "barbarian"
+  "was": "barbarian",
+  "crop": "071.png"
  },
  {
   "match": "20261205-204740",
@@ -581,7 +635,8 @@
   "x": 696,
   "y": 808,
   "truth": "knight",
-  "was": "archers"
+  "was": "archers",
+  "crop": "072.png"
  },
  {
   "match": "20261205-204451",
@@ -589,7 +644,8 @@
   "x": 816,
   "y": 948,
   "truth": "goblin",
-  "was": "minions"
+  "was": "minions",
+  "crop": "073.png"
  },
  {
   "match": "20261205-205344",
@@ -597,7 +653,8 @@
   "x": 871,
   "y": 848,
   "truth": "barbarian",
-  "was": "barbarian"
+  "was": "barbarian",
+  "crop": "074.png"
  },
  {
   "match": "20261205-204740",
@@ -605,7 +662,8 @@
   "x": 713,
   "y": 1023,
   "truth": "knight",
-  "was": "knight"
+  "was": "knight",
+  "crop": "075.png"
  },
  {
   "match": "20261205-204740",
@@ -613,7 +671,8 @@
   "x": 223,
   "y": 720,
   "truth": "skeleton",
-  "was": "skeleton"
+  "was": "skeleton",
+  "crop": "076.png"
  },
  {
   "match": "20261205-205051",
@@ -621,7 +680,8 @@
   "x": 281,
   "y": 1205,
   "truth": "wizard",
-  "was": "wizard"
+  "was": "wizard",
+  "crop": "077.png"
  },
  {
   "match": "20261205-204451",
@@ -629,7 +689,8 @@
   "x": 858,
   "y": 893,
   "truth": "skeleton",
-  "was": "goblin"
+  "was": "goblin",
+  "crop": "078.png"
  },
  {
   "match": "20261205-204740",
@@ -637,7 +698,8 @@
   "x": 893,
   "y": 639,
   "truth": "skeleton",
-  "was": "skeleton"
+  "was": "skeleton",
+  "crop": "079.png"
  },
  {
   "match": "20261205-205344",
@@ -645,7 +707,8 @@
   "x": 295,
   "y": 861,
   "truth": "barbarian",
-  "was": "barbarian"
+  "was": "barbarian",
+  "crop": "080.png"
  },
  {
   "match": "20261205-205051",
@@ -653,7 +716,8 @@
   "x": 240,
   "y": 1071,
   "truth": "minions",
-  "was": "minions"
+  "was": "minions",
+  "crop": "081.png"
  },
  {
   "match": "20261205-205344",
@@ -661,7 +725,8 @@
   "x": 374,
   "y": 584,
   "truth": "barbarian",
-  "was": "barbarian"
+  "was": "barbarian",
+  "crop": "082.png"
  },
  {
   "match": "20261205-204740",
@@ -669,7 +734,8 @@
   "x": 887,
   "y": 935,
   "truth": "skeleton",
-  "was": "skeleton"
+  "was": "skeleton",
+  "crop": "083.png"
  },
  {
   "match": "20261205-204140",
@@ -677,7 +743,8 @@
   "x": 199,
   "y": 943,
   "truth": "barbarian",
-  "was": "barbarian"
+  "was": "barbarian",
+  "crop": "084.png"
  },
  {
   "match": "20261205-204740",
@@ -685,7 +752,8 @@
   "x": 238,
   "y": 1058,
   "truth": "skeleton",
-  "was": "skeleton"
+  "was": "skeleton",
+  "crop": "085.png"
  },
  {
   "match": "20261205-205051",
@@ -693,7 +761,8 @@
   "x": 191,
   "y": 1113,
   "truth": "wizard",
-  "was": "bat"
+  "was": "bat",
+  "crop": "086.png"
  },
  {
   "match": "20261205-204740",
@@ -701,7 +770,8 @@
   "x": 617,
   "y": 833,
   "truth": "skeleton",
-  "was": "skeleton"
+  "was": "skeleton",
+  "crop": "087.png"
  },
  {
   "match": "20261205-204140",
@@ -709,7 +779,8 @@
   "x": 309,
   "y": 777,
   "truth": "skeleton_dragon",
-  "was": "skeleton_dragon"
+  "was": "skeleton_dragon",
+  "crop": "088.png"
  },
  {
   "match": "20261205-205344",
@@ -717,7 +788,8 @@
   "x": 814,
   "y": 718,
   "truth": "barbarian",
-  "was": "barbarian"
+  "was": "barbarian",
+  "crop": "089.png"
  },
  {
   "match": "20261205-204140",
@@ -725,7 +797,8 @@
   "x": 191,
   "y": 810,
   "truth": "giant",
-  "was": "barbarian"
+  "was": "barbarian",
+  "crop": "090.png"
  },
  {
   "match": "20261205-204740",
@@ -733,7 +806,8 @@
   "x": 176,
   "y": 600,
   "truth": "tombstone",
-  "was": "skeleton_dragon"
+  "was": "skeleton_dragon",
+  "crop": "091.png"
  },
  {
   "match": "20261205-205344",
@@ -741,7 +815,8 @@
   "x": 899,
   "y": 701,
   "truth": "giant",
-  "was": "archers"
+  "was": "archers",
+  "crop": "092.png"
  },
  {
   "match": "20261205-204740",
@@ -749,7 +824,8 @@
   "x": 827,
   "y": 734,
   "truth": "skeleton",
-  "was": "skeleton"
+  "was": "skeleton",
+  "crop": "093.png"
  },
  {
   "match": "20261205-204740",
@@ -757,7 +833,8 @@
   "x": 717,
   "y": 735,
   "truth": "barbarian",
-  "was": "skeleton"
+  "was": "skeleton",
+  "crop": "094.png"
  },
  {
   "match": "20261205-204140",
@@ -765,7 +842,8 @@
   "x": 151,
   "y": 860,
   "truth": "barbarian",
-  "was": "unknown"
+  "was": "unknown",
+  "crop": "095.png"
  },
  {
   "match": "20261205-204140",
@@ -773,7 +851,8 @@
   "x": 376,
   "y": 1073,
   "truth": "barbarian",
-  "was": "barbarian"
+  "was": "barbarian",
+  "crop": "096.png"
  },
  {
   "match": "20261205-204451",
@@ -781,6 +860,7 @@
   "x": 868,
   "y": 897,
   "truth": "knight",
-  "was": "knight"
+  "was": "knight",
+  "crop": "097.png"
  }
 ]

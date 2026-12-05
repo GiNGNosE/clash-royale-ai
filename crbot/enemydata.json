@@ -314,6 +314,20 @@
     "flying": true,
     "buildings_only": false
   },
+  "mega_minion": {
+    "damage": 235,
+    "hit_speed": 1.5,
+    "kamikaze": false,
+    "splash": 0.0,
+    "range": 1.6,
+    "hits_air": true,
+    "threat": 3.0,
+    "count": 1,
+    "hp": 632,
+    "speed": 1.0,
+    "flying": true,
+    "buildings_only": false
+  },
   "goblin_giant": {
     "damage": 133,
     "hit_speed": 1.5,

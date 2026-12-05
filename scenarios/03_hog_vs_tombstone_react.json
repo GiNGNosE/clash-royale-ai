@@ -1,0 +1,27 @@
+{
+ "title": "敵ホグライダー vs 中央の墓石 (ホグを見てから 1 秒後に置く)",
+ "note": "ホグが出てから 1 秒後に墓石を置く。見る点: すでにタワーへ走り出したホグが、後から出た墓石へ向きを変えるか。",
+ "duration": 25,
+ "king_level": {
+  "own": 9,
+  "enemy": 9
+ },
+ "deploy": [
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "hog_rider",
+   "level": 8,
+   "col": 3.5,
+   "row": 14.5
+  },
+  {
+   "t": 1.0,
+   "side": "own",
+   "card": "tombstone",
+   "level": 8,
+   "col": 8.5,
+   "row": 21.5
+  }
+ ]
+}

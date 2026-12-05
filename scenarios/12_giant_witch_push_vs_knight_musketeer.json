@@ -1,0 +1,43 @@
+{
+ "title": "自分のジャイアント + ネクロマンサーの攻め vs 敵ナイト + マスケット銃士",
+ "note": "橋前のジャイアントと後ろのネクロマンサーで攻める。敵はナイトとマスケット銃士で守る。見る点: タワーに入るダメージの合計、マスケット銃士が誰を撃つか、ネクロマンサーがどこまで生き残るか。",
+ "duration": 45,
+ "king_level": {
+  "own": 9,
+  "enemy": 9
+ },
+ "deploy": [
+  {
+   "t": 0,
+   "side": "own",
+   "card": "giant",
+   "level": 10,
+   "col": 3.5,
+   "row": 18.5
+  },
+  {
+   "t": 0,
+   "side": "own",
+   "card": "witch",
+   "level": 10,
+   "col": 3.5,
+   "row": 21.5
+  },
+  {
+   "t": 4,
+   "side": "enemy",
+   "card": "knight",
+   "level": 8,
+   "col": 4.5,
+   "row": 10.5
+  },
+  {
+   "t": 5,
+   "side": "enemy",
+   "card": "musketeer",
+   "level": 8,
+   "col": 7.5,
+   "row": 8.5
+  }
+ ]
+}

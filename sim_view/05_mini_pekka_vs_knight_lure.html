@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>模擬戦ビューア</title>
+<style>
+  :root { --bg:#f4f1ea; --panel:#fffdf8; --ink:#22262b; --sub:#6a6f76; --line:#d9d3c4; --own:#2f6fde; --enemy:#d8433b; --accent:#1f7a5c; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.6 -apple-system,"Hiragino Sans","Yu Gothic UI","Noto Sans JP",sans-serif; }
+  .wrap { display:flex; flex-wrap:wrap; gap:16px; padding:16px; max-width:1180px; margin:0 auto; align-items:flex-start; }
+  .stage { flex:0 0 auto; }
+  canvas { display:block; background:#7fb069; border-radius:8px; max-width:100%; touch-action:none; cursor:crosshair; }
+  .side { flex:1 1 380px; min-width:300px; display:flex; flex-direction:column; gap:12px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px 14px; }
+  h1 { font-size:17px; margin:0 0 6px; }
+  h2 { font-size:13px; margin:0 0 6px; color:var(--sub); font-weight:600; }
+  select { width:100%; font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:#fff; color:var(--ink); }
+  .note { color:var(--sub); margin:8px 0 0; }
+  .controls { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+  button { font:inherit; padding:6px 12px; border:1px solid var(--line); border-radius:6px; background:#fff; color:var(--ink); cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  button.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+  #play { min-width:92px; font-weight:600; }
+  input[type=range] { width:100%; margin:10px 0 2px; accent-color:var(--accent); }
+  .time { font-variant-numeric:tabular-nums; color:var(--sub); }
+  label.chk { display:flex; gap:6px; align-items:center; margin-top:6px; cursor:pointer; }
+  table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums; }
+  td, th { padding:2px 6px; text-align:right; border-bottom:1px solid var(--line); }
+  td:first-child, th:first-child { text-align:left; }
+  th { color:var(--sub); font-weight:600; font-size:12px; }
+  .own { color:var(--own); } .enemy { color:var(--enemy); }
+  #log { height:220px; overflow:auto; font-size:13px; font-variant-numeric:tabular-nums; }
+  #log div { padding:1px 0; border-bottom:1px dotted var(--line); }
+  #log .t { color:var(--sub); display:inline-block; width:4.2em; }
+  #info { min-height:3.2em; }
+  .legend { color:var(--sub); font-size:12px; margin:0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="stage"><canvas id="cv"></canvas></div>
+  <div class="side">
+    <div class="card">
+      <h1>模擬戦ビューア</h1>
+      <select id="pick" aria-label="シナリオ"></select>
+      <p class="note" id="note"></p>
+    </div>
+    <div class="card">
+      <div class="controls">
+        <button id="play">▶ 再生</button>
+        <button id="restart">最初から</button>
+        <span style="flex:1"></span>
+        <span>速さ</span>
+        <button class="spd" data-s="0.5">x0.5</button>
+        <button class="spd on" data-s="1">x1</button>
+        <button class="spd" data-s="2">x2</button>
+        <button class="spd" data-s="4">x4</button>
+      </div>
+      <input type="range" id="seek" min="0" max="1" step="0.05" value="0" aria-label="時刻">
+      <div class="time"><span id="now">0.0</span> 秒 / <span id="end">0.0</span> 秒</div>
+      <label class="chk"><input type="checkbox" id="all"> 全員の射程 (実線) と視界 (点線) を表示</label>
+      <label class="chk"><input type="checkbox" id="grid" checked> マス目と番号を表示</label>
+    </div>
+    <div class="card">
+      <h2>選んだユニット (アリーナの上でクリック、またはカーソルを乗せる)</h2>
+      <div id="info">—</div>
+    </div>
+    <div class="card">
+      <h2>タワー</h2>
+      <table id="towers"></table>
+    </div>
+    <div class="card">
+      <h2>出来事</h2>
+      <div id="log"></div>
+    </div>
+    <div class="card">
+      <p class="legend">青 = 自分、赤 = 敵。丸 = ユニット、二重の輪 = 飛んでいるユニット、四角 = 建物とタワー。
+      薄い色 = 出現中 (まだ動けない)。細い線 = 今狙っている相手、太い線 = 攻撃した瞬間。
+      実線の円 = 射程、点線の円 = 視界 (敵に気付く距離)。上が敵陣、下が自陣。番号は列 (横) と行 (縦)。
+      キー: スペース = 再生 / 停止、← → = 0.5 秒ずつ動かす。</p>
+    </div>
+  </div>
+</div>
+<script id="data" type="application/json">{"scenarios":[{"id":"05_mini_pekka_vs_knight_lure","title":"敵ミニペッカ vs 中央に置いたナイト (釣り)","note":"橋を渡ったミニペッカを、中央寄りのナイトで釣る。見る点: ミニペッカがナイトへ曲がる位置、ナイトが迎えに歩く距離、両方のタワーが撃てる所まで寄ってくるか (この模擬戦では左のタワーしか届かない)。","duration":16.2,"king_level":{"own":9,"enemy":9},"frames":[{"t":0.0,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1]],"s":[]},{"t":0.2,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[6,3.52,14.52,1027,-1,0]],"s":[]},{"t":0.4,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[6,3.52,14.52,1027,-1,0]],"s":[]},{"t":0.6,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[6,3.52,14.52,1027,-1,0]],"s":[]},{"t":0.8,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[6,3.52,14.52,1027,-1,0]],"s":[]},{"t":1.0,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[6,3.52,14.52,1027,-1,0]],"s":[]},{"t":1.2,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[6,3.52,14.67,1027,-1,1],[7,8.5,21.49,1462,-1,0]],"s":[]},{"t":1.4,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[6,3.52,14.97,1027,-1,1],[7,8.5,21.49,1462,-1,0]],"s":[]},{"t":1.6,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[6,3.52,15.15,1027,-1,1],[7,8.5,21.49,1462,-1,0]],"s":[]},{"t":1.8,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[6,3.52,15.45,1027,-1,1],[7,8.5,21.49,1462,-1,0]],"s":[]},{"t":2.0,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[6,3.52,15.75,1027,-1,1],[7,8.5,21.49,1462,-1,0]],"s":[]},{"t":2.2,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[6,3.52,16.05,1027,-1,1],[7,8.43,21.41,1462,-1,1]],"s":[]},{"t":2.4,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[6,3.52,16.35,1027,-1,1],[7,8.29,21.27,1462,-1,1]],"s":[]},{"t":2.6,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[6,3.52,16.65,1027,-1,1],[7,8.15,21.13,1462,-1,1]],"s":[]},{"t":2.8,"u":[[0,3.5,25.5,2968,6,2],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[6,3.73,16.86,1027,7,1],[7,8.0,20.99,1462,6,1]],"s":[]},{"t":3.0,"u":[[0,3.5,25.5,2968,6,2],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[6,3.9,17.02,1027,7,1],[7,7.86,20.85,1462,6,1]],"s":[]},{"t":3.2,"u":[[0,3.5,25.5,2968,6,2],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[6,4.11,17.23,1027,7,1],[7,7.72,20.71,1462,6,1]],"s":[]},{"t":3.4,"u":[[0,3.5,25.5,2968,6,2],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[6,4.33,17.44,921,7,1],[7,7.57,20.57,1462,6,1]],"s":[[0,6]]},{"t":3.6,"u":[[0,3.5,25.5,2968,6,2],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[6,4.55,17.65,921,7,1],[7,7.43,20.43,1462,6,1]],"s":[]},{"t":3.8,"u":[[0,3.5,25.5,2968,6,2],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[6,4.76,17.85,921,7,1],[7,7.28,20.29,1462,6,1]],"s":[]},{"t":4.0,"u":[[0,3.5,25.5,2968,6,2],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[6,4.98,18.06,921,7,1],[7,7.14,20.15,1462,6,1]],"s":[]},{"t":4.2,"u":[[0,3.5,25.5,2968,6,2],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[6,5.19,18.27,815,7,1],[7,7.0,20.01,1462,6,1]],"s":[[0,6]]},{"t":4.4,"u":[[0,3.5,25.5,2968,6,2],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[6,5.41,18.48,815,7,1],[7,6.92,19.94,1462,6,2]],"s":[]},{"t":4.6,"u":[[0,3.5,25.5,2968,6,2],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[6,5.62,18.69,815,7,1],[7,6.92,19.94,1462,6,2]],"s":[]},{"t":4.8,"u":[[0,3.5,25.5,2968,6,2],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[6,5.67,18.74,648,7,2],[7,6.92,19.94,1462,6,2]],"s":[[7,6]]},{"t":5.0,"u":[[0,3.5,25.5,2968,6,2],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[6,5.67,18.74,542,7,2],[7,6.92,19.94,1462,6,2]],"s":[[0,6]]},{"t":5.2,"u":[[0,3.5,25.5,2968,6,2],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[6,5.67,18.74,542,7,2],[7,6.92,19.94,918,6,2]],"s":[[6,7]]},{"t":5.4,"u":[[0,3.5,25.5,2968,6,2],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[6,5.67,18.74,542,7,2],[7,6.92,19.94,918,6,2]],"s":[]},{"t":5.6,"u":[[0,3.5,25.5,2968,6,2],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[6,5.67,18.74,542,7,2],[7,6.92,19.94,918,6,2]],"s":[]},{"t":5.8,"u":[[0,3.5,25.5,2968,6,2],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[6,5.67,18.74,436,7,2],[7,6.92,19.94,918,6,2]],"s":[[0,6]]},{"t":6.0,"u":[[0,3.5,25.5,2968,6,2],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[6,5.67,18.74,269,7,2],[7,6.92,19.94,918,6,2]],"s":[[7,6]]},{"t":6.2,"u":[[0,3.5,25.5,2968,6,2],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[6,5.67,18.74,269,7,2],[7,6.92,19.94,918,6,2]],"s":[]},{"t":6.4,"u":[[0,3.5,25.5,2968,6,2],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[6,5.67,18.74,269,7,2],[7,6.92,19.94,918,6,2]],"s":[]},{"t":6.6,"u":[[0,3.5,25.5,2968,6,2],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[6,5.67,18.74,163,7,2],[7,6.92,19.94,918,6,2]],"s":[[0,6]]},{"t":6.8,"u":[[0,3.5,25.5,2968,6,2],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[6,5.67,18.74,163,7,2],[7,6.92,19.94,374,6,2]],"s":[[6,7]]},{"t":7.0,"u":[[0,3.5,25.5,2968,6,2],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[6,5.67,18.74,163,7,2],[7,6.92,19.94,374,6,2]],"s":[]},{"t":7.2,"u":[[0,3.5,25.5,2968,6,2],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,6.92,19.94,374,6,2]],"s":[[7,6]]},{"t":7.4,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,6.79,19.8,374,-1,1]],"s":[]},{"t":7.6,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,6.65,19.66,374,-1,1]],"s":[]},{"t":7.8,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,6.51,19.51,374,-1,1]],"s":[]},{"t":8.0,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,6.37,19.37,374,-1,1]],"s":[]},{"t":8.2,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,6.23,19.22,374,-1,1]],"s":[]},{"t":8.4,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,6.09,19.08,374,-1,1]],"s":[]},{"t":8.6,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,5.96,18.93,374,-1,1]],"s":[]},{"t":8.8,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,5.82,18.79,374,-1,1]],"s":[]},{"t":9.0,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,5.68,18.65,374,-1,1]],"s":[]},{"t":9.2,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,5.54,18.5,374,-1,1]],"s":[]},{"t":9.4,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,5.4,18.36,374,-1,1]],"s":[]},{"t":9.6,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,5.26,18.21,374,-1,1]],"s":[]},{"t":9.8,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,5.13,18.07,374,-1,1]],"s":[]},{"t":10.0,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,4.99,17.92,374,-1,1]],"s":[]},{"t":10.2,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,4.85,17.78,374,-1,1]],"s":[]},{"t":10.4,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,4.71,17.64,374,-1,1]],"s":[]},{"t":10.6,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,4.57,17.49,374,-1,1]],"s":[]},{"t":10.8,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,4.43,17.35,374,-1,1]],"s":[]},{"t":11.0,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,4.29,17.2,374,-1,1]],"s":[]},{"t":11.2,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,4.16,17.06,374,-1,1]],"s":[]},{"t":11.4,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,4.09,16.9,374,-1,1]],"s":[]},{"t":11.6,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,4.08,16.7,374,-1,1]],"s":[]},{"t":11.8,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,4.07,16.5,374,-1,1]],"s":[]},{"t":12.0,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,4.06,16.3,374,-1,1]],"s":[]},{"t":12.2,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,4.05,16.1,374,-1,1]],"s":[]},{"t":12.4,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,4.04,15.9,374,-1,1]],"s":[]},{"t":12.6,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,4.03,15.7,374,-1,1]],"s":[]},{"t":12.8,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,4.01,15.5,374,-1,1]],"s":[]},{"t":13.0,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,-1,1],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,4.0,15.3,374,-1,1]],"s":[]},{"t":13.2,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,7,2],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,3.99,15.1,374,-1,1]],"s":[]},{"t":13.4,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,7,2],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,3.98,14.98,374,-1,1]],"s":[]},{"t":13.6,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,7,2],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,3.97,14.78,374,-1,1]],"s":[]},{"t":13.8,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,7,2],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,3.96,14.58,268,-1,1]],"s":[[3,7]]},{"t":14.0,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,7,2],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,3.95,14.38,268,-1,1]],"s":[]},{"t":14.2,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,7,2],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,3.94,14.18,268,-1,1]],"s":[]},{"t":14.4,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,7,2],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,3.93,13.98,268,-1,1]],"s":[]},{"t":14.6,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,7,2],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,3.92,13.78,162,-1,1]],"s":[[3,7]]},{"t":14.8,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,7,2],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,3.9,13.58,162,-1,1]],"s":[]},{"t":15.0,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,7,2],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,3.89,13.38,162,-1,1]],"s":[]},{"t":15.2,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,7,2],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,3.88,13.18,162,-1,1]],"s":[]},{"t":15.4,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,7,2],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,3.87,12.98,56,3,1]],"s":[[3,7]]},{"t":15.6,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,7,2],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,3.86,12.78,56,3,1]],"s":[]},{"t":15.8,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,7,2],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,3.85,12.58,56,3,1]],"s":[]},{"t":16.0,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,7,2],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1],[7,3.84,12.38,56,3,1]],"s":[]},{"t":16.2,"u":[[0,3.5,25.5,2968,-1,1],[1,14.5,25.5,2968,-1,1],[2,9.0,29.0,5088,-1,1],[3,3.5,6.5,2968,7,2],[4,14.5,6.5,2968,-1,1],[5,9.0,3.0,5088,-1,1]],"s":[[3,7]]}],"events":[{"t":0.0,"type":"deploy","side":"enemy","name":"mini_pekka","count":1,"level":8,"col":3.5,"row":14.5},{"t":1.0,"type":"deploy","side":"own","name":"knight","count":1,"level":9,"col":8.5,"row":21.5},{"t":7.2,"type":"death","side":"enemy","name":"mini_pekka","cause":"killed","uid":6},{"t":16.2,"type":"death","side":"own","name":"knight","cause":"killed","uid":7}],"meta":{"0":{"side":"own","name":"own_left","max":2968,"r":1.0,"range":7.5,"sight":7.5,"flying":false,"building":true,"tower":1,"level":9,"bonly":false,"attacks":true,"speed":0.0,"damage":106,"hit_speed":0.8,"air":true},"1":{"side":"own","name":"own_right","max":2968,"r":1.0,"range":7.5,"sight":7.5,"flying":false,"building":true,"tower":1,"level":9,"bonly":false,"attacks":true,"speed":0.0,"damage":106,"hit_speed":0.8,"air":true},"2":{"side":"own","name":"own_king","max":5088,"r":1.4,"range":7.0,"sight":7.0,"flying":false,"building":true,"tower":2,"level":9,"bonly":false,"attacks":true,"speed":0.0,"damage":106,"hit_speed":1.0,"air":true},"3":{"side":"enemy","name":"enemy_left","max":2968,"r":1.0,"range":7.5,"sight":7.5,"flying":false,"building":true,"tower":1,"level":9,"bonly":false,"attacks":true,"speed":0.0,"damage":106,"hit_speed":0.8,"air":true},"4":{"side":"enemy","name":"enemy_right","max":2968,"r":1.0,"range":7.5,"sight":7.5,"flying":false,"building":true,"tower":1,"level":9,"bonly":false,"attacks":true,"speed":0.0,"damage":106,"hit_speed":0.8,"air":true},"5":{"side":"enemy","name":"enemy_king","max":5088,"r":1.4,"range":7.0,"sight":7.0,"flying":false,"building":true,"tower":2,"level":9,"bonly":false,"attacks":true,"speed":0.0,"damage":106,"hit_speed":1.0,"air":true},"6":{"side":"enemy","name":"mini_pekka","max":1027,"r":0.45,"range":0.8,"sight":5.5,"flying":false,"building":false,"tower":0,"level":8,"bonly":false,"attacks":true,"speed":1.5,"damage":544,"hit_speed":1.6,"air":false},"7":{"side":"own","name":"knight","max":1462,"r":0.5,"range":1.2,"sight":5.5,"flying":false,"building":false,"tower":0,"level":9,"bonly":false,"attacks":true,"speed":1.0,"damage":167,"hit_speed":1.2,"air":false}},"towers":{"own_left":{"hp":2968,"max":2968,"damage":0,"destroyed_at":null},"own_right":{"hp":2968,"max":2968,"damage":0,"destroyed_at":null},"own_king":{"hp":5088,"max":5088,"damage":0,"destroyed_at":null},"enemy_left":{"hp":2968,"max":2968,"damage":0,"destroyed_at":null},"enemy_right":{"hp":2968,"max":2968,"damage":0,"destroyed_at":null},"enemy_king":{"hp":5088,"max":5088,"damage":0,"destroyed_at":null}},"tower_damage":{"own":0,"enemy":0},"units":[]}],"names":{"knight":["ナイト","ナイト"],"archer":["アチャ","アーチャー"],"archers":["アチャ","アーチャー"],"goblin":["ゴブ","ゴブリン"],"goblins":["ゴブ","ゴブリン"],"spear_goblin":["槍ゴブ","槍ゴブリン"],"spear_goblins":["槍ゴブ","槍ゴブリン"],"giant":["ジャイ","ジャイアント"],"pekka":["ペッカ","P.E.K.K.A"],"minion":["ガゴ","ガーゴイル"],"minions":["ガゴ","ガーゴイル"],"minion_horde":["ガゴ群","ガーゴイルの群れ"],"witch":["ネクロ","ネクロマンサー"],"barbarian":["バーバ","バーバリアン"],"barbarians":["バーバ","バーバリアン"],"skeleton":["スケ","スケルトン"],"skeletons":["スケ","スケルトン"],"skeleton_army":["スケ群","スケルトン部隊"],"valkyrie":["バルキ","バルキリー"],"bomber":["ボンバ","ボンバー"],"musketeer":["マスケ","マスケット銃士"],"baby_dragon":["ベビド","ベビードラゴン"],"wizard":["ウィズ","ウィザード"],"mini_pekka":["ミニペ","ミニ P.E.K.K.A"],"hog_rider":["ホグ","ホグライダー"],"battle_ram":["ラム","攻城バーバリアン"],"mega_minion":["メガゴ","メガガーゴイル"],"bat":["コウモ","コウモリ"],"bats":["コウモ","コウモリの群れ"],"skeleton_dragon":["スケド","スケルトンドラゴン"],"skeleton_dragons":["スケド","スケルトンドラゴン"],"goblin_giant":["ゴブジャ","ゴブリンジャイアント"],"electro_spirit":["エレスピ","エレクトロスピリット"],"fire_spirit":["ファイスピ","ファイアスピリット"],"ice_spirit":["アイスピ","アイススピリット"],"ice_golem":["アイゴレ","アイスゴーレム"],"golem":["ゴレ","ゴーレム"],"Golemite":["ミニゴレ","ミニゴーレム"],"royal_giant":["ロイジャ","ロイヤルジャイアント"],"balloon":["風船","エアバルーン"],"goblin_brute":["ブルート","ゴブリンブルート"],"tombstone":["墓石","墓石"],"cannon":["大砲","大砲"],"bomb_tower":["ボムタ","ボムタワー"],"inferno_tower":["インフェ","インフェルノタワー"],"goblin_cage":["檻","ゴブリンの檻"],"goblin_hut":["小屋","ゴブリンの小屋"],"tesla":["テスラ","テスラ"],"barbarian_hut":["バ小屋","バーバリアンの小屋"],"own_left":["左","自分の左タワー"],"own_right":["右","自分の右タワー"],"own_king":["キング","自分のキングタワー"],"enemy_left":["左","敵の左タワー"],"enemy_right":["右","敵の右タワー"],"enemy_king":["キング","敵のキングタワー"]},"cols":18,"rows":32,"river":[15.0,17.0],"bridges":[3.5,14.5],"bridge_half":1.0}</script>
+<script>
+"use strict";
+const DATA = JSON.parse(document.getElementById("data").textContent);
+const COLS = DATA.cols, ROWS = DATA.rows;
+const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
+const PAD = 18;                       // 番号を書く余白
+let S = 22;                           // 1 マスの大きさ (px)
+let sc = null, t = 0, playing = false, speed = 1, selected = null, hover = null, lastTick = 0, logCount = -1;
+const $ = id => document.getElementById(id);
+const OWN = "#2f6fde", ENEMY = "#d8433b";
+
+function shortName(n) { return (DATA.names[n] || [n, n])[0]; }
+function fullName(n) { return (DATA.names[n] || [n, n])[1]; }
+function sideName(s) { return s === "own" ? "自分" : "敵"; }
+
+function resize() {
+  const availW = Math.min(window.innerWidth - 32, 560), availH = Math.max(window.innerHeight - 40, 420);
+  S = Math.max(12, Math.floor(Math.min((availW - PAD) / COLS, (availH - PAD) / ROWS)));
+  const w = COLS * S + PAD, h = ROWS * S + PAD, dpr = window.devicePixelRatio || 1;
+  cv.style.width = w + "px"; cv.style.height = h + "px";
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  draw();
+}
+const X = c => PAD + c * S, Y = r => PAD + r * S;
+
+function load(i) {
+  sc = DATA.scenarios[i];
+  sc.maps = new Array(sc.frames.length);
+  t = 0; playing = false; selected = null; hover = null; logCount = -1;
+  $("note").textContent = sc.note;
+  $("seek").max = sc.duration; $("seek").value = 0;
+  $("end").textContent = sc.duration.toFixed(1);
+  $("log").innerHTML = "";
+  syncPlay(); draw();
+}
+
+function frameIndex(time) {
+  const f = sc.frames; let lo = 0, hi = f.length - 1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (f[mid].t <= time + 1e-6) lo = mid; else hi = mid - 1; }
+  return lo;
+}
+function mapOf(i) {
+  if (!sc.maps[i]) { const m = new Map(); for (const e of sc.frames[i].u) m.set(e[0], e); sc.maps[i] = m; }
+  return sc.maps[i];
+}
+// 今の時刻の全員の様子 (前後のコマの間をなめらかにつなぐ)
+function snapshot() {
+  const i = frameIndex(t), a = sc.frames[i], j = Math.min(i + 1, sc.frames.length - 1), b = sc.frames[j];
+  const k = b.t > a.t ? Math.min(1, Math.max(0, (t - a.t) / (b.t - a.t))) : 0;
+  const mb = mapOf(j), units = [], pos = new Map();
+  for (const e of a.u) {
+    const o = mb.get(e[0]), m = sc.meta[e[0]];
+    const u = { id: e[0], x: o ? e[1] + (o[1] - e[1]) * k : e[1], y: o ? e[2] + (o[2] - e[2]) * k : e[2],
+                hp: e[3], target: e[4], state: e[5], m: m };
+    units.push(u); pos.set(u.id, u);
+  }
+  return { units, pos, shots: k > 0 ? b.s : [], k };
+}
+
+function drawField() {
+  const w = COLS * S, h = ROWS * S;
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  ctx.fillStyle = "#f4f1ea"; ctx.fillRect(0, 0, w + PAD, h + PAD);
+  ctx.fillStyle = "#8fbf73"; ctx.fillRect(X(0), Y(0), w, h);
+  ctx.fillStyle = "#86b86b"; ctx.fillRect(X(0), Y(0), w, (DATA.river[0]) * S);          // 敵陣は少し濃く
+  ctx.fillStyle = "#5aa9d6"; ctx.fillRect(X(0), Y(DATA.river[0]), w, (DATA.river[1] - DATA.river[0]) * S);
+  ctx.fillStyle = "#b08a5a";
+  for (const bx of DATA.bridges) ctx.fillRect(X(bx - DATA.bridge_half), Y(DATA.river[0]) - 2, DATA.bridge_half * 2 * S, (DATA.river[1] - DATA.river[0]) * S + 4);
+  if ($("grid").checked) {
+    ctx.strokeStyle = "rgba(0,0,0,0.08)"; ctx.lineWidth = 1; ctx.beginPath();
+    for (let c = 0; c <= COLS; c++) { ctx.moveTo(X(c) + .5, Y(0)); ctx.lineTo(X(c) + .5, Y(ROWS)); }
+    for (let r = 0; r <= ROWS; r++) { ctx.moveTo(X(0), Y(r) + .5); ctx.lineTo(X(COLS), Y(r) + .5); }
+    ctx.stroke();
+    ctx.fillStyle = "#6a6f76"; ctx.font = Math.max(8, Math.min(11, S * 0.5)) + "px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    for (let c = 0; c < COLS; c++) ctx.fillText(c, X(c + .5), PAD / 2);
+    for (let r = 0; r < ROWS; r++) ctx.fillText(r, PAD / 2, Y(r + .5));
+  }
+}
+
+function hpBar(x, y, w, frac, color) {
+  ctx.fillStyle = "rgba(0,0,0,0.55)"; ctx.fillRect(x - w / 2, y, w, 4);
+  ctx.fillStyle = color; ctx.fillRect(x - w / 2, y, w * Math.max(0, Math.min(1, frac)), 4);
+}
+
+function rings(u, strong) {
+  const m = u.m; if (!m.attacks) return;
+  const col = m.side === "own" ? "47,111,222" : "216,67,59";
+  ctx.lineWidth = strong ? 1.5 : 1;
+  ctx.strokeStyle = "rgba(" + col + "," + (strong ? 0.9 : 0.35) + ")";
+  ctx.fillStyle = "rgba(" + col + "," + (strong ? 0.08 : 0.03) + ")";
+  ctx.beginPath(); ctx.arc(X(u.x), Y(u.y), (m.range + m.r) * S, 0, 7); ctx.fill(); ctx.stroke();
+  if (m.sight > m.range + 0.01) {
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath(); ctx.arc(X(u.x), Y(u.y), (m.sight + m.r) * S, 0, 7); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+}
+
+function draw() {
+  if (!sc) return;
+  drawField();
+  const snap = snapshot(), units = snap.units;
+  const focus = selected !== null ? selected : hover;
+  if ($("all").checked) for (const u of units) if (!u.m.tower) rings(u, false);
+  if (focus !== null && snap.pos.has(focus)) rings(snap.pos.get(focus), true);
+  // 狙っている相手への線
+  ctx.lineWidth = 1;
+  for (const u of units) {
+    const g = snap.pos.get(u.target); if (!g) continue;
+    ctx.strokeStyle = u.m.side === "own" ? "rgba(47,111,222,0.55)" : "rgba(216,67,59,0.55)";
+    ctx.beginPath(); ctx.moveTo(X(u.x), Y(u.y)); ctx.lineTo(X(g.x), Y(g.y)); ctx.stroke();
+  }
+  // 攻撃した瞬間
+  ctx.lineWidth = 3;
+  for (const s of snap.shots) {
+    const a = snap.pos.get(s[0]), g = snap.pos.get(s[1]); if (!a || !g) continue;
+    ctx.strokeStyle = a.m.side === "own" ? "rgba(47,111,222," + (1 - snap.k * 0.7) + ")" : "rgba(216,67,59," + (1 - snap.k * 0.7) + ")";
+    ctx.beginPath(); ctx.moveTo(X(a.x), Y(a.y)); ctx.lineTo(X(g.x), Y(g.y)); ctx.stroke();
+    ctx.fillStyle = "rgba(255,230,120,0.9)"; ctx.beginPath(); ctx.arc(X(g.x), Y(g.y), 4, 0, 7); ctx.fill();
+  }
+  // 地上 → 空の順に描く
+  units.sort((p, q) => (p.m.flying - q.m.flying) || (q.m.tower - p.m.tower) || (p.y - q.y));
+  const fs = Math.max(9, Math.min(12, S * 0.55));
+  ctx.font = "600 " + fs + "px -apple-system,'Hiragino Sans','Yu Gothic UI',sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  for (const u of units) {
+    const m = u.m, x = X(u.x), y = Y(u.y), r = Math.max(5, m.r * S), color = m.side === "own" ? OWN : ENEMY;
+    ctx.globalAlpha = u.state === 0 ? 0.45 : 1;
+    ctx.fillStyle = color; ctx.strokeStyle = "#fff"; ctx.lineWidth = u.id === focus ? 3 : 1.5;
+    if (m.building) {
+      ctx.fillRect(x - r, y - r, r * 2, r * 2); ctx.strokeRect(x - r, y - r, r * 2, r * 2);
+    } else {
+      ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); ctx.stroke();
+      if (m.flying) { ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, r + 3.5, 0, 7); ctx.stroke(); }
+    }
+    ctx.globalAlpha = 1;
+    hpBar(x, y - r - (m.flying ? 10 : 7), Math.max(16, r * 2), u.hp / m.max, m.side === "own" ? "#7fb4ff" : "#ff8f86");
+    const label = m.tower ? String(u.hp) : shortName(m.name);
+    ctx.lineWidth = 3; ctx.strokeStyle = "rgba(255,255,255,0.85)"; ctx.fillStyle = "#1c1f23";
+    const ly = m.tower ? y : y + r + fs * 0.75;
+    if (m.tower) { ctx.fillStyle = "#fff"; ctx.fillText(label, x, ly); }
+    else { ctx.strokeText(label, x, ly); ctx.fillText(label, x, ly); }
+  }
+  $("now").textContent = t.toFixed(1);
+  $("seek").value = t;
+  panel(snap);
+}
+
+function panel(snap) {
+  // タワー
+  let rows = "<tr><th></th><th>HP</th><th>受けたダメージ</th></tr>", own = 0, enemy = 0;
+  for (const key of ["enemy_king", "enemy_left", "enemy_right", "own_left", "own_right", "own_king"]) {
+    let hp = 0, max = sc.towers[key].max;
+    for (const u of snap.units) if (u.m.name === key) hp = u.hp;
+    const cls = key.startsWith("own") ? "own" : "enemy";
+    if (cls === "own") own += max - hp; else enemy += max - hp;
+    rows += "<tr><td class='" + cls + "'>" + fullName(key) + "</td><td>" + (hp > 0 ? hp : "破壊") + " / " + max + "</td><td>" + (max - hp) + "</td></tr>";
+  }
+  rows += "<tr><th>合計</th><th colspan='2'>自分のタワー " + own + " / 敵のタワー " + enemy + "</th></tr>";
+  $("towers").innerHTML = rows;
+  // 選んだユニット
+  const focus = selected !== null ? selected : hover, u = focus !== null ? snap.pos.get(focus) : null;
+  if (u) {
+    const m = u.m, g = snap.pos.get(u.target);
+    $("info").innerHTML = "<b class='" + m.side + "'>" + sideName(m.side) + "の" + fullName(m.name) + "</b> (レベル " + m.level + ")　HP " + u.hp + " / " + m.max +
+      "　位置 列 " + u.x.toFixed(1) + "・行 " + u.y.toFixed(1) + "<br>" +
+      (m.attacks ? "攻撃 " + m.damage + " を " + m.hit_speed + " 秒ごと　射程 " + m.range + "　視界 " + m.sight + "　" : "攻撃しない　") +
+      (m.speed ? "速さ " + m.speed + " マス/秒" : "動かない") + (m.bonly ? "　建物だけを狙う" : "") + (m.attacks && !m.air ? "　空は攻撃できない" : "") + "<br>" +
+      (u.state === 0 ? "出現中" : u.state === 2 ? "攻撃中" : m.speed ? "移動中" : "待機中") + (g ? " → 狙い: " + sideName(g.m.side) + "の" + fullName(g.m.name) : "");
+  } else $("info").textContent = focus !== null ? "(このユニットはもういません)" : "—";
+  // 出来事
+  let n = 0; while (n < sc.events.length && sc.events[n].t <= t + 1e-6) n++;
+  const ended = t >= sc.duration - 1e-6, key = n + (ended ? 0.5 : 0);
+  if (key !== logCount) {
+    logCount = key; let html = "";
+    for (let i = 0; i < n; i++) html += "<div>" + eventText(sc.events[i]) + "</div>";
+    if (ended) html += "<div><b>終了</b>: 自分のタワーが受けた合計 " + sc.tower_damage.own + "、敵のタワーが受けた合計 " + sc.tower_damage.enemy +
+      "。残り: " + (sc.units.length ? sc.units.map(u => sideName(u.side) + "の" + fullName(u.name) + " (HP " + Math.round(u.frac * 100) + "%)").join("、") : "なし") + "</div>";
+    const log = $("log"); log.innerHTML = html; log.scrollTop = log.scrollHeight;
+  }
+}
+
+function eventText(e) {
+  const who = "<span class='" + e.side + "'>" + sideName(e.side) + "</span>", tm = "<span class='t'>" + e.t.toFixed(1) + " 秒</span>";
+  if (e.type === "deploy") return tm + who + "が " + fullName(e.name) + (e.count > 1 ? " " + e.count + " 体" : "") + " (レベル " + e.level + ") を 列 " + e.col + "・行 " + e.row + " に出した";
+  if (e.type === "tower_down") return tm + "<b>" + fullName(e.name) + "が壊れた</b>";
+  const why = e.cause === "lifetime" ? "寿命で消えた" : e.cause === "kamikaze" ? "攻撃して消えた" : "倒れた";
+  return tm + who + "の" + fullName(e.name) + "が" + why;
+}
+
+function syncPlay() { $("play").textContent = playing ? "⏸ 停止" : "▶ 再生"; $("play").classList.toggle("on", playing); }
+function tick(now) {
+  if (playing) {
+    t += Math.min(0.1, (now - lastTick) / 1000) * speed;
+    if (t >= sc.duration) { t = sc.duration; playing = false; syncPlay(); }
+    draw();
+  }
+  lastTick = now;
+  requestAnimationFrame(tick);
+}
+function toggle() { if (!playing && t >= sc.duration - 1e-6) t = 0; playing = !playing; syncPlay(); draw(); }
+function unitAt(ev) {
+  const b = cv.getBoundingClientRect(), mx = (ev.clientX - b.left) * (cv.offsetWidth / b.width), my = (ev.clientY - b.top) * (cv.offsetHeight / b.height);
+  let best = null, bd = 1e9;
+  for (const u of snapshot().units) {
+    const d = Math.hypot(X(u.x) - mx, Y(u.y) - my) - Math.max(8, u.m.r * S);
+    if (d < 4 && d < bd) { bd = d; best = u.id; }
+  }
+  return best;
+}
+
+const pick = $("pick");
+DATA.scenarios.forEach((s, i) => { const o = document.createElement("option"); o.value = i; o.textContent = (i + 1) + ". " + s.title; pick.appendChild(o); });
+pick.addEventListener("change", () => load(+pick.value));
+$("play").addEventListener("click", toggle);
+$("restart").addEventListener("click", () => { t = 0; logCount = -1; playing = true; syncPlay(); draw(); });
+for (const b of document.querySelectorAll(".spd")) b.addEventListener("click", () => {
+  speed = +b.dataset.s; for (const o of document.querySelectorAll(".spd")) o.classList.toggle("on", o === b);
+});
+$("seek").addEventListener("input", () => { t = +$("seek").value; draw(); });
+$("all").addEventListener("change", draw);
+$("grid").addEventListener("change", draw);
+cv.addEventListener("mousemove", ev => { const h = unitAt(ev); if (h !== hover) { hover = h; if (!playing) draw(); } });
+cv.addEventListener("mouseleave", () => { hover = null; if (!playing) draw(); });
+cv.addEventListener("click", ev => { const h = unitAt(ev); selected = h === selected ? null : h; draw(); });
+document.addEventListener("keydown", ev => {
+  if (ev.target.tagName === "SELECT" || ev.target.tagName === "INPUT" && ev.target.type !== "range" && ev.target.type !== "checkbox") return;
+  if (ev.code === "Space") { ev.preventDefault(); toggle(); }
+  else if (ev.code === "ArrowRight") { ev.preventDefault(); t = Math.min(sc.duration, t + 0.5); draw(); }
+  else if (ev.code === "ArrowLeft") { ev.preventDefault(); t = Math.max(0, t - 0.5); draw(); }
+});
+window.addEventListener("resize", resize);
+load(0);
+resize();
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

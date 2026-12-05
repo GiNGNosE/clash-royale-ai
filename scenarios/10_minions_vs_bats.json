@@ -1,0 +1,27 @@
+{
+ "title": "敵ガーゴイル 3 体 vs コウモリ 5 体",
+ "note": "橋を越えてくるガーゴイルにコウモリを当てる。見る点: どちらが何体残るか、タワーがどちらを先に撃つか。",
+ "duration": 20,
+ "king_level": {
+  "own": 9,
+  "enemy": 9
+ },
+ "deploy": [
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "minions",
+   "level": 8,
+   "col": 3.5,
+   "row": 14.5
+  },
+  {
+   "t": 1.5,
+   "side": "own",
+   "card": "bats",
+   "level": 9,
+   "col": 4.5,
+   "row": 21.5
+  }
+ ]
+}

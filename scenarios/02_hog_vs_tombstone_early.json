@@ -1,0 +1,27 @@
+{
+ "title": "敵ホグライダー vs 中央の墓石 (先に置いてある)",
+ "note": "墓石が先に立っている所へホグが橋から来る。見る点: ホグが墓石へ曲がるか、墓石を壊した後にタワーを何回殴るか。",
+ "duration": 25,
+ "king_level": {
+  "own": 9,
+  "enemy": 9
+ },
+ "deploy": [
+  {
+   "t": 0,
+   "side": "own",
+   "card": "tombstone",
+   "level": 8,
+   "col": 8.5,
+   "row": 21.5
+  },
+  {
+   "t": 3,
+   "side": "enemy",
+   "card": "hog_rider",
+   "level": 8,
+   "col": 3.5,
+   "row": 14.5
+  }
+ ]
+}

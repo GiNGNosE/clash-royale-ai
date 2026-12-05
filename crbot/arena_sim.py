@@ -49,6 +49,7 @@ SPAWN_DEPLOY_SEC = 0.5    # 墓石やネクロが出したユニットが動き�
 TROOP_SPAWN_RADIUS = 1.0  # ネクロがスケルトンを出す位置 (自分からの距離)。データは 2.0 だが見た目に合わせた
 GROUP_RADIUS = 0.6        # 複数体のカードの並びの半径 (データに summon_radius が無いカード)
 COLLIDE_SCALE = 0.7       # ユニット同士は、半径の合計のこの割合まで重なれる (群れは少し重なって見える)
+BLOCK_LATERAL = 0.6       # 自分より重い味方が真正面 (横ずれが、重なれる距離のこの割合まで) にいたら、回り込まずに後ろで待つ
 RAM_SPEED_FACTOR = 1.5    # 攻城バーバリアンの速さ: 歩き (データ) と突進 (2 倍) の中間
 JITTER = 0.03             # 出す位置に付ける小さなばらつき (真正面でぶつかって動けなくなるのを防ぐ)
 CHAIN_RADIUS = 2.5        # エレクトロスピリットの連鎖を「この半径の範囲攻撃」とみなす (データは 4.0 マス以内を 9 体まで)
@@ -225,7 +226,7 @@ class Unit:
     __slots__ = ("uid", "side", "name", "level", "st", "x", "y", "hp", "maxhp", "speed", "range", "sight",
                  "hs", "first", "dmg", "splash", "splash_self", "flying", "air", "gnd", "bonly", "kamikaze",
                  "walker", "building", "tower", "active", "r", "mass", "decay", "deploy", "cool", "target",
-                 "seen", "locked", "scan", "sp_t", "sp_k", "ramp", "ramp_t", "born", "died", "cause", "gone")
+                 "seen", "locked", "scan", "sp_t", "sp_k", "ramp", "ramp_t", "px", "py", "born", "died", "cause", "gone")
 
     def __init__(self, uid, side, st, x, y, deploy, now):
         self.uid = uid
@@ -266,6 +267,8 @@ class Unit:
         self.sp_k = st["spawn"][1] if st["spawn"] else 0
         self.ramp = st["ramp"]
         self.ramp_t = 0.0
+        self.px = x                       # 動く前の位置 (ぶつかったときに、進んでいた向きを知るため)
+        self.py = y
         self.born = now
         self.died = None
         self.cause = ""
@@ -389,16 +392,16 @@ class Arena:
         for u in self.units:
             if u.hp <= 0.0:
                 continue
-            if u.decay:
+            if u.deploy > 0.0:
+                u.deploy -= dt
+                continue
+            if u.decay:                                 # 建物の寿命 (出現し終わってから減り始める)
                 u.hp -= u.decay * dt
                 if u.hp <= 0.0:
                     u.hp = 0.0
                     u.cause = "lifetime"
                     self._dirty = True
                     continue
-            if u.deploy > 0.0:
-                u.deploy -= dt
-                continue
             if u.sp_k and t >= u.sp_t:
                 sp = u.st["spawn"]
                 self._spawn(u, sp[0], 1 if sp[3] else sp[1], SPAWN_DEPLOY_SEC,
@@ -556,6 +559,8 @@ class Arena:
                 else:
                     u.x = x + dx / dist * sp
                     u.y = y + dy / dist * sp
+            u.px = x
+            u.py = y
             moved.append(u)
         if moved:
             self._collide(moved)
@@ -614,6 +619,10 @@ class Arena:
             ay = a.y
             ar = a.r
             am = a.mass
+            mx = ax - a.px
+            my = ay - a.py
+            ml = sqrt(mx * mx + my * my)
+            side = a.side
             for b in layer[1 if a.flying else 0]:
                 if b is a:
                     continue
@@ -633,6 +642,14 @@ class Arena:
                     push = rr * 0.5
                 else:
                     d = sqrt(d2)
+                    if not solid and b.side == side and b.mass >= am and ml > 1e-6:
+                        fwd = -(dx * mx + dy * my) / ml          # 相手が進む向きのどれだけ前にいるか
+                        lat = (dx * my - dy * mx) / ml           # 横ずれ
+                        if fwd > 0.0 and -BLOCK_LATERAL * rr < lat < BLOCK_LATERAL * rr:
+                            back = min(ml, (rr - d) * d / fwd)   # 進んだぶんを戻す (前の味方の後ろで待つ)
+                            ax -= mx / ml * back
+                            ay -= my / ml * back
+                            continue
                     push = (rr - d) * (1.0 if solid else b.mass / (am + b.mass))
                 ax += dx / d * push
                 ay += dy / d * push
@@ -741,7 +758,8 @@ class Arena:
             out["meta"] = {str(u.uid): {
                 "side": SIDE_NAME[u.side], "name": u.name, "max": int(u.maxhp), "r": u.r, "range": u.range,
                 "sight": u.sight, "flying": u.flying, "building": u.building, "tower": u.tower,
-                "level": u.level, "bonly": u.bonly, "attacks": u.dmg > 0,
+                "level": u.level, "bonly": u.bonly, "attacks": u.dmg > 0, "speed": round(u.speed, 2),
+                "damage": int(round(u.dmg)), "hit_speed": u.hs, "air": u.air,
             } for u in self.everyone}
         return out
 

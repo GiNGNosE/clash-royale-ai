@@ -1,0 +1,35 @@
+{
+ "title": "敵ペッカ vs ネクロマンサー + スケルトン",
+ "note": "右レーンのペッカを、ネクロマンサーとスケルトンで足止めしながらタワーと一緒に削る。見る点: ペッカがスケルトンに 1 体ずつ時間を使う様子、ネクロマンサーまで届くか。",
+ "duration": 40,
+ "king_level": {
+  "own": 9,
+  "enemy": 9
+ },
+ "deploy": [
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "pekka",
+   "level": 8,
+   "col": 14.5,
+   "row": 13.5
+  },
+  {
+   "t": 2,
+   "side": "own",
+   "card": "witch",
+   "level": 10,
+   "col": 11.5,
+   "row": 23.5
+  },
+  {
+   "t": 6,
+   "side": "own",
+   "card": "skeletons",
+   "level": 8,
+   "col": 13.5,
+   "row": 21.5
+  }
+ ]
+}
