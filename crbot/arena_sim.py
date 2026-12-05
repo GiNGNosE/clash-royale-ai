@@ -40,8 +40,12 @@ TOWER_ORDER = ("own_left", "own_right", "own_king", "enemy_left", "enemy_right",
 
 # ── 仮定した定数 (データに無いので決めた値。実戦と違えばここを直す) ─────────────────
 DT = 0.1                  # 1 コマの長さ (秒)
-SIGHT_CAP = 7.5           # 視界の上限 (タイル)。データではホグライダーだけ 9.5 と長いが、実際の対戦では
-                          # ジャイアントと同じくらいの距離で建物に反応するように見える、とのことなので揃えている
+SIGHT_CAP = 99.0          # 視界の上限 (タイル)。いまは掛けていない: データの値 (ホグライダー 9.5、ジャイアント 7.5、
+                          # ほか 5.5 前後) をそのまま使う。一度 7.5 に揃えたが、端から出したホグが中央の大砲に
+                          # 釣られなくなり、実際と合わなかった。視界は中心同士の距離で測る
+TOWER_BIAS = 2.0          # 建物狙いのユニットが狙いを選ぶとき、タワーまでの距離に足す量 (タイル)。
+                          # 端から出したホグが中央の大砲に釣られる、という実際の動きに合わせた値
+KEEP_MARGIN = 1.0         # 狙いを乗り換えるのは、別の相手がこの距離 (タイル) 以上近いときだけ
 BRIDGE_HALF = 1.0         # 橋の幅の半分 (橋は 2 マス幅)。中心がこの内側にいれば橋の上
 BRIDGE_AIM_HALF = 0.6     # 橋を渡るときに狙う幅の半分 (端すぎる所は歩かない)
 RETARGET_SEC = 0.3        # まだ殴り始めていないユニットが、狙いを選び直す間隔
@@ -436,7 +440,7 @@ class Arena:
                 # 狙いを選ぶ: 攻撃できる敵のうち、視界の中で一番近いもの
                 u.scan = t + RETARGET_SEC
                 best = None
-                bd = u.sight
+                bd = 1e9
                 ux = u.x
                 uy = u.y
                 ur = u.r
@@ -456,10 +460,24 @@ class Arena:
                     dx = e.x - ux
                     dy = e.y - uy
                     dd = sqrt(dx * dx + dy * dy)        # 視界は中心同士の距離で測る
+                    if dd >= u.sight:
+                        continue
+                    if bonly and e.tower:
+                        dd += TOWER_BIAS                # 建物狙いは、同じくらいの距離ならタワーより置かれた建物へ向かう
                     if dd < bd:
                         bd = dd
                         best = e
                 if best is not None:
+                    # いま視界の中に狙っている相手がいるなら、別の相手が KEEP_MARGIN 以上近いときだけ乗り換える
+                    # (先に視界に入った相手へ向かい始めたら、わずかな距離の差では向きを変えない)
+                    if tg is not None and tg is not best and u.seen and tg.hp > 0.0:
+                        cx = tg.x - ux
+                        cy = tg.y - uy
+                        cur = sqrt(cx * cx + cy * cy)
+                        if bonly and tg.tower:
+                            cur += TOWER_BIAS
+                        if cur - (TOWER_BIAS if bonly and tg.tower else 0.0) <= u.sight and bd > cur - KEEP_MARGIN:
+                            best = tg
                     u.seen = True
                 elif u.speed:
                     # 視界に誰もいなければ、一番近い敵のタワーへ歩く

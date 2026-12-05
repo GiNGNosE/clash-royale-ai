@@ -1,0 +1,27 @@
+{
+ "title": "こちらのホグ (一番端) vs 敵の大砲 (中央、川から 3 マス)",
+ "note": "大砲が川に近い場合。",
+ "duration": 20,
+ "king_level": {
+  "own": 9,
+  "enemy": 9
+ },
+ "deploy": [
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "cannon",
+   "level": 8,
+   "col": 8.5,
+   "row": 11.5
+  },
+  {
+   "t": 1,
+   "side": "own",
+   "card": "hog_rider",
+   "level": 9,
+   "col": 0.5,
+   "row": 17.5
+  }
+ ]
+}

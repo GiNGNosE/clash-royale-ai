@@ -1,0 +1,27 @@
+{
+ "title": "こちらのホグ (一番端) vs 敵の大砲 (反対側のレーン寄り)",
+ "note": "大砲が中央より反対側 (列 11) に置かれた場合。見る点: ここまで遠いと釣られないはず。",
+ "duration": 20,
+ "king_level": {
+  "own": 9,
+  "enemy": 9
+ },
+ "deploy": [
+  {
+   "t": 0,
+   "side": "enemy",
+   "card": "cannon",
+   "level": 8,
+   "col": 11.5,
+   "row": 10.5
+  },
+  {
+   "t": 1,
+   "side": "own",
+   "card": "hog_rider",
+   "level": 9,
+   "col": 0.5,
+   "row": 17.5
+  }
+ ]
+}
