@@ -141,6 +141,8 @@ LURE_ROWS = (19, 23)          # 釣るユニットを置く row の範囲 (両�
 LURE_ENGAGE_ROW = 20          # 敵がこの row まで来たら釣りに出る (これより手前だと、釣り場がタワーの射程の外になる)
 LURE_LATEST_ROW = 22          # 敵がこの row を過ぎたら、もうタワーを殴り始めるので釣れない
 PUNISH_KEEP = 3               # 攻められている最中に橋前攻めをするなら、守り用にこれだけエリクサーを残す
+REINFORCE_GUARD_ROW = 12      # 攻めの加勢で「相手の守り」と数えるのは、この row より奥 (敵タワーのまわり) にいる敵
+REINFORCE_KILL_SEC = 6.0      # 加勢に出すのは、相手の守りをこの秒数以内に倒せるカードだけ
 OPENING_SEC = 25.0            # 試合開始からこの秒数は、相手が動くまで自分から攻めを始めない
 TANK_PUSH_ENEMY_ELIXIR = 5.0  # 相手の推定エリクサーがこれ以下なら、満タンでなくても盾役を後ろから出して攻めを始める
 PULL_EARLY_ROWS = 5           # 敵の速さが 1 タイル/秒 速いごとに、誘導の建物をこの row 数だけ早く置く
@@ -365,13 +367,15 @@ def engage_row(u):
     return min(max(TOWER_FRONT_ROW - enemy_speed(u) * ENGAGE_SEC, BRIDGE_ROW), TANK_ENGAGE_ROW)
 
 
-def shredded(name, ctx, lane):
+def shredded(name, ctx, lane, from_row=None):
     """カード name を lane に出すと、範囲攻撃の敵に一撃でまとめて倒されるか。
-    その敵がまだ後ろに控えているだけでも、前に出たユニットはすぐ射程に入るので数える。"""
+    その敵がまだ後ろに控えているだけでも、前に出たユニットはすぐ射程に入るので数える。
+    from_row: この row より手前にいる敵だけを見る (省略時は SPLASH_WATCH_ROW。攻めの加勢では 0 = 敵陣の奥まで)。"""
     c = CARDS[name]
+    from_row = SPLASH_WATCH_ROW if from_row is None else from_row
     for e in attackers(ctx):
         d = ENEMY.get(e["type"])
-        if not d or not d.get("splash") or lane_of(e["tile"][0]) != lane or e["tile"][1] < SPLASH_WATCH_ROW:
+        if not d or not d.get("splash") or lane_of(e["tile"][0]) != lane or e["tile"][1] < from_row:
             continue
         if c["flying"] and not d.get("hits_air"):
             continue
@@ -835,14 +839,24 @@ def support_tank(ctx):
             front = front_row(ctx, lane)
             if enemy_near(ctx, LANE_COL[lane], front):
                 continue
+            # 攻めが届いた後から橋前に 1 枚足しても、相手には守りやすい (単体で歩いてくるだけなので)。
+            # 加勢するのは、相手がその攻めを守りに出したユニットがいて、それを倒せるカードがあるときだけ
+            # (例: ガーゴイルで守られているところにウィザード)
+            guards = [u for u in attackers(ctx) if lane_of(u["tile"][0]) == lane and u["tile"][1] <= REINFORCE_GUARD_ROW]
+            if not guards:
+                continue
             for slot, name in ctx.ready_offense("troop"):
-                if not can_tank(tank, name) or support_value(name) < SUPPORT_MIN:
+                if not can_tank(tank, name) or support_value(name) < SUPPORT_MIN or shredded(name, ctx, lane, 0):
                     continue
+                secs = kill_time(name, guards)
+                if secs > REINFORCE_KILL_SEC:
+                    continue                     # 届かない (対空できない) か、倒すのに時間がかかり過ぎる
                 score = WEIGHTS["support_tank"] * (support_value(name) / 100) * CARDS[name]["speed"]
                 if best is None or score > best.score:
+                    kinds = ", ".join(sorted({u["type"] for u in guards}))
                     best = Proposal("support_tank", score,
-                                    f"{lane} レーンで味方が敵タワーを殴っている最中。{name} を加勢に出す。"
-                                    f"途中から出すと着くのが遅れるので、置ける最前線 (row {front}) から出す",
+                                    f"{lane} レーンで味方が敵タワーを殴っている最中で、相手が {kinds} で守っている。"
+                                    f"それを約 {secs:.0f} 秒で倒せる {name} を、置ける最前線 (row {front}) から加勢に出す",
                                     [(slot, name, (LANE_COL[lane], front))])
             continue
         if row > SUPPORT_AT_ROW and ctx.elixir < SUPPORT_EARLY_ELIXIR:
