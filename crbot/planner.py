@@ -16,6 +16,7 @@ HORIZON_SEC = 35.0           # 先まで進める秒数の上限 (後ろから�
 WIN_VALUE = 40.0             # キングタワーを落とす (= 試合に勝つ) ことの価値
 HORIZON_MIN = 6.0            # 残り時間がほとんど無くても、最低これだけは進める
 REGULATION_SEC = 180.0
+UNKNOWN_AS = "knight"        # 見分けられない敵の代わりに置く、中くらいの強さの地上ユニット (無視するよりずっと近い)
 ENEMY_LEVEL = 8              # 相手のカードのレベルの仮定
 KING_LEVEL = {"own": 9, "enemy": 9}
 
@@ -23,6 +24,8 @@ KING_LEVEL = {"own": 9, "enemy": 9}
 def _card(name):
     """bot の種類名を、模擬戦のカード名に直す。模擬戦が知らない種類は None。"""
     name = A.ALIASES.get(name, name)
+    if name == "unknown":
+        return UNKNOWN_AS        # 見分けられない敵を「いない」ことにはしない
     return name if name in A.CARDS else None
 
 

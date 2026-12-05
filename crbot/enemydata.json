@@ -230,6 +230,20 @@
     "flying": false,
     "buildings_only": false
   },
+  "elite_barbarian": {
+    "damage": 289,
+    "hit_speed": 1.4,
+    "kamikaze": false,
+    "splash": 0.0,
+    "range": 1.2,
+    "hits_air": false,
+    "threat": 3.0,
+    "count": 2,
+    "hp": 1011,
+    "speed": 1.5,
+    "flying": false,
+    "buildings_only": false
+  },
   "hog_rider": {
     "damage": 240,
     "hit_speed": 1.6,

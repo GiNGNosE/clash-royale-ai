@@ -37,7 +37,8 @@ def _masks(img):
     r, g, b = (img[..., i].astype(np.int16) for i in range(3))
     red = (g < 60) & (r > 60) & (r - b > 20)
     blue = (b > 95) & (r < 125) & (b - r > 55) & (g > 60)
-    white = np.minimum(np.minimum(r, g), b) > 200
+    # レベルの数字は白。ただしレベルが高いユニット (11 など) の数字は金色で出るので、それも数字として数える
+    white = (np.minimum(np.minimum(r, g), b) > 200) | ((r > 215) & (g > 140) & (b < 120))
     return red, blue, white
 
 

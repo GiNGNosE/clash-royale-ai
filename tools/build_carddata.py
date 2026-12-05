@@ -68,6 +68,7 @@ ENEMIES = {
     "valkyrie": ("Valkyrie", 4, 1),
     "musketeer": ("Musketeer", 4, 1),
     "barbarian": ("Barbarian", 5, 5),
+    "elite_barbarian": ("AngryBarbarian", 6, 2),
     "hog_rider": ("HogRider", 4, 1),
     "battle_ram": ("BattleRam", 4, 1),
     "bat": ("Bat", 2, 5),

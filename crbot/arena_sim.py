@@ -87,6 +87,7 @@ CARDS = {
     "ice_golem": ("troop", "IceGolemite", 1), "golem": ("troop", "Golem", 1),
     "royal_giant": ("troop", "RoyalGiant", 1), "balloon": ("troop", "Balloon", 1),
     "goblin_brute": ("troop", "GoblinBrawler", 1),
+    "elite_barbarians": ("troop", "AngryBarbarian", 2),
     "tombstone": ("building", "Tombstone", 1), "cannon": ("building", "Cannon", 1),
     "bomb_tower": ("building", "BombTower", 1), "inferno_tower": ("building", "InfernoTower", 1),
     "goblin_cage": ("building", "GoblinCage", 1), "goblin_hut": ("building", "GoblinHut", 1),
@@ -95,7 +96,7 @@ CARDS = {
 # bot が敵ユニットに付けている単数形の名前 (画面で 1 体ずつ見分けた名前) → カード名
 ALIASES = {"goblin": "goblins", "skeleton": "skeletons", "barbarian": "barbarians", "bat": "bats",
            "minion": "minions", "archer": "archers", "spear_goblin": "spear_goblins",
-           "skeleton_dragon": "skeleton_dragons"}
+           "skeleton_dragon": "skeleton_dragons", "elite_barbarian": "elite_barbarians"}
 _NAME_OF = {}                 # データ上の名前 → bot の名前 (単数形があればそれ)
 for _alias, _card in ALIASES.items():
     _NAME_OF[CARDS[_card][1]] = _alias

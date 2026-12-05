@@ -1,0 +1,11 @@
+{
+ "title": "敵のエリートバーバリアン (レベル 11) が橋前から突進: 何も出さない / ナイトで受ける",
+ "note": "実戦で 30 秒でタワーを折られた場面の再現。左は何も出さない、右はナイトをタワーの前に出す。見る点: タワーがどれだけ速く削られるか。",
+ "duration": 20,
+ "king_level": {"own": 9, "enemy": 9},
+ "deploy": [
+  {"t": 0, "side": "enemy", "card": "elite_barbarians", "level": 11, "col": 3.5, "row": 13.5},
+  {"t": 0, "side": "enemy", "card": "elite_barbarians", "level": 11, "col": 14.5, "row": 13.5},
+  {"t": 2.5, "side": "own", "card": "knight", "level": 9, "col": 14.5, "row": 21.5}
+ ]
+}
