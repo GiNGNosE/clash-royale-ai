@@ -623,12 +623,14 @@ class OwnUnits:
             ex, ey = u.get("pos") or (u["tile"][0] + 0.5, u["tile"][1] + 0.5)
             if abs(ex - e["col"]) <= OWN_MEET_COLS and row < ey <= e["row"] and (flying or not u.get("flying")):
                 row, col = max(row, ey + 1.0), e["col"] if ey >= RIVER_ROW + 2 else col
-        return (col, row)
+        # 見積もりの位置も、盤面の決まり (川は橋だけ、タワーの上には乗れない) に合わせる
+        return planner.A.legal(col, row, bool(flying) or bool(CARDS[e["name"]].get("jumps_river")), getattr(self, "_fallen", ()))
 
-    def observe(self, now, own_seen, enemies=()):
+    def observe(self, now, own_seen, enemies=(), fallen=()):
         """画面に見えている自分のユニット (レベル表示) を、出したカードの記録と結びつける。
         自分のユニットの表示は傷ついてから出るので、「一度見えたのに見えなくなった」ものは倒されたとみなす。
         建物は置いた直後から表示が出るので、見えなくなったら壊されたとみなす。"""
+        self._fallen = tuple(fallen)         # 折れたタワーの名前 (その跡には入れる)
         self._enemies = list(enemies)        # 今見えている敵 (見えていない自分のユニットが、どこで足止めされているかの見積もりに使う)
         entries = [e for e in getattr(self, "_field", []) if not self._gone(e, now)]
         pairs = []

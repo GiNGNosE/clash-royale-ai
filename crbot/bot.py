@@ -17,7 +17,7 @@ from .controller import Controller, card_xy, tile_xy
 from .matchlog import MatchLog
 from .menu import wait_result
 from .state import read_elixir
-from . import barrel, learning, levels, menu, scout, squads, tactics
+from . import barrel, learning, levels, menu, planner, scout, squads, tactics
 from .towers import TowerTracker
 from .units import Background, EnemyTracker, classify_many, find_units, unit_crop
 
@@ -197,7 +197,8 @@ def run(cap, ctl, log=print, match_log=None):
                                        others=[u for u in units if u["side"] == "own"])
         enemy_levels.update(full, enemies)
         enemy_squads.update(now, enemies, enemy_tracker)
-        enemy_levels.settle(enemies, enemy_tracker)     # 種類ごとのレベルを覚えて使い回す。レベルと合わない判定は直す
+        enemy_levels.settle(enemies, enemy_tracker)
+        planner.legalise(enemies, towers.hp)            # あり得ない位置 (川の中、タワーの上) は、ここで直してから先へ渡す     # 種類ごとのレベルを覚えて使い回す。レベルと合わない判定は直す
         enemy_elixir.update(now, enemies)
         unknown_units.observe(now, enemies, full, background)
         # 防衛の区切り: レーンの自陣に敵が入ったら始め、いなくなって少し経ったら結果をまとめる
@@ -259,7 +260,7 @@ def run(cap, ctl, log=print, match_log=None):
             hp = levels.read_hp(full, u["x"], u["y"], "own")
             if hp is not None:
                 u["hp"] = round(hp, 2)
-        own.observe(now, [u for u in units if u["side"] == "own"], enemies)     # 自分のユニット・建物が今も場にいるか、画面で確かめる
+        own.observe(now, [u for u in units if u["side"] == "own"], enemies, [k for k, hp in towers.hp.items() if hp == 0])     # 自分のユニット・建物が今も場にいるか、画面で確かめる
         incoming = barrels.update(now, full, background, towers.hp)     # 樽が着地すると現れるゴブリン (仮の敵)
         ctx = tactics.Context(now=now, elixir=elixir, hand=hand, towers=dict(towers.hp),
                               enemy_elixir=enemy_elixir.value, match_time=now - start,

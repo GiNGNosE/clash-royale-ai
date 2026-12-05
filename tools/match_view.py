@@ -145,21 +145,6 @@ def hands(rows):
     return out
 
 
-def off_towers(x, y, standing):
-    """地上ユニットの位置 (x, y) が、立っているタワーの上に重なっていたら、いちばん近い外側へ出す。
-    位置はレベル表示からの見積もりなので、タワーを殴っているユニットはタワーの上に重なって読めてしまう。"""
-    for name in standing:
-        tx, ty, kind = TOWERS[name]
-        half = (1.5 if kind == 1 else 2.0) + 0.5          # タワーの半分の幅 + ユニットの体の半径
-        dx, dy = x - tx, y - ty
-        if abs(dx) < half and abs(dy) < half:
-            if half - abs(dx) < half - abs(dy):
-                x = tx + (half if dx >= 0 else -half)
-            else:
-                y = ty + (half if dy >= 0 else -half)
-    return x, y
-
-
 def observed(log):
     """bot が読み取った盤面の通し再生 (模擬戦ではない)。"""
     rows = [json.loads(l) for l in open(log)]
@@ -218,7 +203,7 @@ def observed(log):
             if a_["card"] in T.CARDS and T.CARDS[a_["card"]].get("type") in ("troop", "building"):
                 memory.add(a_["card"], a_["tile"][0], a_["tile"][1], a_["t"])
         memory.observe(r["t"], [u for u in r["units"] if u["side"] == "own" and u.get("pos") and not phantom(u, r["t"])],
-                       [u for u in r["units"] if u["side"] == "enemy"])
+                       [u for u in r["units"] if u["side"] == "enemy"], [n for n in TOWERS if r["towers"].get(n) == 0])
         us = []
         for name, (x, y, kind) in TOWERS.items():
             if r["towers"].get(name) is not None:
@@ -262,11 +247,12 @@ def observed(log):
                 us.append([uid, round(x + dx, 2), round(y + dy, 2),
                            int(meta[str(uid)]["max"] * (e.get("hp") if e.get("hp") is not None else 1.0)),
                            -1, 0 if r["t"] - e["t"] < 1.0 else 1])
-        standing = [n for n in TOWERS if hp[n] > 0]
-        for e in us:                                      # 飛べないユニットは、タワーの上には乗れない
+        fallen = [n for n in TOWERS if hp[n] <= 0]
+        for e in us:                                      # 模擬戦と同じ決まりで、あり得ない位置 (川の中、タワーの上) を直す
             m = meta[str(e[0])]
-            if not m.get("tower") and not m.get("flying"):
-                e[1], e[2] = (round(v, 2) for v in off_towers(e[1], e[2], standing))
+            if not m.get("tower") and not m.get("building"):
+                jumps = m["name"] in ("hog_rider",)
+                e[1], e[2] = (round(v, 2) for v in A.legal(e[1], e[2], m.get("flying") or jumps, fallen, m.get("r", 0.5)))
         frames.append({"t": round(r["t"] + START_OFFSET, 2), "u": us, "s": []})
     events = [{"t": round(r["t"] + START_OFFSET, 2), "type": "deploy", "side": "own", "name": r["card"], "count": 1,
                "level": SL.CARDS.get(r["card"], {}).get("level", 9), "col": r["tile"][0], "row": r["tile"][1]}

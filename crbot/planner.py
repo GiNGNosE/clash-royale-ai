@@ -41,6 +41,25 @@ def stand_in(u, enemies):
     return UNKNOWN_SWARM if crowd >= SWARM_MIN else UNKNOWN_AS
 
 
+def legalise(enemies, towers):
+    """画面から読んだ敵の位置を、盤面の決まりに合う場所へ直す (飛べないユニットは川の中やタワーの上にいない)。
+    位置はレベル表示からの見積もりなので、タワーを殴っているユニットはタワーの上に重なって読めることがある。
+    ここで直しておけば、模擬戦にも記録にもビューアにも、あり得ない位置は入らない。"""
+    fallen = [k for k, hp in towers.items() if hp == 0]
+    for u in enemies:
+        if u.get("type") in (None, "unknown") or "pos" not in u:
+            continue
+        card = _card(u["type"])
+        if card is None:
+            continue
+        st = A.unit_stats(A.CARDS[card][1], ENEMY_LEVEL)
+        if st["building"]:
+            continue
+        x, y = A.legal(u["pos"][0], u["pos"][1], st["flying"] or st["jumps"], fallen, st["radius"])
+        u["pos"] = [round(x, 2), round(y, 2)]
+        u["tile"] = [min(max(int(x), 0), A.COLS - 1), min(max(int(y), 0), A.ROWS - 1)]
+
+
 def horizon(ctx):
     """何秒先まで模擬戦を進めるか: 試合の残り時間まで (上限 HORIZON_SEC)。延長に入っていたら上限まで。"""
     left = REGULATION_SEC - ctx.match_time

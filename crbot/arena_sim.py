@@ -380,6 +380,11 @@ class Arena:
 
     # ── ユニットを出す ─────────────────────────────────────────────
     def _make(self, side, st, x, y, deploy):
+        if not st["flying"] and not st["building"]:
+            # 地上ユニットは、どこから現れる場合でも (カード、建物や死に際からの出現、樽、画面から読んだ位置)
+            # 川の中やタワーの上には置かない。盤面の決まりに合う場所へ直してから出す
+            fallen = [n for n, t in self.towers.items() if t.hp <= 0.0]
+            x, y = legal(x, y, False, fallen, st["radius"]) if not st["jumps"] else legal(x, y, True)
         u = Unit(self._uid, side, st, x, y, deploy, self.t)
         self._uid += 1
         self.units.append(u)
@@ -879,7 +884,7 @@ class Arena:
             out["events"] = self.events
             out["meta"] = {str(u.uid): {
                 "side": SIDE_NAME[u.side], "name": u.name, "max": int(u.maxhp), "r": u.r, "range": u.range,
-                "sight": u.sight, "flying": u.flying, "building": u.building, "tower": u.tower,
+                "sight": u.sight, "flying": u.flying, "building": u.building, "tower": u.tower, "jumps": u.jumper,
                 "level": u.level, "bonly": u.bonly, "attacks": u.dmg > 0, "speed": round(u.speed, 2),
                 "damage": int(round(u.dmg)), "hit_speed": u.hs, "air": u.air,
             } for u in self.everyone}
@@ -915,6 +920,51 @@ def simulate(scenario, record=False, seed=0):
 
 def load_scenario(path):
     return json.loads(Path(path).read_text())
+
+
+TOWER_SPOTS = {"own_left": (3.5, 25.5, 1.5), "own_right": (14.5, 25.5, 1.5), "own_king": (9.0, 29.0, 2.0),
+               "enemy_left": (3.5, 6.5, 1.5), "enemy_right": (14.5, 6.5, 1.5), "enemy_king": (9.0, 3.0, 2.0)}   # 中心と、半分の幅
+
+
+def legal(x, y, flying=False, fallen=(), radius=0.5):
+    """位置 (x, y) を、盤面の決まりに合う場所へ直して返す。画面から読んだ位置や見積もりの位置は、必ずこれを通す。
+    - 盤面の外には出ない
+    - 飛べないユニットは、橋以外では川に入れない (近い側の岸へ)
+    - 飛べないユニットは、立っているタワーの上には乗れない (いちばん近い外側へ)。fallen は折れたタワーの名前
+    模擬戦の中のユニットは同じ決まりで動いているので、これを通した位置は模擬戦にそのまま渡せる。"""
+    x = min(max(x, EDGE), COLS - EDGE)
+    y = min(max(y, EDGE), ROWS - EDGE)
+    if flying:
+        return x, y
+    if RIVER_TOP < y < RIVER_BOTTOM and not any(abs(x - bx) <= BRIDGE_HALF for bx in BRIDGE_X):
+        y = RIVER_TOP if y < (RIVER_TOP + RIVER_BOTTOM) / 2 else RIVER_BOTTOM
+    for name, (tx, ty, half) in TOWER_SPOTS.items():
+        if name in fallen:
+            continue
+        reach = half + radius
+        dx, dy = x - tx, y - ty
+        if abs(dx) < reach and abs(dy) < reach:
+            if reach - abs(dx) < reach - abs(dy):
+                x = tx + (reach if dx >= 0 else -reach)
+            else:
+                y = ty + (reach if dy >= 0 else -reach)
+    return x, y
+
+
+def violations(frames, meta):
+    """再生用のコマの中で、盤面の決まりに反している (川の中・タワーの上にいる) 地上ユニットを数える。試験用。"""
+    bad = 0
+    for f in frames:
+        alive = {meta[str(u[0])]["name"] for u in f["u"] if meta[str(u[0])].get("tower")}
+        fallen = [n for n in TOWER_SPOTS if n not in alive]
+        for u in f["u"]:
+            m = meta[str(u[0])]
+            if m.get("tower") or m.get("building") or m.get("flying"):
+                continue
+            lx, ly = legal(u[1], u[2], bool(m.get("jumps")), fallen, radius=0.0)      # 川を飛び越えるユニットは、川の上にいてよい
+            if abs(lx - u[1]) > 0.5 or abs(ly - u[2]) > 0.5:      # タワーの角に体が少し掛かる程度 (殴っている最中) は数えない
+                bad += 1
+    return bad
 
 
 _PATHS = {}

@@ -241,6 +241,22 @@ def test_card_table():
     print(f"ok cards: {len(A.CARDS)} 枚")
 
 
+def test_positions_are_legal():
+    """どの場面の、どの瞬間でも、地上ユニットが川の中 (橋以外) やタワーの上にいない。
+    カードで出したもの、建物や死に際から出たもの、樽、画面から読んだ位置で置いたもの、押し合いの結果、すべてが対象。"""
+    for path in sorted((ROOT / "scenarios").glob("*.json")):
+        r = A.simulate(A.load_scenario(path), record=True)
+        assert A.violations(r["frames"], r["meta"]) == 0, path.name
+    # 画面から読んだ位置の直し: 川の中 → 岸、タワーの上 → 外側、飛行はそのまま
+    assert A.legal(9.0, 15.9)[1] in (A.RIVER_TOP, A.RIVER_BOTTOM)
+    assert A.legal(3.5, 16.0) == (3.5, 16.0)                       # 橋の上はそのまま
+    x, y = A.legal(3.5, 25.5)
+    assert abs(x - 3.5) >= 2.0 or abs(y - 25.5) >= 2.0             # タワーの真上 → 外側
+    assert A.legal(3.5, 25.5, flying=True) == (3.5, 25.5)
+    assert A.legal(3.5, 25.5, fallen=("own_left",)) == (3.5, 25.5)  # 折れたタワーの跡には入れる
+    print("ok positions: 全場面で、地上ユニットは川の中にもタワーの上にもいない")
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
