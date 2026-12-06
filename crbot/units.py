@@ -383,6 +383,22 @@ DISPLAY_DX = (-26, 150)   # 体力表示 (王冠・数字・ゲージ) が占め
 DISPLAY_DY = (-40, 0)     # 実測: 見間違い 92 件は dx 18〜60・dy -21〜-11 (王冠の右端、数字とゲージの重なり。体力の数字で左右にずれる)
 
 
+BADGE_RED_MIN = 0.2    # 敵のレベル表示とみなす、四角の中の「レベル表示の深い赤」の割合の下限。
+                       # 実測 (7 試合の保存画面、敵の検出 5,186 件): 数字が読めた本物 3,376 件は 1% 点 0.28・中央 0.44。
+                       # 攻撃を受けて光ったプリンセス 12 件は最大 0.13、アリーナの飾り・文字・炎など明るい赤の 1,122 件は中央 0.01
+
+
+def _badge_red(full_frame, x, y):
+    """(x, y) を中心とする四角の中で、敵のレベル表示の色 (深い赤。画面のどこでも同じ 1 色で描かれる) が占める割合。
+    四角を探すときの「赤」は広く取ってあるので、明るい赤 (攻撃を受けて光ったタワーのプリンセス、アリーナの飾り、
+    文字、炎) も四角の候補になる。レベル表示そのものの色がどれだけあるかで、それらを落とす。"""
+    c = full_frame[y - 15:y + 15, x - 14:x + 14].astype(np.int16)
+    if not c.size:
+        return 0.0
+    r, g, b = c[..., 0], c[..., 1], c[..., 2]
+    return float(((g < 35) & (r > 100) & (r < 200) & (r - b > 20)).mean())
+
+
 def _tower_display(full_frame, x, y):
     """(x, y) の四角が、敵プリンセスタワーの体力表示の一部か。体力表示は決まった場所に「金色の王冠 → 数字 → ゲージ」の順で並び、
     王冠の右端や、数字とゲージの重なりが、赤い四角に数字が入ったレベル表示そっくりに見える (重なる場所は体力の数字で変わる)。
@@ -433,6 +449,8 @@ def find_units(full_frame, background=None, classify=True, settled=()):
             place(u, levels.bar_length(full_frame, cx, cy, side))
             if side == "enemy" and u["tile"][1] <= KING_BADGE_ROWS and KING_BADGE_COLS[0] <= u["tile"][0] <= KING_BADGE_COLS[1]:
                 continue        # 敵キングタワーのレベル表示 (赤い四角) をユニットと見間違えたもの
+            if side == "enemy" and _badge_red(full_frame, cx, cy) < BADGE_RED_MIN:
+                continue        # 四角の色がレベル表示の深い赤ではない (光ったプリンセス、飾り、文字、炎など)
             if side == "enemy" and _tower_display(full_frame, cx, cy):
                 continue        # 敵プリンセスタワーの体力表示 (王冠・数字・ゲージ) の、ゲージの左端を四角と見間違えたもの
             if side == "own":
