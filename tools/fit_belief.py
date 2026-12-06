@@ -79,8 +79,8 @@ def harvest(match):
     records, files = found
     n = 0
     for i, tr in _assign(records, [t for t in _truths() if t["match"] == match]).items():
-        if tr["kind"] not in B.INDEX:
-            continue
+        if tr["kind"] not in B.INDEX or tr.get("samples") is False:     # "samples": False = 正解は分かるが、見本には使わない
+            continue                                                       # (何体かの組で、別のものが混ざっているとき)
         for uid in records[i]["ids"]:
             for f in files.get(uid, []):
                 out = Path("samples") / tr["kind"] / f"K_{match}_{f.name}"

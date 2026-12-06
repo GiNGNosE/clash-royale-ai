@@ -189,6 +189,9 @@ def hands(rows):
 def observed(log):
     """bot が読み取った盤面の通し再生 (模擬戦ではない)。"""
     rows = [json.loads(l) for l in open(log)]
+    for r in rows:                                   # 「コマではない」と判定された表示 (タワーの表示、飾り) は、盤面に載せない
+        if r.get("type") == "state":
+            r["units"] = [u for u in r["units"] if u.get("type") != "none"]
     states = [r for r in rows if r["type"] == "state"]
     meta, frames, votes, levels = {}, [], {}, {}
     for r in states:                                   # 個体ごとの種類とレベルは、試合を通した多数決

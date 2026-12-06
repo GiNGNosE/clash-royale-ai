@@ -299,6 +299,7 @@ def run(cap, ctl, log=print, match_log=None):
         enemy_squads.update(now, enemies, enemy_tracker)
         beliefs.update(now, enemies, enemy_tracker, enemy_squads, enemy_levels)
         enemies = [u for u in enemies if u.get("type") != "none"]      # 「コマではない」(アリーナの飾りなど) は、ここで外す
+        units = [u for u in units if u.get("type") != "none"]          # 記録 (ログ・ビューア) にも載せない
         laps.lap("追跡・レベル・組・証拠の足し合わせ")
         # タワーの体力: いま変わりうるタワーは毎回読む (続く 2 枚の画面で同じ値なら採用される)。それ以外は 0.5 秒おき
         before_hp = dict(towers.hp)
