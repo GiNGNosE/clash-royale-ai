@@ -53,8 +53,18 @@ def main():
     labels = np.array([y for _, y in data])
     counts = np.bincount(labels, minlength=len(classes))
     print(f"{len(data)} 枚、{len(classes)} 種類")
-    # 見本の少ない種類ほど多く引く (多い種類ばかり覚えないように)
-    weight = 1.0 / np.sqrt(counts[labels])
+    # 見本の少ない種類ほど多く引く (多い種類ばかり覚えないように)。対戦中に残した切り出し (K_ / L_ で始まる。同じ 1 体を
+    # 0.1 秒おきに撮ったもの) は、ほとんど同じ絵が何十枚も並ぶので、1 体ぶんをまとめて 1 枚として数える
+    def individual(path):
+        name = path.stem
+        return (path.parent.name, name.rsplit("_", 1)[0]) if name[:2] in ("K_", "L_") else (path.parent.name, name)
+    keys = [individual(p) for p, _ in data]
+    per_individual = {k: keys.count(k) for k in set(keys)}
+    individuals = np.zeros(len(classes))
+    for k in per_individual:
+        individuals[classes.index(k[0])] += 1
+    print("個体の数:", {c: int(n) for c, n in zip(classes, individuals)})
+    weight = np.array([1.0 / per_individual[k] for k in keys]) / np.sqrt(individuals[labels])
     weight /= weight.sum()
     device = "mps" if torch.backends.mps.is_available() else "cpu"
     # 学習のたびに結果が少しぶれるので、種を変えて MODELS 個学習し、判定のときは平均を取る
