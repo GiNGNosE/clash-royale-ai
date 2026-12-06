@@ -23,6 +23,8 @@ from crbot import belief as B
 TRUTH = Path("feedback/unit_truth.json")
 SHEETS = Path("feedback/sheets")
 ROWS = Path("feedback/belief_rows.pkl")
+TARGET = 0.95                            # 確定のうち、正解であってほしい割合 (確定は見直さないので、ここで決まる)
+GRID = (0.9, 0.95, 0.98, 0.99, 0.995, 0.999)
 NEAR_SEC, NEAR_TILES = 1.1, 1.0          # 正解と記録を結びつけるときの、時刻と場所のずれの許容
 
 
@@ -290,6 +292,20 @@ def fit(report=True):
             for r in rows:
                 if r["match"] == m:
                     held.append((r, w_m))
+    def at_threshold(th):
+        n = good = 0
+        for r, w_m in held:
+            for sn in sorted(r["snaps"], key=lambda sn: sn["looks"]):
+                best, pr = B.judge(sn["ev"], w_m)
+                if pr >= th:
+                    n += 1
+                    good += B.TYPES[best] == r["kind"]
+                    break
+        return n, good
+
+    # 確定のしきい値: 「確定のうち正解が TARGET 以上」を、学習に使っていない試合で満たす、いちばん低い値
+    # (低いほど早く確定できる。満たす値が無ければ、いちばん厳しい値)
+    confirm = next((th for th in GRID if th >= 0.9 and at_threshold(th)[0] and at_threshold(th)[1] / at_threshold(th)[0] >= TARGET), GRID[-1]) if held else None
     if report:
         print(f"材料: {len(rows)} 体 ({len(matches)} 試合)")
         print("  学習前の重み:", {s: B.DEFAULT["w"][s] for s in B.SOURCES}, "→", summary(judge_all(rows, np.array([B.DEFAULT["w"][s] for s in B.SOURCES]))))
@@ -301,15 +317,8 @@ def fit(report=True):
             wrong = [(r["match"][-6:], round(r["t"]), r["kind"], hit[1], hit[0]) for r, hit, _, _ in res if hit and hit[1] != r["kind"]]
             if wrong:
                 print("   間違って確定 (試合, 秒, 正解, 答え, 見た回数):", wrong[:14])
-            for th in (0.9, 0.95, 0.98, 0.99, 0.995, 0.999):
-                n = good = 0
-                for r, w_m in held:
-                    for sn in sorted(r["snaps"], key=lambda sn: sn["looks"]):
-                        best, pr = B.judge(sn["ev"], w_m)
-                        if pr >= th:
-                            n += 1
-                            good += B.TYPES[best] == r["kind"]
-                            break
+            for th in GRID:
+                n, good = at_threshold(th)
                 print(f"   しきい値 {th}: 確定 {n}/{len(held)}、正解率 {good / max(n, 1):.0%}")
         # 証拠を 1 つずつ外したとき
         for k, s in enumerate(B.SOURCES):
@@ -318,6 +327,9 @@ def fit(report=True):
             print(f"  {s} を外す:", summary(judge_all(rows, w2)))
     saved = json.loads(B.LEARNED.read_text()) if B.LEARNED.exists() else {}
     saved.setdefault("belief", {})["w"] = {s: round(float(v), 3) for s, v in zip(B.SOURCES, w)}
+    if confirm is not None:
+        saved["belief"]["confirm"] = confirm
+        print(f"確定のしきい値: {confirm} (確定の正解率 {TARGET:.0%} 以上を満たす、いちばん低い値)")
     B.LEARNED.write_text(json.dumps(saved, indent=1, ensure_ascii=False) + "\n")
     print("learned.json に書きました")
 
