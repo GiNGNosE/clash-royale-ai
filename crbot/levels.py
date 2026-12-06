@@ -102,35 +102,76 @@ def read(full_frame, x, y, side="enemy"):
     return value if 2 <= value <= MAX_LEVEL else None     # 「1」は白い地面の誤読がほとんどなので読めなかった扱い
 
 
-BAR_X0, BAR_X1 = 15, 80     # 体力ゲージが出る範囲: レベル表示の中心から右へこの px
+BAR_X0 = 15                 # 体力ゲージの左端: レベル表示の中心から右へこの px
+BAR_SCAN = 150               # ゲージを探す範囲 (px)。実測の長さは 60 前後 (小さいコマ)・92 前後・112 前後 (大きいコマや建物)
+BAR_MIN, BAR_MAX = 40, 135   # ゲージとみなす長さの範囲 (px)。これより長く続くものは、背景の赤い壁や絨毯
+BAR_THICK = 22               # ゲージの太さの上限 (px、実測 9〜17)。これより太い色のかたまりはゲージではない
+BADGE_HALF = 14              # レベル表示の四角の、中心から左端までの px
 HEAL_SLACK = 0.15            # 読んだ体力が前よりこれ以上増えていたら、読み違いとして前の値を保つ (回復はほとんど無い)
-BAR_MIN = 40                 # ゲージとみなす最小の長さ (px)。これより短いものは別の物
 
 
-def read_hp(full_frame, x, y, side="enemy"):
-    """レベル表示の中心 (x, y) の右に出る体力ゲージを読んで、残り体力の割合 (0〜1) を返す。
-    ゲージは傷ついたユニットにだけ出る (満タンのときは出ない)。ゲージが見つからなければ None。"""
-    if y < 3 or x + BAR_X1 >= full_frame.shape[1]:
-        return None
-    rows = full_frame[y - 2:y + 3, x + BAR_X0:x + BAR_X1].astype(np.int16)
-    r, g, b = rows[..., 0], rows[..., 1], rows[..., 2]
+def _bar_colours(px, side):
+    """画素が、体力ゲージの「残っている分」「減った分」の色かどうか。"""
+    r, g, b = px[..., 0], px[..., 1], px[..., 2]
     if side == "enemy":      # 残っている分は赤〜ピンク (殴られた瞬間は明るく光る)、減った分は暗い赤紫
-        full = (r > 170) & (g < 125) & (b > 55) & (r - g > 80)
-        empty = (r > 65) & (r < 130) & (g < 65) & (b > 40) & (b < 100)
-    else:                    # 自分のユニットは水色と暗い青
-        full = (b > 190) & (r < 150) & (g > 140)
-        empty = (b > 60) & (b < 150) & (r < 80) & (g < 100)
+        return (r > 170) & (g < 125) & (b > 55) & (r - g > 80), (r > 65) & (r < 130) & (g < 65) & (b > 40) & (b < 100)
+    return (b > 190) & (r < 150) & (g > 140), (b > 60) & (b < 150) & (r < 80) & (g < 100)     # 自分のユニットは水色と暗い青
+
+
+def _bar(full_frame, x, y, side):
+    """レベル表示の中心 (x, y) の右に続く体力ゲージ。(長さ px, 残っている分の列, 減った分の列) を返す。無ければ None。"""
+    if y < BAR_THICK or y + BAR_THICK >= full_frame.shape[0] or x + BAR_X0 + BAR_MIN >= full_frame.shape[1]:
+        return None
+    rows = full_frame[y - 2:y + 3, x + BAR_X0:x + BAR_X0 + BAR_SCAN].astype(np.int16)
+    full, empty = _bar_colours(rows, side)
     full, empty = full.sum(0) >= 3, empty.sum(0) >= 3            # 縦 5 px のうち 3 px 以上がその色の列
+    white = (rows.min(axis=2) > 200).sum(0) >= 3                 # 殴られた瞬間、減った分が白く光る
     bar = full | empty
     end = 0
     for i, on in enumerate(bar):                                   # 左から、ゲージの色が続いているところまで (2 px までの切れ目は許す)
         if on:
             end = i + 1
-        elif i - end >= 3:
+        elif i - end >= 3 and not white[i]:
             break
-    if end < BAR_MIN or not empty[:end].any():
-        return None          # ゲージが無い、または減った部分が見えない (満タンか、ゲージではない)
-    return float(full[:end].sum()) / max(int(full[:end].sum() + empty[:end].sum()), 1)
+    if not BAR_MIN <= end <= BAR_MAX:
+        return None
+    # 太さ: ゲージの真ん中の列で、上下に同じ色がどこまで続くか。太ければ背景の色 (赤い壁など) で、ゲージではない
+    mid = x + BAR_X0 + end // 2
+    col = full_frame[y - BAR_THICK:y + BAR_THICK + 1, mid:mid + 1].astype(np.int16)
+    f, e = _bar_colours(col, side)
+    on = (f | e)[:, 0]
+    top = bottom = BAR_THICK
+    while top > 0 and on[top - 1]:
+        top -= 1
+    while bottom < 2 * BAR_THICK and on[bottom + 1]:
+        bottom += 1
+    if on[BAR_THICK] and bottom - top + 1 > BAR_THICK:
+        return None
+    return end, full[:end], empty[:end]
+
+
+def bar_length(full_frame, x, y, side="enemy"):
+    """レベル表示の中心 (x, y) の右に出ている体力ゲージの長さ (px)。出ていなければ 0。"""
+    found = _bar(full_frame, x, y, side)
+    return found[0] if found else 0
+
+
+def body_x(x, bar):
+    """ユニット本体の中心の x。レベル表示と体力ゲージは「ひと続きの表示」として本体の真上に中央ぞろえで出るので、
+    ゲージが出ている間は、レベル表示そのものは本体の中心より左に寄っている (ゲージの長さの半分だけ)。"""
+    return x + (bar + BAR_X0 - BADGE_HALF) // 2 if bar else x
+
+
+def read_hp(full_frame, x, y, side="enemy"):
+    """レベル表示の中心 (x, y) の右に出る体力ゲージを読んで、残り体力の割合 (0〜1) を返す。
+    ゲージは傷ついたユニットにだけ出る (満タンのときは出ない)。ゲージが見つからなければ None。"""
+    found = _bar(full_frame, x, y, side)
+    if found is None:
+        return None
+    _, full, empty = found
+    if not empty.any():
+        return None          # 減った部分が見えない (満タン)
+    return float(full.sum()) / max(int(full.sum() + empty.sum()), 1)
 
 
 class LevelVotes:

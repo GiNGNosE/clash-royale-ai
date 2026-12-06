@@ -20,7 +20,7 @@ from .menu import wait_result
 from .state import read_elixir
 from . import barrel, belief, learning, levels, menu, planner, scout, squads, tactics, world
 from .towers import TowerTracker
-from .units import Background, EnemyTracker, classify_many, find_units, unit_crop
+from .units import CLASSES, Background, EnemyTracker, classify_many, classify_probs, find_units, unit_crop
 
 BATTLE_END_SEC = 4.0              # これだけ対戦画面が見えなければ終了とみなす
 CONFIRM_SEC = 0.5                 # 出した後、エリクサーが減るのを待つ時間
@@ -223,6 +223,8 @@ def run(cap, ctl, log=print, match_log=None):
         snaps, next_snap = Snapshots(SNAP_DIR, match_log.path.stem if match_log else time.strftime("%Y%m%d-%H%M%S")), 0.0
     barrels = barrel.BarrelWatch()                      # 飛んでくる樽ゴブを見つけて、着地点に現れるゴブリンを先に知らせる
     unknown_units = scout.Scout()                       # 見分けられない敵の写真と動きを記録する
+    match_name = match_log.path.stem if match_log else time.strftime("%Y%m%d-%H%M%S")
+    looks = scout.Looks(match_name)                     # 種類が確定するまでの切り出しを、細かい間隔で残す (学習の材料)
     unknown_since, unknown_saved = {}, set()    # 手札の、見分けられないスロット
     frame_dir, next_frame = None, 0.0
     if FRAME_DIR:
@@ -275,18 +277,29 @@ def run(cap, ctl, log=print, match_log=None):
         full = cap.full_frame()
         laps.lap("画面を取り込む")
         background.update(now, full, last_units)
-        units = last_units = find_units(full, background, settled=enemy_tracker.rested(now, beliefs.frozen_ids(enemy_squads)))
-        laps.lap("ユニットを探して見た目を判定")
+        units = last_units = find_units(full, None, classify=False)
+        laps.lap("ユニットを探す")
         if frame_dir and now >= next_frame:
             next_frame = now + FRAME_EVERY_SEC
             from PIL import Image
             Image.fromarray(full).save(frame_dir / f"{now - start:06.1f}.jpg", quality=90)
-        enemies = enemy_tracker.update(now, [u for u in units if u["side"] == "enemy"],
-                                       others=[u for u in units if u["side"] == "own"])
+        # 敵: まず追跡だけ行い、種類がまだ確定していない個体だけ、見た目を判定する (確定した個体には計算を使わない)
+        enemies = enemy_tracker.associate(now, [u for u in units if u["side"] == "enemy"],
+                                          others=[u for u in units if u["side"] == "own"])
+        look = [u for u in enemies if beliefs.wants_look(now, u, enemy_tracker, enemy_squads)]
+        pairs = [(unit_crop(full, u["bx"], u["y"]), background.crop(u["bx"], u["y"])) for u in look]
+        tau = belief.params()["tau"]
+        for u, pair, probs in zip(look, pairs, classify_probs(pairs)):
+            if probs is not None:
+                enemy_tracker.observe_look(now, u, probs, tau)
+                u["raw_type"] = CLASSES[int(probs.argmax())]
+                looks.add(now - start, u["id"], pair)
+        laps.lap("見た目を判定 (未確定の個体だけ)")
         enemy_levels.update(full, enemies)
         enemy_squads.update(now, enemies, enemy_tracker)
         beliefs.update(now, enemies, enemy_tracker, enemy_squads, enemy_levels)
-        laps.lap("追跡・レベル・組・手がかりの掛け合わせ")
+        enemies = [u for u in enemies if u.get("type") != "none"]      # 「コマではない」(アリーナの飾りなど) は、ここで外す
+        laps.lap("追跡・レベル・組・証拠の足し合わせ")
         # タワーの体力: いま変わりうるタワーは毎回読む (続く 2 枚の画面で同じ値なら採用される)。それ以外は 0.5 秒おき
         before_hp = dict(towers.hp)
         towers.update(full, now, _hot_towers(enemies, own.on_field(now), bool(pending_spells)))
@@ -341,7 +354,7 @@ def run(cap, ctl, log=print, match_log=None):
         mine = [u for u in units if u["side"] == "own"]
         own_tracker.update(now, mine)
         look = mine if own.world is None else board.unsettled(mine)
-        for u, sc in zip(look, classify_many([(unit_crop(full, u["x"], u["y"]), background.crop(u["x"], u["y"])) for u in look])):
+        for u, sc in zip(look, classify_many([(unit_crop(full, u["bx"], u["y"]), background.crop(u["bx"], u["y"])) for u in look])):
             u["scores"] = {k: round(v, 2) for k, v in sorted(sc.items(), key=lambda kv: -kv[1])[:3]}    # 見た目の判定 (出したカードとの照合に使う)
         for u in mine:
             hp = levels.read_hp(full, u["x"], u["y"], "own")
@@ -444,6 +457,7 @@ def run(cap, ctl, log=print, match_log=None):
                                  cost=tactics.CARDS[name]["cost"])
             log(f"         {name} -> ({col},{row})  elixir {before} -> {after}{'' if ok else '  (出せなかった)'}")
         time.sleep(0.15)        # 手札の入れ替わりが画面に出るまで待つ
+    looks.finish(beliefs, start)
     found = unknown_units.finish()
     if found:
         print(found, flush=True)     # 見分けられないコマがいた。写真を見て tools/unit_samples.py で名前を付ける

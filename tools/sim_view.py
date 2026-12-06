@@ -70,7 +70,8 @@ def record_scene(sc, name, opponent=None):
 
 
 def render(scenarios):
-    data = {"scenarios": scenarios, "names": NAMES, "cols": arena_sim.COLS, "rows": arena_sim.ROWS,
+    from crbot import belief
+    data = {"scenarios": scenarios, "names": NAMES, "kinds": sorted(belief.TYPES, key=lambda k: NAMES.get(k, (0, k))[1]), "cols": arena_sim.COLS, "rows": arena_sim.ROWS,
             "river": [arena_sim.RIVER_TOP, arena_sim.RIVER_BOTTOM], "bridges": list(arena_sim.BRIDGE_X),
             "bridge_half": arena_sim.BRIDGE_HALF}
     blob = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
@@ -128,6 +129,7 @@ PAGE = r"""<!doctype html>
   #log div { padding:1px 0; border-bottom:1px dotted var(--line); }
   #log .t { color:var(--sub); display:inline-block; width:4.2em; }
   #log .marks { display:block; margin:0 0 4px 4.2em; }
+  #log .marks select { font-size:11px; max-width:22em; }
   #log .marks button { font-size:11px; padding:1px 6px; margin-right:4px; border:1px solid var(--line); background:var(--panel); border-radius:10px; cursor:pointer; color:var(--sub); }
   #log .marks button.on { color:#fff; border-color:transparent; }
   #log .marks button.on.good { background:var(--accent); }
@@ -460,8 +462,9 @@ function panel(snap) {
 // 自分の手への評価: 良い手で理由も正しい / 良い手だが理由が違う / 悪い手。付けた評価は下の欄に 1 行ずつ出るので、コピーして渡す
 const MARKS = [["good+", "良い手・理由も正しい"], ["good", "良い手だが理由が違う"], ["bad", "悪い手"]];
 const marks = {};
+const KINDS = DATA.kinds || [];        // 敵の種類の訂正に選べる種類 (識別器が見分けられる種類)
 function mark(k, m) {
-  if (marks[k] === m) delete marks[k]; else marks[k] = m;
+  if (marks[k] === m || m === "") delete marks[k]; else marks[k] = m;
   $("marks").value = Object.keys(marks).map(x => x + " " + marks[x]).join("\n");
   logCount = -1; draw();
 }
@@ -470,6 +473,8 @@ function eventText(e) {
   const who = "<span class='" + e.side + "'>" + sideName(e.side) + "</span>", tm = "<span class='t'>" + e.t.toFixed(1) + " 秒</span>";
   if (e.type === "deploy") return tm + who + "が " + fullName(e.name) + (e.count > 1 ? " " + e.count + " 体" : "") + (e.level ? " (レベル " + e.level + ")" : "") + " を 列 " + e.col + "・行 " + e.row + " に出した"
     + (e.why ? "<span class='why'>理由 [" + esc(e.tactic || "") + "]: " + esc(e.why) + "</span>" : "")
+    + (e.fix ? "<span class='marks'><select onchange=\"mark('" + e.fix + "', this.value)\"><option value=''>種類が違うときは、正しい種類を選ぶ</option>"
+        + KINDS.map(k => "<option value='" + k + "'" + (marks[e.fix] === k ? " selected" : "") + ">" + (k === "none" ? "コマではない" : fullName(k)) + "</option>").join("") + "</select></span>" : "")
     + (e.k ? "<span class='marks'>" + MARKS.map(m => "<button class='" + (marks[e.k] === m[0] ? "on " + (m[0] === "bad" ? "bad" : "good") : "") + "' onclick=\"mark('" + e.k + "','" + m[0] + "')\">" + m[1] + "</button>").join("") + "</span>" : "");
   if (e.type === "tower_down") return tm + "<b>" + fullName(e.name) + "が壊れた</b>";
   const why = e.cause === "lifetime" ? "寿命で消えた" : e.cause === "kamikaze" ? "攻撃して消えた" : "倒れた";

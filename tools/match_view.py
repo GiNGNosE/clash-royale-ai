@@ -316,9 +316,11 @@ def observed(log):
     # 相手が出したカード: 同じ種類の敵が、ほぼ同時に、近くにまとまって現れたら 1 枚ぶんとして数える。
     # bot に見えるのはレベルの表示が出てから (置かれて 1 秒ほど後) なので、時刻はそのぶん遅れる。呪文は見えないので出ない
     for g in _group_sightings(sightings):
+        col, row = sum(u["x"] for u in g) / len(g), sum(u["y"] for u in g) / len(g)
         events.append({"t": round(g[0]["t"] + START_OFFSET, 2), "type": "deploy", "side": "enemy", "name": g[0]["name"],
-                       "count": len(g), "level": max((u["level"] for u in g), default=0),
-                       "col": int(sum(u["x"] for u in g) / len(g)), "row": int(sum(u["y"] for u in g) / len(g))})
+                       "count": len(g), "level": max((u["level"] for u in g), default=0), "col": int(col), "row": int(row),
+                       # 種類を訂正するときの名札 (試合・見えた時刻・場所)。tools/feedback.py が、判定の重みの学習に回す
+                       "fix": f"fix:{Path(log).stem}@{g[0]['t']:.2f}({col:.1f},{row:.1f})"})
     events.sort(key=lambda e: e["t"])
     end = rows[-1] if rows[-1]["type"] == "end" else {}
     seen = sorted({V.NAMES.get(meta[k]["name"], (0, meta[k]["name"]))[1] + (f" (レベル {meta[k]['level']})" if meta[k]["level"] else "")

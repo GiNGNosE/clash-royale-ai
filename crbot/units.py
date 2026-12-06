@@ -156,7 +156,8 @@ def pixel_to_pos(x, y):
 
 
 def unit_crop(full_frame, x, y):
-    """レベル表示の中心 (x, y) の真下、ユニット本体が写る範囲を切り出す。画面からはみ出すなら None。"""
+    """ユニット本体が写る範囲を切り出す。x は本体の中心 (find_units の "bx")、y はレベル表示の中心。
+    画面からはみ出すなら None。"""
     x0, y0 = x - CROP_W // 2, y + 12
     if x0 < 0 or y0 < 0 or x0 + CROP_W > full_frame.shape[1] or y0 + CROP_H > full_frame.shape[0]:
         return None
@@ -199,7 +200,8 @@ class Background:
             self.image = snap
         else:
             for u in units:         # ユニットの周りは、今の背景のままにする
-                x0, x1 = (u["x"] - CROP_W // 2 - self.MARGIN) // 2, (u["x"] + CROP_W // 2 + self.MARGIN) // 2
+                bx = u.get("bx", u["x"])
+                x0, x1 = (bx - CROP_W // 2 - self.MARGIN) // 2, (bx + CROP_W // 2 + self.MARGIN) // 2
                 y0, y1 = (u["y"] - BOX_H - ARENA_Y0) // 2, (u["y"] + 12 + CROP_H + self.MARGIN - ARENA_Y0) // 2
                 x0, y0 = max(x0, 0), max(y0, 0)
                 snap[y0:y1, x0:x1] = self.image[y0:y1, x0:x1]
@@ -267,6 +269,7 @@ def _load_prototypes():
 _PROTO_F, _PROTO_L = _load_prototypes()
 
 
+LOOK_FLOOR = 0.02      # 識別器がその種類に 0 を付けても、これだけは残す (1 枚の見間違いで、その種類が消えないように)
 CNN_MIN = 0.35         # 形の識別器の一番高い確からしさがこれ未満なら「分からない」(unknown) とする
 NONE_MIN = 0.6         # 「コマではない」の確からしさがこれ以上なら、検出そのものを捨てる
 
@@ -292,6 +295,7 @@ def _load_net():
 
 
 _NET, _NET_CLASSES = _load_net()
+CLASSES = list(_NET_CLASSES)        # 識別器が答える種類の並び ("none" = コマではない、を含む)
 
 
 def classify_many(pairs):
@@ -320,6 +324,24 @@ def classify_many(pairs):
         else:
             total = sum(scores.values())
             out[i] = {k: v / total for k, v in scores.items()}
+    return out
+
+
+def classify_probs(pairs):
+    """[(切り出し, 背景), ...] をまとめて判定して、識別器の生の出力 (種類 CLASSES の順の確からしさ、合計 1) を返す。
+    切り出しや背景が無いもの、識別器が無いときは None。足切りも「分からない」への丸めもしない: 弱い答えは弱い証拠として、
+    そのまま belief.py が重みを付けて使う。"""
+    out = [None] * len(pairs)
+    ok = [i for i, (c, b) in enumerate(pairs) if c is not None and b is not None]
+    if not ok or _NET is None:
+        return out
+    import torch
+    from .unitnet import to_tensor
+    with torch.no_grad():
+        x = torch.stack([to_tensor(*pairs[i]) for i in ok])
+        probs = torch.stack([torch.softmax(net(x), 1) for net in _NET]).mean(0).numpy()
+    for i, pr in zip(ok, probs):
+        out[i] = pr
     return out
 
 
@@ -355,11 +377,26 @@ KING_BADGE_ROWS = 1
 KING_BADGE_COLS = (7, 11)
 
 
+def place(u, bar):
+    """ユニット u ("x", "y" = レベル表示の中心) の、本体の中心 "bx"・足元のマス "tile"・"pos" を書き込む。
+    bar は体力ゲージの長さ (px、出ていなければ 0)。ゲージが出ている間、レベル表示は本体の中心より左に寄っているので、
+    レベル表示の真下を本体とみなすと、位置が最大 0.8 マス左にずれ、切り出しには本体が半分しか写らない。
+    "bpos" はレベル表示の真下の位置 (ゲージの見落としがあっても続けて追えるよう、追跡が使う)。"""
+    feet_y = u["y"] + BOX_H // 2 + FEET_DY
+    u["bar"] = bar
+    u["bx"] = levels.body_x(u["x"], bar)
+    pos, bpos = pixel_to_pos(u["bx"], feet_y), pixel_to_pos(u["x"], feet_y)
+    u["tile"] = list(pixel_to_tile(u["bx"], feet_y))
+    u["pos"] = [round(pos[0], 2), round(pos[1], 2)]
+    u["bpos"] = [round(bpos[0], 2), round(bpos[1], 2)]
+    return u
+
+
 def find_units(full_frame, background=None, classify=True, settled=()):
     """ユニットの一覧を返す。background (Background) を渡すと敵の種類も判定する。各要素は
     {"side": "enemy" か "own", "type": 種類の名前 (敵のみ判定、自分は "unknown"),
-     "x", "y": レベル表示の中心 (実画面座標), "tile": [col, row] (足元の推定),
-     "pos": [col, row] (足元の推定、小数つき)}。
+     "x", "y": レベル表示の中心 (実画面座標), "bx": 本体の中心の x, "bar": 体力ゲージの長さ (px),
+     "tile": [col, row] (足元の推定), "pos": [col, row] (足元の推定、小数つき)}。
     敵には "_scores" (この 1 枚の見た目だけでの、種類ごとの確からしさ) も付く。
     ここでの "type" は 1 枚の見た目だけの判定。EnemyTracker.update を通すと、追跡した結果で上書きされる。
     """
@@ -371,11 +408,8 @@ def find_units(full_frame, background=None, classify=True, settled=()):
             cx, cy = x + BOX_W // 2, y + BOX_H // 2 + ARENA_Y0
             if score < 0 and levels.read(full_frame, cx, cy, side) is None:
                 continue        # 2 桁の候補は条件がゆるいので、実際に数字が読めたものだけ使う
-            feet_y = cy + BOX_H // 2 + FEET_DY
-            pos = pixel_to_pos(cx, feet_y)
-            u = {"side": side, "type": "unknown", "x": cx, "y": cy,
-                 "tile": list(pixel_to_tile(cx, feet_y)),
-                 "pos": [round(pos[0], 2), round(pos[1], 2)]}
+            u = {"side": side, "type": "unknown", "x": cx, "y": cy}
+            place(u, levels.bar_length(full_frame, cx, cy, side))
             if side == "enemy" and u["tile"][1] <= KING_BADGE_ROWS and KING_BADGE_COLS[0] <= u["tile"][0] <= KING_BADGE_COLS[1]:
                 continue        # 敵キングタワーのレベル表示 (赤い四角) をユニットと見間違えたもの
             if side == "own":
@@ -403,8 +437,8 @@ def find_units(full_frame, background=None, classify=True, settled=()):
             used_s.add(j)
             seen[i]["skip"] = True
     enemies = [u for u in seen if not u.get("skip")]
-    scores = classify_many([(unit_crop(full_frame, u["x"], u["y"]),
-                             background.crop(u["x"], u["y"]) if background else None) for u in enemies])
+    scores = classify_many([(unit_crop(full_frame, u["bx"], u["y"]),
+                             background.crop(u["bx"], u["y"]) if background else None) for u in enemies])
     for u, sc in zip(enemies, scores):
         u["_scores"] = sc
         u["type"] = max(sc, key=sc.get)
@@ -461,7 +495,7 @@ class EnemyTracker:
         """enemies (find_units の敵) を追跡して、種類と速度を書き込んで返す。
         others は自分のユニットなど、敵の判定に写り込みうる他のユニット。"""
         self._associate(now, enemies)
-        boxes = [(u["x"], u["y"]) for u in list(enemies) + list(others)]
+        boxes = [(u.get("bx", u["x"]), u["y"]) for u in list(enemies) + list(others)]
         for u in enemies:
             t = self._tracks[u["id"]]
             if u.pop("skip", False):                      # 種類が確定していて、今回は見た目を判定していない個体
@@ -473,8 +507,7 @@ class EnemyTracker:
             t["looked"] = now
             u["raw_type"] = max(scores, key=scores.get)
             u["age"] = round(now - self._tracks[u["id"]]["born"], 2)     # この個体を見つけてからの秒数
-            overlapped = any(abs(x - u["x"]) < self.OVERLAP_DX and 20 < y - u["y"] < self.OVERLAP_DY
-                             for x, y in boxes)
+            overlapped = self._overlapped(u, boxes)
             weight = self.OVERLAP_WEIGHT if overlapped else 1.0
             for name, score in scores.items():
                 t["votes"][name] = t["votes"].get(name, 0.0) + weight * score
@@ -486,6 +519,41 @@ class EnemyTracker:
         for tid in [tid for tid, t in self._tracks.items() if now - t["seen"] > self.LOST_SEC]:
             del self._tracks[tid]
         return enemies
+
+    def _overlapped(self, u, boxes):
+        """真下に別のユニットが重なっているか (切り出しに、そのユニットが写り込む)。"""
+        bx = u.get("bx", u["x"])
+        return any(abs(x - bx) < self.OVERLAP_DX and 20 < y - u["y"] < self.OVERLAP_DY for x, y in boxes)
+
+    def associate(self, now, enemies, others=()):
+        """追跡だけを行う (見た目の判定はしない): 個体の番号 "id"、見つけてからの秒数 "age"、速度 "vel"、
+        真下に別のユニットが重なっているか "overlapped" を書き込んで返す。種類は belief.py が決める。"""
+        self._associate(now, enemies)
+        boxes = [(u.get("bx", u["x"]), u["y"]) for u in list(enemies) + list(others)]
+        for u in enemies:
+            t = self._tracks[u["id"]]
+            u["age"] = round(now - t["born"], 2)
+            u["overlapped"] = self._overlapped(u, boxes)
+            self._observe_motion(now, t, u)
+        for tid in [tid for tid, t in self._tracks.items() if now - t["seen"] > self.LOST_SEC]:
+            del self._tracks[tid]
+        return enemies
+
+    def observe_look(self, now, u, probs, tau):
+        """個体 u の見た目を 1 回判定した結果 (classify_probs の出力) を、証拠として足す。
+        証拠は「その種類なら、この見た目になる確からしさ」の対数の合計。強く言い切った 1 枚は大きく、迷った 1 枚は
+        ほとんど動かさない (足切りや多数決はしない)。
+        続けて見た画面はほとんど同じ絵なので、前に見てからの時間が短いほど軽く数える (tau 秒あけば 1 枚ぶん)。
+        真下に別のユニットが重なっているときの判定は、別の束 ("look_ov") に分けておく (重みは belief.py が別に持つ)。"""
+        t = self._tracks[u["id"]]
+        w = 1.0 if not t["looks"] else min(1.0, (now - t.get("looked", now)) / max(tau, 1e-6))
+        t["looked"] = now
+        t["looks"] += 1
+        key = "look_ov" if u.get("overlapped") else "look"
+        add = w * np.log(np.maximum(probs, LOOK_FLOOR))
+        t["ev"][key] = add if key not in t["ev"] else t["ev"][key] + add
+        t["evw"][key] = t["evw"].get(key, 0.0) + w
+        t["last"] = probs
 
     def rested(self, now, frozen=()):
         """今回は見た目を判定しなくてよい個体の、今いるはずの場所 [(col, row), ...]。
@@ -503,8 +571,14 @@ class EnemyTracker:
         for i, u in enumerate(enemies):
             for tid, t in self._tracks.items():
                 dt = max(now - t["seen"], 0.02)
-                px, py = t["pos"][0] + t["vel"][0] * dt, t["pos"][1] + t["vel"][1] * dt   # 今いるはずの位置
-                d = ((u["pos"][0] - px) ** 2 + (u["pos"][1] - py) ** 2) ** 0.5
+                mx, my = t["vel"][0] * dt, t["vel"][1] * dt                               # この間に動いたはずの量
+                d = ((u["pos"][0] - t["pos"][0] - mx) ** 2 + (u["pos"][1] - t["pos"][1] - my) ** 2) ** 0.5
+                # 体力ゲージが出た瞬間・見落とした瞬間は、本体の位置かレベル表示の位置のどちらかが飛ぶ。
+                # もう一方は続いているので、近いほうで対応づける
+                if "bpos" in u and "bpos" in t:
+                    db = ((u["bpos"][0] - t["bpos"][0] - mx) ** 2 + (u["bpos"][1] - t["bpos"][1] - my) ** 2) ** 0.5
+                    u.setdefault("_db", {})[tid] = db
+                    d = min(d, db)
                 if d <= self.MAX_SPEED * dt + self.MATCH_SLACK:
                     pairs.append((d, i, tid))
         used_u, used_t = set(), set()
@@ -514,13 +588,26 @@ class EnemyTracker:
             used_u.add(i)
             used_t.add(tid)
             enemies[i]["id"] = tid
+            self._keep_bar(enemies[i], self._tracks[tid], enemies[i].pop("_db", {}).get(tid))
         for i, u in enumerate(enemies):
+            u.pop("_db", None)
             if i not in used_u:
                 u["id"] = self._next_id
                 self._tracks[u["id"]] = {"born": now, "seen": now, "pos": list(u["pos"]), "vel": [0.0, 0.0],
                                          "start": list(u["pos"]), "moved": 0.0, "history": [],
-                                         "votes": {}, "speeds": [], "river": 0}
+                                         "votes": {}, "speeds": [], "river": 0, "bar": u.get("bar", 0),
+                                         "ev": {}, "evw": {}, "looks": 0}
                 self._next_id += 1
+
+    def _keep_bar(self, u, t, badge_jump):
+        """体力ゲージを 1 枚だけ見落とした画面 (殴られて白く光った、他の表示が重なった) で、位置が飛ばないようにする。
+        ゲージは一度出たら消えない (回復で満タンに戻るとき以外)。前の画面でゲージが出ていて、レベル表示が同じ場所に
+        あるのにゲージが読めなかったなら、ゲージは出たままとみなして、覚えてある長さで本体の位置を出す。"""
+        if "bar" not in u:
+            return
+        if not u["bar"] and t.get("bar") and badge_jump is not None and badge_jump <= self.MATCH_SLACK / 2:
+            place(u, t["bar"])
+        t["bar"] = u["bar"]
 
     def _observe_motion(self, now, t, u):
         pos = u["pos"]
@@ -544,6 +631,8 @@ class EnemyTracker:
         t["history"] = [(when, p) for when, p in t["history"] if now - when <= 2 * self.WINDOW + 0.5]
         t["history"].append((now, list(pos)))
         t["pos"], t["seen"] = list(pos), now
+        if "bpos" in u:
+            t["bpos"] = list(u["bpos"])
 
     def _ranked(self, t, now):
         """個体の種類の候補を、確からしい順に [(種類, 点数), ...] で返す。"""

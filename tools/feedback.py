@@ -51,8 +51,12 @@ def _decision(stem, t, card):
 
 def add(lines):
     labels = pickle.load(open(STORE, "rb")) if STORE.exists() else {}
+    fixes = []
     for line in lines:
         key, mark = line.split()
+        if key.startswith("fix:"):                 # 敵の種類の訂正: 判定の重みの学習 (tools/fit_belief.py) に回す
+            fixes.append(f"{key[4:]}:{mark}")
+            continue
         if mark not in TRUST_STEP:
             print(f"分からない評価: {line}")
             continue
@@ -69,6 +73,10 @@ def add(lines):
         labels[key] = {"mark": mark, "tactic": decision["tactic"], "plays": plays, "ctx": pickle.dumps(ctx) if ctx is not None else None}
     STORE.parent.mkdir(exist_ok=True)
     pickle.dump(labels, open(STORE, "wb"))
+    if fixes:
+        from tools import fit_belief
+        fit_belief.truth(fixes)
+        fit_belief.fit(report=False)
     return labels
 
 

@@ -70,7 +70,7 @@ def watch(out, seconds, deck=None, cap=None):
                                  others=[u for u in units if u["side"] == "own"])
         levels.update(full, enemies)
         for u in enemies:
-            crop, bg = unit_crop(full, u["x"], u["y"]), background.crop(u["x"], u["y"])
+            crop, bg = unit_crop(full, u.get("bx", u["x"]), u["y"]), background.crop(u.get("bx", u["x"]), u["y"])
             if crop is None or bg is None:
                 continue
             t = tracks.setdefault(u["id"], {"born": now - u.get("age", 0.0), "t": [], "x": [], "pos": [], "level": None})

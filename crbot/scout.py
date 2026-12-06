@@ -62,8 +62,8 @@ class Scout:
             if vel:
                 t["speed"].append(float((vel[0] ** 2 + vel[1] ** 2) ** 0.5))
             if t["seen"] in SHOT_AT:
-                crop = unit_crop(full_frame, u["x"], u["y"])
-                bg = background.crop(u["x"], u["y"]) if background else None
+                crop = unit_crop(full_frame, u.get("bx", u["x"]), u["y"])
+                bg = background.crop(u.get("bx", u["x"]), u["y"]) if background else None
                 if crop is None or bg is None:
                     continue
                 self.folder.mkdir(parents=True, exist_ok=True)
@@ -82,8 +82,8 @@ class Scout:
         first = self.first.get(i)
         if first is None:
             if n == AUDIT_AT:
-                crop = unit_crop(full_frame, u["x"], u["y"])
-                bg = background.crop(u["x"], u["y"]) if background else None
+                crop = unit_crop(full_frame, u.get("bx", u["x"]), u["y"])
+                bg = background.crop(u.get("bx", u["x"]), u["y"]) if background else None
                 if crop is not None and bg is not None:
                     self.first[i] = (kind, np.hstack([crop, bg]))
         elif first[0] != kind and first[1] is not None and self.changed < CHANGED_PER_MATCH:
@@ -94,8 +94,8 @@ class Scout:
             self.changed += 1
         if n != AUDIT_AT or self.audited.get(kind, 0) >= AUDIT_PER_TYPE:
             return
-        crop = unit_crop(full_frame, u["x"], u["y"])
-        bg = background.crop(u["x"], u["y"]) if background else None
+        crop = unit_crop(full_frame, u.get("bx", u["x"]), u["y"])
+        bg = background.crop(u.get("bx", u["x"]), u["y"]) if background else None
         if crop is None or bg is None:
             return
         folder = AUDIT_FOLDER / self.folder.name
@@ -152,3 +152,75 @@ class Scout:
         (self.folder / "summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
         total = sum(g["count"] for g in summary)
         return "\n".join([f"見分けられないコマを検知しました: {len(summary)} グループ ({total} 体)。写真は {self.folder}/"] + lines)
+
+
+LOOKS_FOLDER = Path("looks")
+BELIEF_FOLDER = Path("snaps")
+
+
+class Looks:
+    """種類がまだ確定していない個体の切り出しを、細かい間隔で残す (looks/<試合>/<個体の番号>_<秒>.png)。
+
+    判定器が迷っている画面こそ、識別器の見本として足りていない画面。画面まるごとの保存 (1 秒に 1 枚) では 1 体あたり
+    10 枚ほどしか取れないが、確定するまでの間だけ切り出しを残せば、何倍も集まる。確定した個体はもう残さない。
+    同じ材料から、証拠の重み (belief.py) も学習する (tools/fit_belief.py)。
+    保存は別スレッドで行う (判断の周回を止めない)。"""
+
+    GAP = 0.1            # 同じ個体を残す間隔 (秒)。これより短い間隔の画面は、ほとんど同じ絵
+    PER_TRACK = 80       # 1 体につき残す枚数の上限
+    PER_MATCH = 6000     # 1 試合で残す枚数の上限
+
+    def __init__(self, match):
+        import queue
+        import threading
+        self.folder = LOOKS_FOLDER / match
+        self.match = match
+        self._last, self._count, self._total = {}, {}, 0
+        self._queue = queue.Queue()
+        self._thread = threading.Thread(target=self._work, daemon=True)
+        self._thread.start()
+
+    def add(self, t, uid, pair):
+        crop, bg = pair
+        if crop is None or bg is None or self._total >= self.PER_MATCH:
+            return
+        if t - self._last.get(uid, -9.0) < self.GAP or self._count.get(uid, 0) >= self.PER_TRACK:
+            return
+        self._last[uid] = t
+        self._count[uid] = self._count.get(uid, 0) + 1
+        self._total += 1
+        self._queue.put((self.folder / f"{uid:04d}_{t:07.2f}.png", np.hstack([crop, bg])))
+
+    def _work(self):
+        while True:
+            item = self._queue.get()
+            if item is None:
+                return
+            path, image = item
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                Image.fromarray(image).save(path)
+            except OSError:
+                pass
+
+    def finish(self, beliefs, start):
+        """試合の終わりに呼ぶ: 書き残しを片付け、組ごとの記録 (現れた時刻、bot の答え、途中の証拠) を残す。
+        正解が分かったとき (ビューアの訂正、名前付け) に、この記録から重みを学習する。"""
+        import pickle
+        self._queue.put(None)
+        self._thread.join(timeout=10.0)
+        records = []
+        for sid, rec in beliefs.records.items():
+            r = dict(rec)
+            r["squad"], r["ids"], r["t"] = sid, list(rec["ids"]), round(rec["t"] - start, 2)
+            records.append(r)
+        if not records:
+            return
+        BELIEF_FOLDER.mkdir(exist_ok=True)
+        with open(BELIEF_FOLDER / f"{self.match}.belief.pkl", "wb") as f:
+            pickle.dump({"match": self.match, "types": list(__import__("crbot.belief", fromlist=["TYPES"]).TYPES),
+                         "records": records}, f)
+        if self.folder.exists():
+            (self.folder / "tracks.json").write_text(json.dumps(
+                [{"squad": r["squad"], "ids": r["ids"], "t": r["t"], "pos": r["pos"], "final": r["final"],
+                  "frozen_at": r.get("frozen_at")} for r in records], ensure_ascii=False) + "\n")
