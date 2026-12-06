@@ -210,7 +210,7 @@ class Looks:
         self._queue.put(None)
         self._thread.join(timeout=10.0)
         records = []
-        for sid, rec in beliefs.records.items():
+        for sid, rec in getattr(beliefs, "records", {}).items():
             r = dict(rec)
             r["squad"], r["ids"], r["t"] = sid, list(rec["ids"]), round(rec["t"] - start, 2)
             records.append(r)
@@ -218,7 +218,7 @@ class Looks:
             return
         BELIEF_FOLDER.mkdir(exist_ok=True)
         with open(BELIEF_FOLDER / f"{self.match}.belief.pkl", "wb") as f:
-            pickle.dump({"match": self.match, "types": list(__import__("crbot.belief", fromlist=["TYPES"]).TYPES),
+            pickle.dump({"match": self.match, "types": list(__import__("crbot.belief_new", fromlist=["TYPES"]).TYPES),
                          "records": records}, f)
         if self.folder.exists():
             (self.folder / "tracks.json").write_text(json.dumps(

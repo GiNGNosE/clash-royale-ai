@@ -15,7 +15,7 @@ import json
 
 import numpy as np
 
-from crbot import belief as B
+from crbot import belief_new as B
 
 
 def events():

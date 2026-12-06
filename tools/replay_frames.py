@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from crbot import belief, levels, squads
+from crbot import belief_new as belief, levels, squads_new as squads
 from crbot.units import CLASSES, Background, EnemyTracker, classify_probs, find_units, unit_crop
 
 

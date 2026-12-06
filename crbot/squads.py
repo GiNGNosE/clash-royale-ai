@@ -1,4 +1,4 @@
-"""同じカードから同時に出た敵を 1 つの組として扱う (組の全員が同じ種類。種類そのものは belief.py が決める)。
+"""同じカードから同時に出た敵を 1 つの組として扱い、組の全員を同じ種類に決める。
 
 密集した群れは 1 体ずつの見た目では見分けにくい (重なり、エフェクト)。一方、ゲームの決まりから分かることがある:
 - 1 枚のカードから出たユニットは、同じ瞬間に現れ、レベルが同じで、種類も同じ
@@ -61,12 +61,6 @@ def min_group(kind):
     return least.get(A.CARDS[card][1], 1) if card in A.CARDS else 1
 
 
-def is_card(kind):
-    """種類 kind が、カードとして手札から出せるものか (小屋や、倒れたユニットからしか出ない兵は False)。"""
-    _, _, A = _rules()
-    return A.ALIASES.get(kind, kind) in A.CARDS
-
-
 def spawners(kind):
     """種類 kind を 1 体ずつ出しうる元の種類 (建物や、倒れると出すユニット) の名前の集まり。"""
     _, source, A = _rules()
@@ -85,7 +79,7 @@ class Squads:
         self._next = 1
 
     def update(self, now, enemies, tracker):
-        """enemies (追跡とレベル読み取りを済ませた敵) を組に分ける。種類は決めない (belief.py が、組ごとに決める)。"""
+        """enemies (追跡とレベル読み取りを済ませた敵) の "type" を、組でそろえた種類に書き換える。"""
         for u in enemies:
             i = u.get("id")
             if i is None or i in self._born:
@@ -97,26 +91,51 @@ class Squads:
             if u.get("level") is not None:
                 self._level[i] = u["level"]
             track = tracker._tracks.get(i)
-            if track:                             # 追跡が切れたあとも組の判定に使えるよう、見た目の証拠を写しておく
-                self._votes[i] = (dict(track.get("ev") or {}), dict(track.get("evw") or {}))
+            if track:                             # 追跡が切れたあとも組の判定に使えるよう、判定を写しておく
+                self._votes[i] = dict(track["votes"])
+        for squad in self._members.values():
+            # 同時に現れても、レベルが違えば別のカード: レベルごとに分ける (まだ読めていない個体は、一番多いレベルの側へ)
+            parts = {}
+            for i in squad["ids"]:
+                parts.setdefault(self._level.get(i), []).append(i)
+            unread = parts.pop(None, [])
+            if parts:
+                max(parts.values(), key=len).extend(unread)
+            else:
+                parts = {None: unread}
+            for ids in parts.values():
+                size = len(ids)                   # 組の人数は、これまでに見えた延べ数 (倒された分も含む)
+                seen = [i for i in ids if i in live]
+                if not seen or now - squad["t"] < SETTLE_SEC:
+                    continue                      # 出た直後は、まだ仲間が見え切っていないことがある
+                pool = {}
+                for i in ids:
+                    for kind, score in self._votes.get(i, {}).items():
+                        if kind not in IGNORE and self._possible(kind, size):
+                            pool[kind] = pool.get(kind, 0.0) + score
+                if size < MIN_SQUAD:
+                    # 1 体だけの組: いまの判定が「あり得る」ならそのまま。あり得ない (1 体だけのババ、親衛隊など) なら、
+                    # あり得る候補の中でいちばん確からしいものに直す。候補が無ければ「不明」
+                    i = seen[0]
+                    if live[i]["type"] not in IGNORE and not self._possible(live[i]["type"], size):
+                        live[i]["type"] = max(pool, key=pool.get) if pool else "unknown"
+                        live[i]["regrouped"] = True
+                    continue
+                if not pool:
+                    continue
+                kind = max(pool, key=pool.get)
+                for i in seen:
+                    live[i]["type"] = kind
+                    live[i]["squad"] = size
+        for u in live.values():
+            if u["type"] not in IGNORE:
+                self._types.add(u["type"])
         for sid in [s for s, q in self._members.items() if now - q["t"] > 60.0 and not any(i in live for i in q["ids"])]:
             for i in self._members.pop(sid)["ids"]:
                 self._born.pop(i, None)
                 self._squad.pop(i, None)
                 self._level.pop(i, None)
                 self._votes.pop(i, None)
-
-    def split(self, i):
-        """個体 i を、今の組から外して 1 体だけの組にする (同時に近くへ出た、別のカードのユニットだと分かったとき)。"""
-        sid = self._squad.get(i)
-        if sid is None or len(self._members[sid]["ids"]) < 2:
-            return sid
-        old = self._members[sid]
-        old["ids"].remove(i)
-        self._members[self._next] = {"ids": [i], "level": self._level.get(i), "t": old["t"]}
-        self._squad[i] = self._next
-        self._next += 1
-        return self._next - 1
 
     def _possible(self, kind, size):
         """同時に現れた size 体の組が、種類 kind であり得るか (カードの体数の決まりから)。

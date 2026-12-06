@@ -70,7 +70,7 @@ def record_scene(sc, name, opponent=None):
 
 
 def render(scenarios):
-    from crbot import belief
+    from crbot import belief_new as belief
     data = {"scenarios": scenarios, "names": NAMES, "kinds": sorted(belief.TYPES, key=lambda k: NAMES.get(k, (0, k))[1]), "cols": arena_sim.COLS, "rows": arena_sim.ROWS,
             "river": [arena_sim.RIVER_TOP, arena_sim.RIVER_BOTTOM], "bridges": list(arena_sim.BRIDGE_X),
             "bridge_half": arena_sim.BRIDGE_HALF}

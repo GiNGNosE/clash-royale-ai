@@ -277,30 +277,23 @@ def run(cap, ctl, log=print, match_log=None):
         full = cap.full_frame()
         laps.lap("画面を取り込む")
         background.update(now, full, last_units)
-        units = last_units = find_units(full, None, classify=False)
-        laps.lap("ユニットを探す")
+        units = last_units = find_units(full, background, settled=enemy_tracker.rested(now, beliefs.frozen_ids(enemy_squads)))
+        laps.lap("ユニットを探して見た目を判定")
         if frame_dir and now >= next_frame:
             next_frame = now + FRAME_EVERY_SEC
             from PIL import Image
             Image.fromarray(full).save(frame_dir / f"{now - start:06.1f}.jpg", quality=90)
-        # 敵: まず追跡だけ行い、種類がまだ確定していない個体だけ、見た目を判定する (確定した個体には計算を使わない)
-        enemies = enemy_tracker.associate(now, [u for u in units if u["side"] == "enemy"],
-                                          others=[u for u in units if u["side"] == "own"])
-        look = [u for u in enemies if beliefs.wants_look(now, u, enemy_tracker, enemy_squads)]
-        pairs = [(unit_crop(full, u["bx"], u["y"]), background.crop(u["bx"], u["y"])) for u in look]
-        tau = belief.params()["tau"]
-        for u, pair, probs in zip(look, pairs, classify_probs(pairs)):
-            if probs is not None:
-                enemy_tracker.observe_look(now, u, probs, tau)
-                u["raw_type"] = CLASSES[int(probs.argmax())]
-                looks.add(now - start, u["id"], pair)
-        laps.lap("見た目を判定 (未確定の個体だけ)")
+        enemies = enemy_tracker.update(now, [u for u in units if u["side"] == "enemy"],
+                                       others=[u for u in units if u["side"] == "own"])
         enemy_levels.update(full, enemies)
         enemy_squads.update(now, enemies, enemy_tracker)
         beliefs.update(now, enemies, enemy_tracker, enemy_squads, enemy_levels)
-        enemies = [u for u in enemies if u.get("type") != "none"]      # 「コマではない」(アリーナの飾りなど) は、ここで外す
-        units = [u for u in units if u.get("type") != "none"]          # 記録 (ログ・ビューア) にも載せない
-        laps.lap("追跡・レベル・組・証拠の足し合わせ")
+        # 種類がまだ確定していない個体の切り出しを、細かい間隔で残す (識別器の見本と、判定の検証の材料)
+        settled_ids = beliefs.frozen_ids(enemy_squads)
+        for u in enemies:
+            if u.get("id") not in settled_ids:
+                looks.add(now - start, u["id"], (unit_crop(full, u["bx"], u["y"]), background.crop(u["bx"], u["y"])))
+        laps.lap("追跡・レベル・組・手がかりの掛け合わせ")
         # タワーの体力: いま変わりうるタワーは毎回読む (続く 2 枚の画面で同じ値なら採用される)。それ以外は 0.5 秒おき
         before_hp = dict(towers.hp)
         towers.update(full, now, _hot_towers(enemies, own.on_field(now), bool(pending_spells)))

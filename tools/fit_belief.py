@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
-from crbot import belief as B
+from crbot import belief_new as B
 
 TRUTH = Path("feedback/unit_truth.json")
 SHEETS = Path("feedback/sheets")
