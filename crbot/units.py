@@ -377,6 +377,24 @@ KING_BADGE_ROWS = 1
 KING_BADGE_COLS = (7, 11)
 
 
+CROWN_MIN = 0.12       # タワーの体力表示とみなす、すぐ左の「王冠の金色」の割合の下限。実測: その場所の見間違い 38 件は 0.15〜0.33、
+                       # ふつうの敵ユニット 952 体は中央 0.0・95% が 0.10 以下 (0.12 以上は 43 体。場所の条件と合わせて使う)
+
+
+def _tower_display(full_frame, x, y):
+    """(x, y) の四角が、敵プリンセスタワーの体力表示の一部か。タワーの体力表示は決まった場所に「金色の王冠 → ゲージ」の順で並ぶ。
+    ゲージの左端に体力の数字が重なると、赤い四角に数字が入ったレベル表示そっくりに見える。場所 (タワーの体力を読む範囲の、
+    ゲージの始まり) と、すぐ左に王冠の金色があることの両方で見分ける (場所だけだと、そこに立った本物のユニットまで消す)。"""
+    from .towers import REGIONS
+    for name in ("enemy_left", "enemy_right"):
+        x0, _, _, y1 = REGIONS[name]
+        if x0 + 25 <= x <= x0 + 80 and y1 - 40 <= y <= y1 + 10:
+            c = full_frame[y - 18:y + 18, x - 50:x - 14].astype(np.int16)
+            gold = (c[..., 0] > 200) & (c[..., 1] > 160) & (c[..., 2] < 130)
+            return bool(c.size) and float(gold.mean()) >= CROWN_MIN
+    return False
+
+
 def place(u, bar):
     """ユニット u ("x", "y" = レベル表示の中心) の、本体の中心 "bx"・足元のマス "tile"・"pos" を書き込む。
     bar は体力ゲージの長さ (px、出ていなければ 0)。ゲージが出ている間、レベル表示は本体の中心より左に寄っているので、
@@ -412,6 +430,8 @@ def find_units(full_frame, background=None, classify=True, settled=()):
             place(u, levels.bar_length(full_frame, cx, cy, side))
             if side == "enemy" and u["tile"][1] <= KING_BADGE_ROWS and KING_BADGE_COLS[0] <= u["tile"][0] <= KING_BADGE_COLS[1]:
                 continue        # 敵キングタワーのレベル表示 (赤い四角) をユニットと見間違えたもの
+            if side == "enemy" and _tower_display(full_frame, cx, cy):
+                continue        # 敵プリンセスタワーの体力表示 (王冠・数字・ゲージ) の、ゲージの左端を四角と見間違えたもの
             if side == "own":
                 level = levels.read(full_frame, cx, cy, "own")
                 if level is None and levels.read_hp(full_frame, cx, cy, "own") is None:
