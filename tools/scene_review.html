@@ -29,6 +29,7 @@ button.primary { background: var(--ink); color: var(--bg); border-color: var(--i
 .chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .chip { min-width: 30px; text-align: center; padding: 2px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel);
   font: 12px var(--mono); cursor: pointer; }
+.chip small { display: block; font-size: 10px; line-height: 1.1; opacity: .85; }
 .chip.done { border-color: var(--good); color: var(--good); }
 .chip.low { border-color: var(--bad); color: var(--bad); }
 .chip.mid { border-color: var(--warn); color: var(--warn); }
@@ -279,7 +280,7 @@ function chips() {
     const a = answers[s.id], sc = a && a.score != null && a.score !== "" ? +a.score : null;
     const cls = ["chip"]; if (i === at) cls.push("now"); else if (sc != null) cls.push(sc >= 80 ? "done" : sc >= 50 ? "mid" : "low");
     if (last && last !== s.match) cls.push("gap"); last = s.match;
-    html += `<button type="button" class="${cls.join(" ")}" data-i="${i}" title="${esc(s.id)}">${sc != null ? sc : i + 1}</button>`;
+    html += `<button type="button" class="${cls.join(" ")}" data-i="${i}" title="${esc(s.id)}${sc != null ? "・" + sc + " 点" : ""}">${i + 1}${sc != null ? `<small>${sc}点</small>` : ""}</button>`;
   });
   $("chips").innerHTML = html;
   const done = S.filter(s => answers[s.id] && answers[s.id].score != null && answers[s.id].score !== "").length;
