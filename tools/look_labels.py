@@ -19,7 +19,7 @@ from PIL import Image, ImageDraw
 
 LABELS = Path("feedback/look_labels.json")
 SHEETS = Path("feedback/sheets")
-PER_ROW, PICS = 6, 4
+PER_ROW, PICS = 8, 3
 
 
 def _labels():
@@ -45,8 +45,28 @@ def _bot_types(match):
     return {i: c.most_common(1)[0][0] for i, c in seen.items()}
 
 
-def sheet(match):
-    files, bot, done = _files(match), _bot_types(match), _labels().get(match, {})
+def _look_types(files):
+    """個体ごとの、いまの識別器の多数決 (切り出し 8 枚まで)。"""
+    from crbot import units as U
+    out = {}
+    for i, fs in files.items():
+        crops = []
+        for f in fs[::max(len(fs) // 8, 1)][:8]:
+            both = np.asarray(Image.open(f).convert("RGB"))
+            crops.append((both[:, :96], both[:, 96:]))
+        votes = collections.Counter(U.CLASSES[int(np.argmax(p))] for p in U.classify_probs(crops) if p is not None)
+        out[i] = votes.most_common(1)[0][0] if votes else "-"
+    return out
+
+
+def sheet(match, min_crops=1):
+    """min_crops を 2 以上にすると、切り出しがそれより少ない個体を省き、識別器の多数決の順に並べる (似たものが並ぶので正解を付けやすい)。"""
+    files, done = _files(match), _labels().get(match, {})
+    if min_crops > 1:
+        files = {i: fs for i, fs in files.items() if len(fs) >= min_crops}
+        bot = _look_types(files)
+    else:
+        bot = _bot_types(match)
     ids = sorted(files, key=lambda i: (bot.get(i, "~"), i))
     cells = []
     for i in ids:
@@ -126,7 +146,7 @@ def score(matches):
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     if cmd == "sheet":
-        sheet(sys.argv[2])
+        sheet(sys.argv[2], int(sys.argv[3]) if len(sys.argv) > 3 else 1)
     elif cmd == "label":
         label(sys.argv[2], sys.argv[3:])
     elif cmd == "harvest":
