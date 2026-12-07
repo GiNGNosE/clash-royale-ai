@@ -68,8 +68,13 @@ PLACES = {
                     "why": {"default": "キングタワーの後ろ", "buildings_only": "2 倍以降の、建物だけを狙うユニット → マップの端"}},
     # 橋前攻め (ユーザーの指示、2026-12-08): タンクと援護を選ぶ。置くマスはユニットによって少し変わるが、基本は (2, 16) と (15, 16)。
     # "support" を付けたラベルでは、カードが 2 つ (タンクと援護) になる。援護には「次のカード」に見えているカードも選べる
+    # 援護の場所 (ユーザーの指示、同日): ふつうはタンクと同じ橋の前。空を飛べるユニット (コウモリの群れなど) と川を越えられるユニット
+    # (ホグライダーなど) は、さらに端。理由: 橋を通らずに渡れるので、端から出すほうが中央へ釣られにくく、タワーに届いて
+    # ダメージを与えやすい。カードごとではなく「飛べるか・川を越えられるか」という性質で決める
     "bridge_push": {"default": [[2, 16], [15, 16]], "buildings_only": [[2, 16], [15, 16]], "support": True,
-                    "why": {"default": "橋の前", "buildings_only": "橋の前"}},
+                    "why": {"default": "橋の前", "buildings_only": "橋の前"},
+                    "support_places": {"default": [[2, 16], [15, 16]], "air": [[0, 16], [17, 16]]},
+                    "support_why": {"default": "タンクと同じ橋の前", "air": "橋を通らずに渡れるユニット → さらに端 (中央へ釣られにくい)"}},
     # 先置き (ユーザーの指示、2026-12-08): 建物を (8, 21) か (9, 21) に。選べるのは建物だけ
     "pre_place": {"building": [[8, 21], [9, 21]], "why": {"building": "建物 → 自陣の中央"}},
 }
@@ -163,7 +168,8 @@ def build(matches):
             if before and before.get("bot") == s["plays"]:
                 s["before"] = {k: before.get(k) for k in ("score", "bad_tags", "bad", "rights")}
             scenes.append(s)
-    cards = {name: {"type": CARD_DATA[name]["type"], "bonly": bool(CARD_DATA[name].get("buildings_only"))}
+    cards = {name: {"type": CARD_DATA[name]["type"], "bonly": bool(CARD_DATA[name].get("buildings_only")),
+                    "air": bool(CARD_DATA[name].get("flying") or CARD_DATA[name].get("jumps_river"))}     # 橋を通らずに川を渡れるか
              for s in scenes for name in [h[0] for h in s["hand"]] + [s.get("next")] if name in CARD_DATA}
     data = {"cards": cards, "scenes": scenes, "names": {k: v[1] for k, v in NAMES.items()}, "labels": {"good": GOOD, "bad": BAD, "no_play": NO_PLAY, "sub": SUB, "places": PLACES},
             "geo": {"left": ARENA_LEFT, "tile_w": TILE_W, "river_y": RIVER_Y, "tile_h": TILE_H, "cols": COLS, "rows": ROWS,

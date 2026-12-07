@@ -79,7 +79,9 @@ textarea { resize: vertical; min-height: 52px; width: 100%; box-sizing: border-b
 .right.cur { border-color: var(--mine); box-shadow: inset 0 0 0 1px var(--mine); }
 .right .rhead { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .right .rhead b { color: var(--ink); font-size: 13px; }
-.rgrid { display: grid; grid-template-columns: 3.4em minmax(0, 1fr); gap: 7px 10px; margin: 0; align-items: start; }
+.tags.to { padding: 2px 6px; margin: -2px -6px; border-radius: 4px; border: 1px dashed transparent; }
+.tags.to.cur { border-color: var(--mine); }
+.rgrid { display: grid; grid-template-columns: 5.6em minmax(0, 1fr); gap: 7px 10px; margin: 0; align-items: start; }
 .rgrid dt { font-size: 12px; color: var(--muted); padding-top: 3px; }
 .rgrid dd { margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
 .rgrid .tags { align-items: center; }
@@ -204,7 +206,15 @@ function applyPlaces(r) {                // 付いているラベルとカード
     let dx = 0, dy = 0;                  // 選んでいる変化形 (「1 マス前」など) のぶん、場所をずらす
     for (const o of SUB[t] || []) if (o[3] && (r.subs || []).includes(o[0])) { dx += o[3][0]; dy += o[3][1]; }
     r.tiles = PLACES[t][kind].map(x => [x[0] + dx, x[1] + dy]);
+    inferSupport(r);
   }
+}
+const sideOf = t => t[0] < DATA.geo.cols / 2 ? "L" : "R";
+function inferSupport(r) {               // 援護の場所を、援護のカードの性質 (橋を通らずに渡れるか) から入れ直す。タンクを片側だけにしていれば、同じ側だけ
+  const t = (r.tags || []).find(x => PLACES[x] && PLACES[x].support_places);
+  if (!t || !r.support || !CARDS[r.support]) { r.support_tiles = []; return; }
+  const kind = CARDS[r.support].air ? "air" : "default", sides = new Set((r.tiles || []).map(sideOf));
+  r.support_tiles = PLACES[t].support_places[kind].filter(x => !sides.size || sides.has(sideOf(x))).map(x => x.slice());
 }
 const subRows = r => (r.tags || []).filter(t => SUB[t]).map(t => `<div class="tags sub"><span>${esc((GOOD.find(l => l[0] === t) || [0, t])[1])}${(SUB[t] || []).some(o => o[3]) ? "の置き方" : "の理由"}</span>${tagButtons(SUB[t], r.subs, "sub")}</div>`).join("");
 const NO_PLAY = DATA.labels.no_play || [];               // 選ぶと「何も出さない」を意味するラベル
@@ -248,7 +258,8 @@ function drawMarks() {
   const css = getComputedStyle(document.documentElement);
   for (const [card, tile] of s.plays) out += mark(tile, css.getPropertyValue("--bot").trim(), name(card));
   (a.rights || []).forEach((r, k) => {
-    for (const t of r.tiles || []) out += mark(t, css.getPropertyValue("--mine").trim(), (r.card ? name(r.card) + (r.support ? " + " + name(r.support) : "") : "正解") + (a.rights.length > 1 ? " " + (k + 1) : ""));
+    for (const t of r.tiles || []) out += mark(t, css.getPropertyValue("--mine").trim(), (r.card ? name(r.card) : "正解") + (a.rights.length > 1 ? " " + (k + 1) : ""));
+    if (r.support) for (const t of r.support_tiles || []) out += mark(t, css.getPropertyValue("--mine").trim(), name(r.support) + (a.rights.length > 1 ? " " + (k + 1) : ""));
   });
   const svg = $("marks");
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
@@ -273,7 +284,7 @@ function lines() {
   for (const s of S) {
     const a = answers[s.id];
     if (!a || a.score == null || a.score === "") continue;
-    const rights = (a.rights || []).filter(filled).map(r => ({ card: r.card || null, tiles: r.card === "none" ? [] : (r.tiles || []), score: r.score == null || r.score === "" ? 100 : +r.score, support: r.support || null, tags: r.tags || [], subs: r.subs || [], why: r.why || "" }));
+    const rights = (a.rights || []).filter(filled).map(r => ({ card: r.card || null, tiles: r.card === "none" ? [] : (r.tiles || []), score: r.score == null || r.score === "" ? 100 : +r.score, support: r.support || null, support_tiles: r.support ? (r.support_tiles || []) : [], tags: r.tags || [], subs: r.subs || [], why: r.why || "" }));
     out.push("scene:" + JSON.stringify({ id: s.id, score: +a.score, bad_tags: a.bad_tags || [], bad: a.bad || "", rights }));
   }
   $("lines").value = out.join("\n");
@@ -339,7 +350,8 @@ function rightRows(note) {               // 「正解の手」の行を描き直
       <dt>ラベル</dt><dd><div class="tags">${tagButtons(GOOD, r.tags, "tag")}</div>${subRows(r)}</dd>
       <dt>${two ? "タンク" : "カード"}</dt><dd><div class="tags">${cards}</div></dd>
       ${two ? `<dt>援護</dt><dd><div class="tags">${supports}</div></dd>` : ""}
-      <dt>場所</dt><dd><div class="tags">${places}</div></dd>
+      ${two && r.support ? `<dt>援護の場所</dt><dd><div class="tags to${r._to === "s" ? " cur" : ""}" data-to="s">${(r.support_tiles || []).map((t, i) => `<button type="button" class="tg pl" data-f="unsup" data-i="${i}" title="この場所を消す" aria-label="援護の場所 (${t[0]}, ${t[1]}) を消す">(${t[0]}, ${t[1]}) ×</button>`).join("")}<span class="quiet">${esc(PLACES[place].support_why[CARDS[r.support] && CARDS[r.support].air ? "air" : "default"])}</span></div></dd>` : ""}
+      <dt>${two ? "タンクの場所" : "場所"}</dt><dd><div class="tags${two && r.support ? " to" + (r._to === "s" ? "" : " cur") : ""}" data-to="m">${places}</div></dd>
       <dt>補足</dt><dd><textarea data-f="why" id="rwhy${k}" aria-label="なぜこの手が良いか (補足)" placeholder="ラベルで足りるなら空でよい">${esc(r.why || "")}</textarea></dd>
     </dl>
   </div>`; }).join("");
@@ -379,11 +391,12 @@ $("rights").onclick = e => {
   if (e.target.dataset.f === "support") {      // 援護のカード: 押して選ぶ、もう一度押すと外れる
     const r = list[k];
     r.support = r.support === e.target.dataset.card ? null : e.target.dataset.card;
+    inferSupport(r);
     cur = k; rightRows(); save();
   } else if (e.target.dataset.f === "pick") {   // 「どのユニットで?」: カードを決めて、場所を推測して入れる
     const r = list[k];
     r.card = r.card === e.target.dataset.card ? null : e.target.dataset.card;      // 同じカードをもう一度押すと外れる
-    if (r.support === r.card) r.support = null;
+    if (r.support === r.card) { r.support = null; r.support_tiles = []; }
     applyPlaces(r);
     cur = k; rightRows(); save();
   } else if (e.target.dataset.f === "sub") {    // ラベルの下の理由: 押すたびに付け外し
@@ -418,17 +431,25 @@ $("rights").onclick = e => {
       r.tags = r.tags.filter(t => t === e.target.dataset.tag || !PLACES[t]);
       if (!placeKind(r.card, e.target.dataset.tag)) { r.card = null; r.tiles = []; }     // このラベルで選べないカードが入っていたら、選び直してもらう
     }
-    if (!r.tags.some(t => PLACES[t] && PLACES[t].support)) r.support = null;      // 援護は、援護のあるラベルが付いている間だけ
+    if (!r.tags.some(t => PLACES[t] && PLACES[t].support)) { r.support = null; r.support_tiles = []; r._to = null; }      // 援護は、援護のあるラベルが付いている間だけ
     if (on) applyPlaces(r);              // 場所を推測できるラベル: カードが決まっていれば、その性質から場所を入れる
     cur = k; rightRows();
     save();
+  } else if (e.target.dataset.f === "unsup") {
+    list[k].support_tiles.splice(+e.target.dataset.i, 1);
+    cur = k; rightRows(); save();
   } else if (e.target.dataset.f === "untile") {
-    list[k].tiles.splice(+e.target.dataset.i, 1);
+    const gone = list[k].tiles.splice(+e.target.dataset.i, 1)[0];
+    if (list[k].support_tiles && !list[k].tiles.some(t => sideOf(t) === sideOf(gone)))      // タンクを片側だけにしたら、援護も同じ側だけに
+      list[k].support_tiles = list[k].support_tiles.filter(t => sideOf(t) !== sideOf(gone));
     cur = k; rightRows(); save();
   } else if (e.target.dataset.f === "del") {
     if (list.length > 1) list.splice(k, 1); else list[0] = { card: null, tiles: [], score: 100, why: "" };
     cur = Math.min(cur, list.length - 1);
     rightRows(); save();
+  } else if (e.target.closest && e.target.closest("[data-to]") && list[k].support) {      // 場所の行を押すと、タップの入れ先がその行になる
+    list[k]._to = e.target.closest("[data-to]").dataset.to === "s" ? "s" : null;
+    cur = k; rightRows();
   } else if (k !== cur && !e.target.matches("select, input, textarea")) {
     cur = k; rightRows();
   } else if (k !== cur) {                // 入力欄を触った行を選択中にする (描き直さず、枠だけ移す)
@@ -464,7 +485,8 @@ $("board").onpointerup = e => {
   const target = rightsOf(answers[S[at].id] || (answers[S[at].id] = {}))[cur];
   if (target.card === "none") { rightRows("「待ち」に場所はありません"); return; }
   if (!t) { rightRows("場所: アリーナの外です"); return; }
-  addTile(target, t);
+  if (target._to === "s" && target.support) { target.support_tiles = target.support_tiles || []; if (!target.support_tiles.some(o => sameTile(o, t))) target.support_tiles.push(t); }
+  else addTile(target, t);
   rightRows(); save();
 };
 $("copy").onclick = () => {
