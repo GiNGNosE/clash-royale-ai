@@ -132,6 +132,7 @@ textarea { resize: vertical; min-height: 52px; width: 100%; box-sizing: border-b
         <h2>場面</h2>
         <div class="facts" id="facts"></div>
         <div class="hand" id="hand"></div>
+        <div class="hand" id="deck"></div>
         <p class="enemies" id="enemies"></p>
       </section>
       <section id="secBot">
@@ -154,9 +155,9 @@ textarea { resize: vertical; min-height: 52px; width: 100%; box-sizing: border-b
             <div class="tags" id="badTags"></div>
             <textarea id="bad" aria-label="何が良くないか (補足)" placeholder="例: 相手のエリクサーが多いのに、橋の前に単体で出している"></textarea>
           </div>
-          <div class="field" id="partHand"><span><b>手札</b> この手札は、出さずに待つのに向いているか</span>
+          <div class="field" id="partHand"><span><b>開幕の手</b> この手札なら、待つ・回す・出すのどれか</span>
             <div class="tags" id="handOk"></div>
-            <textarea id="handNote" aria-label="手札についての補足" placeholder="例: 対空できるカードが無い / 呪文が多すぎる"></textarea>
+            <textarea id="handNote" aria-label="手札についての補足" placeholder="例: 対空できるカードが無いので回す / ホグが出せるので出す"></textarea>
           </div>
           <div class="rights" id="partRights">
             <span class="rlabel"><b>候補手</b> 考えられる手を、いくつでも。それぞれに点数を付けます (最善手が 100)。ラベルを選ぶと場所まで入ります</span>
@@ -294,8 +295,8 @@ function chips() {
     const cls = ["chip"];
     let small = "";
     if (mode === "start") {              // 開幕の手札: OK / NG を出す
-      if (i === at) cls.push("now"); else if (a && a.hand) cls.push(a.hand === "ok" ? "done" : "low");
-      small = a && a.hand ? `<small>${a.hand === "ok" ? "OK" : "NG"}</small>` : "";
+      if (i === at) cls.push("now"); else if (a && a.hand) cls.push("done");
+      small = a && a.hand ? `<small>${({ wait: "待ち", cycle: "回す", play: "出す" })[a.hand] || ""}</small>` : "";
     } else {
       if (i === at) cls.push("now"); else if (sc != null) cls.push(sc >= 80 ? "done" : sc >= 50 ? "mid" : "low");
       if (last && last !== s.match) cls.push("gap"); last = s.match;
@@ -313,7 +314,7 @@ function lines() {
   const out = [];
   for (const s of STARTS) {             // 開幕の手札の採点
     const a = answers[s.id];
-    if (a && a.hand) out.push("start:" + JSON.stringify({ id: s.id, hand: a.hand, hand_note: a.hand_note || "" }));
+    if (a && a.hand && a.hand !== "ok" && a.hand !== "ng") out.push("start:" + JSON.stringify({ id: s.id, hand: a.hand, card: a.hand_card || null, hand_note: a.hand_note || "" }));
   }
   for (const s of SCENES) {
     const a = answers[s.id];
@@ -351,6 +352,7 @@ function show(i) {
   $("hand").innerHTML = s.hand.map(([c, ok]) => `<span class="card${ok ? "" : " off"}">${c ? esc(name(c)) : "読めず"}${ok ? "" : " (エリクサー不足)"}</span>`).join("")
     + (s.next ? `<span class="card off">次: ${esc(name(s.next))}</span>` : "");
   const en = {}; for (const u of s.enemies) en[u.type] = (en[u.type] || 0) + 1;
+  $("deck").innerHTML = s.deck && s.deck.length ? `<span class="quiet">デッキ${s.deck_avg ? " (平均 " + s.deck_avg + ")" : ""}</span>` + s.deck.map(c => `<span class="card${s.hand.some(h => h[0] === c) ? "" : " off"}">${esc(name(c))} ${CARDS[c] && CARDS[c].cost != null ? CARDS[c].cost : ""}</span>`).join("") : "";
   $("enemies").textContent = "bot が見ていた敵: " + (Object.keys(en).length ? Object.entries(en).map(([k, n]) => (k === "unknown" ? "不明" : name(k)) + (n > 1 ? " ×" + n : "")).join("、") : "なし");
   $("answer").textContent = s.plays.map(([c, t]) => `${name(c)} を (${t[0]}, ${t[1]}) に`).join(" → ");
   $("tactic").textContent = "戦術: " + (s.tactic || "–");
@@ -360,7 +362,7 @@ function show(i) {
   $("bad").value = a.bad || "";
   $("badTags").innerHTML = tagButtons(BAD, a.bad_tags, "bad");
   $("badTags").hidden = !BAD.length;
-  $("handOk").innerHTML = [["ok", "手札OK"], ["ng", "手札NG"]].map(([v, text]) => `<button type="button" class="tg pt ${v === "ok" ? "plus" : "minus"}${a.hand === v ? " on" : ""}" data-hand="${v}" aria-pressed="${a.hand === v}">${text}</button>`).join("");
+  handRow();
   $("handNote").value = a.hand_note || "";
   cur = 0;
   rightRows(); chips(); lines(); drawMarks();
@@ -531,13 +533,26 @@ $("badTags").onclick = e => {
   e.target.classList.toggle("on", on); e.target.setAttribute("aria-pressed", on);
   save();
 };
-$("handOk").onclick = e => {               // 手札の採点: OK か NG。もう一度押すと未採点に戻る
-  const v = e.target.dataset.hand;
-  if (!v) return;
+// 開幕の手: 待ち (出さずに相手を見る) / 回す (手札が微妙、または回したほうが良くなるので、何か出して手札を進める) /
+// 出す (攻めのカードを出すのが有利)。回す・出すのときは、どのカードかも選べる
+const HAND_CHOICES = [["wait", "待ち", "出さずに、相手の出方を見る"], ["cycle", "回す", "手札が微妙、または回したほうが良くなる。何か出して手札を進める"], ["play", "出す", "攻めのカードを出すのが有利"]];
+function handRow() {
+  const s = S[at], a = answers[s.id] || {};
+  if (a.hand === "ok") a.hand = "wait";                       // 前の形 (OK / NG) の下書き: OK は「待ち」に。NG は選び直してもらう
+  if (a.hand === "ng") a.hand = null;
+  $("handOk").innerHTML = HAND_CHOICES.map(([v, text, tip]) => `<button type="button" class="tg cd${a.hand === v ? " on" : ""}" data-hand="${v}" aria-pressed="${a.hand === v}" title="${tip}">${text}</button>`).join("")
+    + (a.hand === "cycle" || a.hand === "play" ? `<span class="quiet">どのカードを${a.hand === "cycle" ? "回す" : "出す"}?</span>`
+        + s.hand.filter(h => h[0]).map(h => `<button type="button" class="tg cd${a.hand_card === h[0] ? " on" : ""}" data-handcard="${esc(h[0])}" aria-pressed="${a.hand_card === h[0]}">${esc(name(h[0]))}</button>`).join("") : "");
+}
+$("handOk").onclick = e => {
   const a = answers[S[at].id] || (answers[S[at].id] = {});
-  a.hand = a.hand === v ? null : v;
-  for (const b of $("handOk").querySelectorAll ? $("handOk").querySelectorAll("[data-hand]") : []) { const on = a.hand === b.dataset.hand; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); }
-  save();
+  if (e.target.dataset.hand) {
+    a.hand = a.hand === e.target.dataset.hand ? null : e.target.dataset.hand;      // もう一度押すと未採点に戻る
+    if (a.hand !== "cycle" && a.hand !== "play") a.hand_card = null;
+  } else if (e.target.dataset.handcard) {
+    a.hand_card = a.hand_card === e.target.dataset.handcard ? null : e.target.dataset.handcard;
+  } else return;
+  handRow(); save();
 };
 $("handNote").oninput = e => edit({ hand_note: e.target.value });
 $("addRight").onclick = () => {

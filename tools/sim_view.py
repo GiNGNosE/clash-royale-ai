@@ -17,7 +17,7 @@ ROOT = Path(__file__).parent.parent
 
 # ユニット名 → (画面に出す短い名前, 正式な名前)
 NAMES = {
-    "knight": ("ナイト", "ナイト"), "archer": ("アチャ", "アーチャー"), "archers": ("アチャ", "アーチャー"),
+    "knight": ("ナイト", "ナイト"), "goblin_gang": ("ギャング", "ゴブリンギャング"), "barbarian_barrel": ("ババ樽", "バーバリアンバレル"), "archer": ("アチャ", "アーチャー"), "archers": ("アチャ", "アーチャー"),
     "goblin": ("ゴブ", "ゴブリン"), "goblins": ("ゴブ", "ゴブリン"),
     "spear_goblin": ("槍ゴブ", "槍ゴブリン"), "spear_goblins": ("槍ゴブ", "槍ゴブリン"),
     "giant": ("ジャイ", "ジャイアント"), "pekka": ("ペッカ", "P.E.K.K.A"),

@@ -25,7 +25,7 @@ from crbot.controller import ARENA_LEFT, COLS, RIVER_Y, ROWS, TILE_H, TILE_W
 CARD_DATA = json.loads(Path("crbot/carddata.json").read_text())
 OUT = Path("sim_view/scenes")
 ANSWERS = Path("feedback/scene_answers.json")
-STARTS = Path("feedback/start_hands.json")       # 開幕の手札の採点 {start:<試合>: {hand: "ok"/"ng", note, cards, next, deck, deck_avg_elixir}}
+STARTS = Path("feedback/start_hands.json")       # 開幕の手札の採点 {start:<試合>: {hand: "wait"/"cycle"/"play", card, note, cards, next, deck, deck_avg_elixir}}
 START_WITHIN = 6.0         # 試合の開始からこの秒数までに手札 4 枚が読めた試合だけ、開幕のケースにする
 START_CASES = 40
 PER_MATCH = 6              # 1 試合から切り出す場面の数 (試合の始めから終わりまで、等間隔に)
@@ -206,6 +206,7 @@ def build(matches):
         step = max(len(found) / PER_MATCH, 1.0)
         for s in [found[int(k * step)] for k in range(min(PER_MATCH, len(found)))]:
             _picture(s, f"{len(scenes):03d}")
+            s["deck"], s["deck_avg"] = deck_of(m)
             s["rate"] = 1 if s["t"] < DOUBLE_SEC else 2 if s["t"] < TRIPLE_SEC else 3     # エリクサーの倍率
             s["left"] = max(MATCH_SEC - s["t"], 0.0)
             s["overtime"] = s["t"] > MATCH_SEC
@@ -226,11 +227,11 @@ def build(matches):
         st["rate"], st["left"], st["overtime"] = 1, MATCH_SEC - st["t"], False
         st["deck"], st["deck_avg"] = deck_of(m)
         if st["id"] in judged:
-            st["before"] = {"hand": judged[st["id"]].get("hand"), "hand_note": judged[st["id"]].get("note", "")}
+            st["before"] = {"hand": judged[st["id"]].get("hand"), "hand_card": judged[st["id"]].get("card"), "hand_note": judged[st["id"]].get("note", "")}
         starts.append(st)
-    cards = {name: {"type": CARD_DATA[name]["type"], "bonly": bool(CARD_DATA[name].get("buildings_only")),
+    cards = {name: {"type": CARD_DATA[name]["type"], "cost": CARD_DATA[name].get("cost"), "bonly": bool(CARD_DATA[name].get("buildings_only")),
                     "air": bool(CARD_DATA[name].get("flying") or CARD_DATA[name].get("jumps_river"))}     # 橋を通らずに川を渡れるか
-             for s in scenes + starts for name in [h[0] for h in s["hand"]] + [s.get("next")] if name in CARD_DATA}
+             for s in scenes + starts for name in [h[0] for h in s["hand"]] + [s.get("next")] + s.get("deck", []) if name in CARD_DATA}
     data = {"cards": cards, "scenes": scenes, "starts": starts, "names": {k: v[1] for k, v in NAMES.items()}, "labels": {"good": GOOD, "bad": BAD, "no_play": NO_PLAY, "sub": SUB, "sub_default": SUB_DEFAULT, "places": PLACES, "points": POINTS},
             "geo": {"left": ARENA_LEFT, "tile_w": TILE_W, "river_y": RIVER_Y, "tile_h": TILE_H, "cols": COLS, "rows": ROWS,
                     "crop_y": CROP_Y[0], "scale": SCALE}}
@@ -270,7 +271,8 @@ def take(lines):
                 print(f"記録に無い開幕: {a['id']}")
                 continue
             deck, avg = deck_of(st["match"])
-            starts[a["id"]] = {"hand": a.get("hand"), "note": a.get("hand_note", ""), "cards": [h[0] for h in st["hand"]],
+            # hand: "wait" (待ち) / "cycle" (回す) / "play" (攻めのカードを出す)。card は、回す・出すカード (選んでいれば)
+            starts[a["id"]] = {"hand": a.get("hand"), "card": a.get("card"), "note": a.get("hand_note", ""), "cards": [h[0] for h in st["hand"]],
                                "next": st["next"], "deck": deck, "deck_avg_elixir": avg}
             n += 1
             continue
@@ -296,7 +298,7 @@ def take(lines):
     ANSWERS.parent.mkdir(exist_ok=True)
     STARTS.write_text(json.dumps(starts, ensure_ascii=False, indent=1) + "\n")
     if starts:
-        print(f"開幕の手札: {len(starts)} 個 (OK {sum(v['hand'] == 'ok' for v in starts.values())}、NG {sum(v['hand'] == 'ng' for v in starts.values())})")
+        print(f"開幕の手札: {len(starts)} 個 (" + "、".join(f"{text} {sum(v['hand'] == key for v in starts.values())}" for key, text in (("wait", "待ち"), ("cycle", "回す"), ("play", "出す"))) + ")")
     ANSWERS.write_text(json.dumps(answers, ensure_ascii=False, indent=1) + "\n")
     scored = [a["score"] for a in answers.values() if a.get("score") is not None]
     print(f"受け取った採点 {n} 件。貯まった場面 {len(answers)} 個、平均 {sum(scored) / max(len(scored), 1):.0f} 点")
