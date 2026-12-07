@@ -449,7 +449,7 @@ $("rights").onclick = e => {
     r.subs = (r.subs || []).filter(x => keep.has(x));
     if (NO_PLAY.includes(e.target.dataset.tag)) {      // 「待ち」: 何も出さない。カードと場所を空にする (外したら、カードを選び直せる)
       r.card = on ? "none" : null;
-      if (on) { r.tiles = []; r.tags = [e.target.dataset.tag]; r.points = []; }       // 待ちは、ほかのラベルと両立しない: ほかを外す
+      if (on) { r.tiles = []; r.tags = [e.target.dataset.tag]; r.points = []; r.subs = ((DATA.labels.sub_default || {})[e.target.dataset.tag] || []).slice(); }       // 待ちは、ほかのラベルと両立しない: ほかを外す
       else r.subs = [];
       cur = k; rightRows(); save();
       return;

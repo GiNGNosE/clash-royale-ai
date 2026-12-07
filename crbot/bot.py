@@ -303,7 +303,7 @@ def run(cap, ctl, log=print, match_log=None):
         laps.lap("タワーの体力を読む")
         enemy_levels.settle(enemies, enemy_tracker)
         planner.legalise(enemies, towers.hp)            # あり得ない位置 (川の中、タワーの上) は、ここで直してから先へ渡す     # 種類ごとのレベルを覚えて使い回す。レベルと合わない判定は直す
-        enemy_elixir.update(now, enemies, elixir if played == 0 else None)
+        enemy_elixir.update(now, enemies, elixir)
         unknown_units.observe(now, enemies, full, background)
         laps.lap("不明なコマの記録")
         # 防衛の区切り: レーンの自陣に敵が入ったら始め、いなくなって少し経ったら結果をまとめる

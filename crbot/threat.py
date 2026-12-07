@@ -258,9 +258,15 @@ def assess(units, tower, elixir, per, standing=(), building=False, p=None):
     return best
 
 
-def leak(elixir):
-    """今カードを出さずに待つと、LEAK_SEC のうちにあふれるエリクサー。そのぶんは、使っても損にならない。"""
-    return max(0.0, (elixir or 0) + LEAK_SEC / REGEN_SEC - 10.0)
+def leak(elixir, enemy=None):
+    """今カードを出さずに待つと、LEAK_SEC のうちに「相手より多く」あふれるエリクサー。そのぶんは、使っても損にならない。
+
+    損得は相手との差で決まる: 自分があふれている間、相手も同じだけあふれているなら、待っても差は付かない
+    (相手も出さなければ損ではなく、相手が出せばそのカードを見てから合わせられる)。enemy は相手のエリクサーの推定で、
+    分からなければ「相手はあふれない」とみなす。"""
+    own = max(0.0, (elixir or 0) + LEAK_SEC / REGEN_SEC - 10.0)
+    theirs = 0.0 if enemy is None else max(0.0, enemy + LEAK_SEC / REGEN_SEC - 10.0)
+    return max(0.0, own - theirs)
 
 
 def update(play, good, data=None):

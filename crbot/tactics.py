@@ -95,6 +95,12 @@ SPELL_MIN_RATIO = 0.8         # 呪文で消せる敵の脅威が、呪文のコ
 BRIDGE_ROW = 17               # 敵プリンセスタワーが残っているレーンで、一番前に置ける row (橋の手前)
 POCKET_ROW = 11               # 敵プリンセスタワーを倒したレーンで、一番前に置ける row (川の向こう 4 マス)
 LEAK_ELIXIR = 10
+LEAK_MIN = 1.0                # 「あふれて損をする」とみなす、相手より多くあふれる量の下限 (自分のエリクサーは 1 刻みでしか読めないので、それ未満の差は区別できない)
+
+
+def leaking(ctx):
+    """満タンで、待つと相手より多くあふれるか。相手も同じだけあふれているなら (お互い出していない序盤など)、待っても損ではない。"""
+    return ctx.elixir >= LEAK_ELIXIR and threat.leak(ctx.elixir, ctx.enemy_elixir) >= LEAK_MIN
 DEFEND_COOLDOWN = 1.5         # 同じレーンに守りを出してから、次を出すまでの秒数 (出した結果が画面に出るのを待つ)
 
 # 敵ユニットの種類ごとの値 (enemydata.json、tools/build_carddata.py が公開データから作る)。
@@ -392,7 +398,7 @@ def attack_gain(ctx, plays):
                 gain, after, follow = plan_gain, planned, follow + extra
         total += gain
         main = after if main is None or after["value"] > main["value"] else main
-    free = threat.leak(ctx.elixir)
+    free = threat.leak(ctx.elixir, ctx.enemy_elixir)
     out = dict(main, gain=round(total - max(0.0, cost - free), 2), follow=follow)
     out["note"] = (f"脅威の見積もり: 得 {out['gain']:+.1f} (相手のエリクサー {main['elixir']:.0f} の想定で、相手が "
                    f"{GUARD_NAMES[main['guard']]}{'に ' + str(main['spend']) + ' 使う' if main['spend'] else ''}と、"
@@ -884,12 +890,14 @@ class EnemyElixir:
         self.lost = []           # 見失った個体の (時刻, 位置)
         self.spent = 0.0
 
-    def update(self, now, enemies, own_untouched=None):
-        """own_untouched: こちらがまだ 1 枚も出していない間の、自分のエリクサー (読んだ値)。
-        対戦の開始からエリクサーは両者同じ速さで貯まるので、相手もまだ何も出していなければ、相手の値は自分と同じ。
-        bot が対戦の開始に気づくのは数秒遅れるので、決まった初期値から数え始めると、その数秒ぶん少なく見積もってしまう。"""
-        if own_untouched is not None and not self.counted:
-            self.value = max(self.value, float(own_untouched))
+    def update(self, now, enemies, own=None):
+        """own: いまの自分のエリクサー (読んだ値)。
+        対戦の開始からエリクサーは両者同じ速さで貯まる。だから相手がまだ 1 枚も出していない間は、相手のエリクサーは
+        自分より少なくはならない (こちらも出していなければ、ちょうど同じ)。これは見積もりではなく決まりなので、
+        時間から数えた値がそれより少なければ、自分の値まで引き上げる: 序盤に自分が満タンになった瞬間、相手も必ず満タン。
+        (bot が対戦の開始に気づくのは数秒遅れるので、決まった初期値から数え始めるだけだと、そのぶん少なく見積もる。)"""
+        if own is not None and not self.counted:
+            self.value = max(self.value, float(own))
         elapsed = now - self.start
         speed = 3 if elapsed >= TRIPLE_ELIXIR_AT else 2 if elapsed >= DOUBLE_ELIXIR_AT else 1
         self.value = min(10.0, self.value + (now - self.t) * speed / ELIXIR_SEC)
@@ -1340,7 +1348,7 @@ def tank_push(ctx):
     """
     if ctx.elixir < PUSH_ELIXIR or opening(ctx):
         return None
-    if ctx.elixir < LEAK_ELIXIR and (ctx.enemy_elixir is None or ctx.enemy_elixir > TANK_PUSH_ENEMY_ELIXIR):
+    if not leaking(ctx) and (ctx.enemy_elixir is None or ctx.enemy_elixir > TANK_PUSH_ENEMY_ELIXIR):
         return None                          # 相手にエリクサーが残っている。満タンになるまでは待つ
     tanks = [(s, n) for s, n in ctx.ready_offense("troop") if is_soaker(n)]
     if not tanks:
@@ -1394,7 +1402,7 @@ def bridge_push(ctx):
     tank_push と同じく、開始直後と、相手にエリクサーが残っていてこちらが満タンでないときは始めない。"""
     if ctx.elixir < PUSH_ELIXIR or opening(ctx):
         return None
-    if ctx.elixir < LEAK_ELIXIR and (ctx.enemy_elixir is None or ctx.enemy_elixir > TANK_PUSH_ENEMY_ELIXIR):
+    if not leaking(ctx) and (ctx.enemy_elixir is None or ctx.enemy_elixir > TANK_PUSH_ENEMY_ELIXIR):
         return None
     troops = ctx.ready_offense("troop")
     lane = ctx.push_lane()
@@ -1577,7 +1585,7 @@ def build(ctx):
     敵がいないのに置いた建物は、何も受けないまま寿命が減るだけなので、溢れるとき以外は先置きしない
     (建物は、相手の攻めが来てから pull_building で置く)。"""
     buildings = ctx.ready_offense("building")
-    if not buildings or ctx.elixir < LEAK_ELIXIR or opening(ctx) or not board_quiet(ctx):
+    if not buildings or not leaking(ctx) or opening(ctx) or not board_quiet(ctx):
         return None
     alive = ctx.own.buildings_alive(ctx.now)
     # 1 つ目は余裕があれば置く。2 つ目は、エリクサーが満タンで手札に建物が残っているときだけ
@@ -1629,6 +1637,8 @@ def cycle_hand(ctx):
 def avoid_leak(ctx):
     if ctx.elixir < LEAK_ELIXIR:
         return None
+    if not leaking(ctx) and board_quiet(ctx):
+        return None                          # 相手も同じだけあふれている。出さずに待って、相手の出方を見る (待ち)
     lane = ctx.push_lane()
     troops = ctx.ready_offense("troop")
     if troops and board_quiet(ctx):

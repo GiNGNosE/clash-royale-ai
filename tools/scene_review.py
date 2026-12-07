@@ -99,6 +99,8 @@ SUB = {
              ("watch", "相手の様子をうかがう"),                 # 相手が先に動くのを見てから選ぶ
              ("hand_ok", "手札OK", "手札に守りのカードがそろっている")],
 }
+# ラベルを選んだときに、最初から付けておく理由 (ユーザーの指示、2026-12-08: 待ちには「相手の様子をうかがう」が必ず付いてくる)
+SUB_DEFAULT = {"wait": ["watch"]}
 NO_PLAY = ["wait"]         # 選ぶと「何も出さない」を意味するラベル (その手にはカードも場所も無い)
 BAD = []   # bot の手の何が良くないか (選択肢はまだ無い。補足の文から、ユーザーが足すと言ったものだけを足す)
 
@@ -119,6 +121,13 @@ def _frame(match, t):
         if t - FRAME_BEFORE <= ft <= t and (best is None or ft > best[0]):
             best = (ft, f)
     return best[1] if best else None
+
+
+def deck_of(match):
+    """その試合で使った自分のデッキ (手札に出てきたカードの集まり) と、平均エリクサー。
+    平均エリクサーは「後半 (2・3 倍) ほど有利なデッキか」の目安として、学習の材料に入れる (ユーザーの指示、2026-12-08)。"""
+    names = sorted({name for r in _rows(match) if r["type"] == "state" for name, _ in r["hand"] if name in CARD_DATA})
+    return names, (round(sum(CARD_DATA[n]["cost"] for n in names) / len(names), 2) if names else None)
 
 
 def _next_card(rows, i):
@@ -183,7 +192,7 @@ def build(matches):
     cards = {name: {"type": CARD_DATA[name]["type"], "bonly": bool(CARD_DATA[name].get("buildings_only")),
                     "air": bool(CARD_DATA[name].get("flying") or CARD_DATA[name].get("jumps_river"))}     # 橋を通らずに川を渡れるか
              for s in scenes for name in [h[0] for h in s["hand"]] + [s.get("next")] if name in CARD_DATA}
-    data = {"cards": cards, "scenes": scenes, "names": {k: v[1] for k, v in NAMES.items()}, "labels": {"good": GOOD, "bad": BAD, "no_play": NO_PLAY, "sub": SUB, "places": PLACES, "points": POINTS},
+    data = {"cards": cards, "scenes": scenes, "names": {k: v[1] for k, v in NAMES.items()}, "labels": {"good": GOOD, "bad": BAD, "no_play": NO_PLAY, "sub": SUB, "sub_default": SUB_DEFAULT, "places": PLACES, "points": POINTS},
             "geo": {"left": ARENA_LEFT, "tile_w": TILE_W, "river_y": RIVER_Y, "tile_h": TILE_H, "cols": COLS, "rows": ROWS,
                     "crop_y": CROP_Y[0], "scale": SCALE}}
     page = (Path(__file__).parent / "scene_review.html").read_text()
@@ -219,7 +228,8 @@ def take(lines):
                 r["tiles"] = [r["tile"]] if r.get("tile") else []
             r.pop("tile", None)
         answers[a["id"]] = {"score": a.get("score"), "bad_tags": a.get("bad_tags", []), "bad": a.get("bad", ""), "rights": rights, "bot": logged["plays"],
-                            "bot_reason": logged.get("reason", ""), "tactic": logged.get("tactic")}
+                            "bot_reason": logged.get("reason", ""), "tactic": logged.get("tactic"),
+                            "deck": deck_of(a["id"].split("@")[0])[0], "deck_avg_elixir": deck_of(a["id"].split("@")[0])[1]}
         n += 1
     ANSWERS.parent.mkdir(exist_ok=True)
     ANSWERS.write_text(json.dumps(answers, ensure_ascii=False, indent=1) + "\n")
