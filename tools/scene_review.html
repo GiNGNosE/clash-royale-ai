@@ -260,7 +260,7 @@ function applyPlaces(r) {                // 付いているラベルとカード
   }
 }
 const POINTS = DATA.labels.points || [];                  // 候補手に付ける良い点・悪い点 [[名前, 言葉, 説明, "+" か "-", そのラベルだけ (あれば)], ...]
-const pointsFor = r => POINTS.filter(o => !o[4] || o[4].some(t => (r.tags || []).includes(t)));
+const pointsFor = r => POINTS.filter(o => (!o[4] || o[4].some(t => (r.tags || []).includes(t))) && (!o[6] || o[6].includes(r.kind)));      // o[4]: そのラベルのときだけ / o[6]: その手 (回すなど) のときだけ
 const pointButtons = r => pointsFor(r).map(o => `<button type="button" class="tg pt ${o[3] === "+" ? "plus" : "minus"}${(r.points || []).includes(o[0]) ? " on" : ""}" data-f="point" data-tag="${o[0]}" aria-pressed="${(r.points || []).includes(o[0])}" title="${esc(o[2])}">${o[3] === "+" ? "＋" : "−"} ${esc(o[1])}</button>`).join("");
 // 援護を出すタイミング。秒数では持たない: 「タンクが先に狙われる」は、タンクと援護それぞれの出現の待ち時間・速さ・出す場所から
 // 決まる量なので、ユニットの組み合わせごとに計算する (同じ待ち時間・同じ速さのユニットには同じ値が当てはまる)
@@ -397,13 +397,13 @@ function lines() {
   const out = [];
   for (const s of STARTS) {             // 開幕の手札の採点
     const a = answers[s.id];
-    const items = ((a && a.rights) || []).filter(it => it.kind).map(it => ({ kind: it.kind, card: it.card === "none" ? null : it.card || null, tiles: it.card === "none" ? [] : (it.tiles || []), score: it.score == null || it.score === "" ? 100 : +it.score, supports: (it.supports || []).filter(sp => sp.card).map(sp => ({ card: sp.card, tiles: sp.tiles || [] })), tags: it.tags || [], subs: it.subs || [], points: it.points || [], note: it.why || "" }));
+    const items = ((a && a.rights) || []).filter(it => it.kind).map(it => ({ kind: it.kind, card: it.card === "none" ? null : it.card || null, tiles: it.card === "none" ? [] : (it.tiles || []), score: it.score == null || it.score === "" ? 100 : +it.score, supports: (it.supports || []).filter(sp => sp.card).map(sp => ({ card: sp.card, tiles: sp.tiles || [] })), tags: it.tags || [], subs: it.subs || [], points: (it.points || []).filter(x => pointsFor(it).some(o => o[0] === x)), note: it.why || "" }));
     if (items.length) out.push("start:" + JSON.stringify({ id: s.id, items }));
   }
   for (const s of SCENES) {
     const a = answers[s.id];
     if (!a || a.score == null || a.score === "") continue;
-    const rights = (a.rights || []).filter(filled).map(r => ({ card: r.card || null, tiles: r.card === "none" ? [] : (r.tiles || []), score: r.score == null || r.score === "" ? 100 : +r.score, supports: (r.supports || []).filter(sp => sp.card).map(sp => ({ card: sp.card, tiles: sp.tiles || [], timing: timingOf(sp) })), tags: r.tags || [], subs: r.subs || [], points: r.points || [], why: r.why || "" }));
+    const rights = (a.rights || []).filter(filled).map(r => ({ card: r.card || null, tiles: r.card === "none" ? [] : (r.tiles || []), score: r.score == null || r.score === "" ? 100 : +r.score, supports: (r.supports || []).filter(sp => sp.card).map(sp => ({ card: sp.card, tiles: sp.tiles || [], timing: timingOf(sp) })), tags: r.tags || [], subs: r.subs || [], points: (r.points || []).filter(x => pointsFor(r).some(o => o[0] === x)), why: r.why || "" }));
     out.push("scene:" + JSON.stringify({ id: s.id, score: +a.score, bad_tags: a.bad_tags || [], bad: a.bad || "", rights }));
   }
   $("lines").value = out.join("\n");
