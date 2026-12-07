@@ -131,9 +131,9 @@ textarea { resize: vertical; min-height: 52px; width: 100%; box-sizing: border-b
               <button type="button" id="same">この手が最善 (100 点)</button>
             </div>
           </label>
-          <div class="field"><span><b>何が良くないか</b> 当てはまるものを選ぶ (いくつでも)</span>
+          <div class="field"><span><b>何が良くないか</b></span>
             <div class="tags" id="badTags"></div>
-            <textarea id="bad" aria-label="何が良くないか (補足)" placeholder="補足 (選択肢に無いこと、細かい事情)"></textarea>
+            <textarea id="bad" aria-label="何が良くないか (補足)" placeholder="例: 相手のエリクサーが多いのに、橋の前に単体で出している"></textarea>
           </div>
           <div class="rights">
             <span class="rlabel"><b>正解の手</b> いくつでも。画面のタップは、選択中 (枠が濃い) の手の場所に入ります</span>
@@ -266,6 +266,7 @@ function show(i) {
   $("scoreRange").value = a.score != null && a.score !== "" ? a.score : 50;
   $("bad").value = a.bad || "";
   $("badTags").innerHTML = tagButtons(BAD, a.bad_tags, "bad");
+  $("badTags").hidden = !BAD.length;
   cur = 0;
   rightRows(); chips(); lines(); drawMarks();
 }
@@ -282,7 +283,7 @@ function rightRows(note) {               // 「正解の手」の行を描き直
       <button type="button" class="del" data-f="del">${list.length > 1 ? "この手を消す" : "空にする"}</button>
     </div>
     <div class="tags" aria-label="なぜこの手が良いか">${tagButtons(GOOD, r.tags, "tag")}</div>
-    <textarea data-f="why" id="rwhy${k}" aria-label="なぜこの手が良いか (補足)" placeholder="補足 (選択肢に無い理由、細かい事情)">${esc(r.why || "")}</textarea>
+    <textarea data-f="why" id="rwhy${k}" aria-label="なぜこの手が良いか (補足)" placeholder="なぜこの手が良いか (ラベルで足りるなら空でよい)">${esc(r.why || "")}</textarea>
   </div>`).join("");
 }
 
