@@ -333,6 +333,22 @@ function drawMarks() {
     for (const t of r.tiles || []) out += mark(t, css.getPropertyValue("--mine").trim(), (r.card ? name(r.card) : "候補") + (a.rights.length > 1 ? " " + (k + 1) : ""));
     for (const sp of r.supports || []) if (sp.card) for (const t of sp.tiles || []) out += mark(t, css.getPropertyValue("--mine").trim(), name(sp.card) + (a.rights.length > 1 ? " " + (k + 1) : ""));
   });
+  // 選択中の候補手のカード: 画面の下の手札の絵に枠を付け、そのカードを置けるマスを薄く塗る (押せる場所が分かるように)
+  const pick = ((a.rights || [])[cur] || {}).card;
+  if (pick && pick !== "none") {
+    const mine = css.getPropertyValue("--mine").trim(), sc = G.scale;
+    const k = s.hand.findIndex(h => h[0] === pick), slots = G.slots || [];
+    if (k >= 0 && slots[k]) {
+      const half = slots.length > 1 ? (slots[1][0] - slots[0][0]) / 2 : 100, [sx, sy] = slots[k];
+      out += `<rect x="${(sx - half + 6) * sc}" y="${(sy - half * 1.25 - G.crop_y) * sc}" width="${(2 * half - 12) * sc}" height="${half * 2.5 * sc}" rx="${10 * sc}" fill="none" stroke="#000" stroke-width="7"/>`
+        + `<rect x="${(sx - half + 6) * sc}" y="${(sy - half * 1.25 - G.crop_y) * sc}" width="${(2 * half - 12) * sc}" height="${half * 2.5 * sc}" rx="${10 * sc}" fill="none" stroke="${mine}" stroke-width="4"/>`;
+    }
+    const x0 = G.left * sc, y0 = (G.river_y - G.rows / 2 * G.tile_h - G.crop_y) * sc, tw = G.tile_w * sc, th = G.tile_h * sc;
+    let shade = "";
+    for (let row = 0; row < G.rows; row++) for (let col = 0; col < G.cols; col++)
+      if (canPlace(pick, col, row)) shade += `<rect x="${x0 + col * tw + 1}" y="${y0 + row * th + 1}" width="${tw - 2}" height="${th - 2}" fill="${mine}" fill-opacity=".16"/>`;
+    out = shade + out;
+  }
   const svg = $("marks");
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   svg.innerHTML = out;
@@ -678,15 +694,15 @@ $("board").onpointerup = e => {
   const t = fromEvent(e);
   const target = rightsOf(answers[S[at].id] || (answers[S[at].id] = {}))[cur];
   const slot = slotAt(e);
-  if (slot != null) {                    // 画面の下の手札の絵を押した: そのカードを、選択中の手のカードにする (もう一度押すと外れる)
-    const card = S[at].hand[slot][0], place = (target.tags || []).find(x => PLACES[x]);
+  if (slot != null) {                    // 画面の下の手札の絵を押した: そのカードの候補手を新しく足して、選択中にする
+    const card = S[at].hand[slot][0], list = rightsOf(answers[S[at].id]);
     if (!card) { rightRows("そのカードは読めていません"); return; }
-    if (target.card === "none") { rightRows("「待ち」ではカードを選べません"); return; }
-    if (mode === "start" && !target.kind) { rightRows("先に、待ち・回す・出すを選んでください"); return; }
-    if (place && !placeKind(card, place)) { rightRows("このラベルでは出せないカードです"); return; }
-    target.card = target.card === card ? null : card;
-    for (const sp of supportsOf(target)) if (sp.card === target.card) { sp.card = null; sp.tiles = []; }
-    applyPlaces(target);
+    // まだ中身の無い候補手 (ラベルも場所も補足も無い) が選択中なら、それに入れる。中身があれば、新しい候補手を足す (同じカードで別の手も作れる)
+    const blank = r => r.card !== "none" && !(r.tiles || []).length && !(r.tags || []).length && !(r.why || "") && !supportsOf(r).length;
+    // 開幕の手では「回す・出す」のどちらかが要る: 選択中の手のものを引き継ぎ、無ければ「出す」にしておく (あとで押し直せる)
+    const kind = mode === "start" ? (["cycle", "play"].includes(target.kind) ? target.kind : "play") : undefined;
+    if (blank(target)) { target.card = card; if (kind) target.kind = kind; }
+    else { list.push(Object.assign({ card, tiles: [], score: 100, why: "" }, kind ? { kind } : {})); cur = list.length - 1; }
     rightRows(); save();
     return;
   }
