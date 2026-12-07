@@ -67,7 +67,7 @@ input[type=number], select, textarea { background: var(--bg); border: 1px solid 
 textarea { resize: vertical; min-height: 52px; width: 100%; box-sizing: border-box; }
 .tags { display: flex; flex-wrap: wrap; gap: 5px; }
 .tg { font-size: 12px; padding: 2px 9px; border-radius: 999px; background: var(--bg); color: var(--muted); }
-.tags.sub { align-items: center; padding-left: 10px; border-left: 2px solid var(--line); }
+.tags.sub { align-items: center; padding-left: 8px; border-left: 2px solid var(--line); }
 .tags.sub > span { font-size: 12px; color: var(--muted); }
 .tg.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 .field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
@@ -75,10 +75,18 @@ textarea { resize: vertical; min-height: 52px; width: 100%; box-sizing: border-b
 .rights { display: flex; flex-direction: column; gap: 8px; font-size: 13px; color: var(--muted); }
 .rights .rlabel b { color: var(--ink); }
 #rights { display: flex; flex-direction: column; gap: 8px; }
-.right { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; cursor: pointer; }
+.right { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 9px; cursor: pointer; }
 .right.cur { border-color: var(--mine); box-shadow: inset 0 0 0 1px var(--mine); }
-.right .row1 { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.right .tile { font: 13px var(--mono); color: var(--mine); }
+.right .rhead { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.right .rhead b { color: var(--ink); font-size: 13px; }
+.rgrid { display: grid; grid-template-columns: 3.4em minmax(0, 1fr); gap: 7px 10px; margin: 0; align-items: start; }
+.rgrid dt { font-size: 12px; color: var(--muted); padding-top: 3px; }
+.rgrid dd { margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.rgrid .tags { align-items: center; }
+.quiet { font-size: 12px; color: var(--muted); }
+.tg.cd { border-radius: 4px; font-size: 13px; color: var(--ink); }
+.tg.cd.on { color: var(--bg); }
+.tg:disabled { opacity: .35; cursor: not-allowed; }
 .tg.pl { font: 13px var(--mono); color: var(--mine); border-color: var(--mine); }
 .right input[type=number] { width: 64px; }
 .right .pts { display: inline-flex; align-items: center; gap: 4px; }
@@ -139,7 +147,7 @@ textarea { resize: vertical; min-height: 52px; width: 100%; box-sizing: border-b
             <textarea id="bad" aria-label="何が良くないか (補足)" placeholder="例: 相手のエリクサーが多いのに、橋の前に単体で出している"></textarea>
           </div>
           <div class="rights">
-            <span class="rlabel"><b>正解の手</b> いくつでも。画面をタップすると、選択中 (枠が濃い) の手に場所が足されます。場所は × で 1 つずつ消せます</span>
+            <span class="rlabel"><b>正解の手</b> いくつでも。ラベルを選ぶと場所まで入ります。ラベルが無い手は、カードを選んで画面をタップします</span>
             <div id="rights"></div>
             <div><button type="button" id="addRight">正解をもう 1 つ足す</button></div>
           </div>
@@ -198,10 +206,6 @@ function applyPlaces(r) {                // 付いているラベルとカード
     r.tiles = PLACES[t][kind].map(x => [x[0] + dx, x[1] + dy]);
   }
 }
-const pickRows = r => (r.tags || []).filter(t => PLACES[t]).map(t => {
-  const cards = S[at].hand.map(h => h[0]).filter(c => placeKind(c, t)), kind = placeKind(r.card, t);
-  return `<div class="tags sub"><span>どのカードで?</span>${cards.map(c => `<button type="button" class="tg${r.card === c ? " on" : ""}" data-f="pick" data-card="${esc(c)}" aria-pressed="${r.card === c}">${esc(name(c))}</button>`).join("") || "<span>手札に当てはまるカードがありません</span>"}${kind ? `<span>${esc(PLACES[t].why[kind])}</span>` : ""}</div>`;
-}).join("");
 const subRows = r => (r.tags || []).filter(t => SUB[t]).map(t => `<div class="tags sub"><span>${esc((GOOD.find(l => l[0] === t) || [0, t])[1])}${(SUB[t] || []).some(o => o[3]) ? "の置き方" : "の理由"}</span>${tagButtons(SUB[t], r.subs, "sub")}</div>`).join("");
 const NO_PLAY = DATA.labels.no_play || [];               // 選ぶと「何も出さない」を意味するラベル
 const GOOD = DATA.labels.good, BAD = DATA.labels.bad;     // 理由の選択肢 [[名前, 画面に出す言葉, 説明 (あれば)], ...]
@@ -307,20 +311,31 @@ function show(i) {
 function rightRows(note) {               // 「正解の手」の行を描き直す (足す・消す・選ぶ・場所が入る、のときだけ。文字を打つたびには描き直さない)
   const s = S[at], list = rightsOf(answers[s.id] || (answers[s.id] = {}));
   cur = Math.min(cur, list.length - 1);
-  const cards = s.hand.filter(h => h[0]).map(h => h[0]);
-  $("rights").innerHTML = list.map((r, k) => `<div class="right${k === cur ? " cur" : ""}" data-k="${k}">
-    <div class="row1">
-      ${r.card === "none" ? `<select id="rcard${k}" disabled aria-label="正解 ${k + 1} のカード"><option>カード: なし (待ち)</option></select>`
-        : `<select data-f="card" id="rcard${k}" aria-label="正解 ${k + 1} のカード"><option value="">カード: 未選択</option>${cards.map(c => `<option value="${esc(c)}"${r.card === c ? " selected" : ""}>${esc(name(c))}</option>`).join("")}</select>`}
-      <span class="tile">${k === cur && note ? esc(note) : r.card === "none" ? "場所: なし" : r.tiles.length ? "場所:" : "場所: 未指定"}</span>
-      ${r.card === "none" ? "" : r.tiles.map((t, i) => `<button type="button" class="tg pl" data-f="untile" data-i="${i}" title="この場所を消す" aria-label="場所 (${t[0]}, ${t[1]}) を消す">(${t[0]}, ${t[1]}) ×</button>`).join("")}
+  const hand = s.hand.filter(h => h[0]).map(h => h[0]);
+  $("rights").innerHTML = list.map((r, k) => {
+    const wait = r.card === "none";
+    const place = (r.tags || []).find(t => PLACES[t]);                 // 場所を推測するラベル (付いていれば 1 つ)
+    const kind = place && placeKind(r.card, place);
+    const cards = wait ? `<span class="quiet">出さない (待ち)</span>`
+      : hand.map(c => { const ok = !place || placeKind(c, place);      // ラベルが付いている間は、そのラベルで出せるカードだけ選べる
+          return `<button type="button" class="tg cd${r.card === c ? " on" : ""}" data-f="pick" data-card="${esc(c)}" aria-pressed="${r.card === c}"${ok ? "" : " disabled"}>${esc(name(c))}</button>`; }).join("")
+        || `<span class="quiet">手札が読めていません</span>`;
+    const places = wait ? `<span class="quiet">なし</span>`
+      : r.tiles.map((t, i) => `<button type="button" class="tg pl" data-f="untile" data-i="${i}" title="この場所を消す" aria-label="場所 (${t[0]}, ${t[1]}) を消す">(${t[0]}, ${t[1]}) ×</button>`).join("")
+        + `<span class="quiet">${k === cur && note ? esc(note) : kind ? esc(PLACES[place].why[kind]) : r.tiles.length ? "" : place ? "カードを選ぶと入ります" : "画面をタップして入れます"}</span>`;
+    return `<div class="right${k === cur ? " cur" : ""}" data-k="${k}">
+    <div class="rhead">
+      <b>正解 ${k + 1}</b>
       <span class="pts"><input type="number" data-f="score" id="rscore${k}" min="0" max="100" value="${r.score == null ? 100 : esc(r.score)}" aria-label="正解 ${k + 1} の点数">点</span>
       <button type="button" class="del" data-f="del">${list.length > 1 ? "この手を消す" : "空にする"}</button>
     </div>
-    <div class="tags" aria-label="なぜこの手が良いか">${tagButtons(GOOD, r.tags, "tag")}</div>
-    ${pickRows(r)}${subRows(r)}
-    <textarea data-f="why" id="rwhy${k}" aria-label="なぜこの手が良いか (補足)" placeholder="なぜこの手が良いか (ラベルで足りるなら空でよい)">${esc(r.why || "")}</textarea>
-  </div>`).join("");
+    <dl class="rgrid">
+      <dt>ラベル</dt><dd><div class="tags">${tagButtons(GOOD, r.tags, "tag")}</div>${subRows(r)}</dd>
+      <dt>カード</dt><dd><div class="tags">${cards}</div></dd>
+      <dt>場所</dt><dd><div class="tags">${places}</div></dd>
+      <dt>補足</dt><dd><textarea data-f="why" id="rwhy${k}" aria-label="なぜこの手が良いか (補足)" placeholder="ラベルで足りるなら空でよい">${esc(r.why || "")}</textarea></dd>
+    </dl>
+  </div>`; }).join("");
 }
 
 function edit(patch) {
@@ -356,7 +371,7 @@ $("rights").onclick = e => {
   const list = rightsOf(answers[S[at].id]);
   if (e.target.dataset.f === "pick") {   // 「どのユニットで?」: カードを決めて、場所を推測して入れる
     const r = list[k];
-    r.card = e.target.dataset.card;
+    r.card = r.card === e.target.dataset.card ? null : e.target.dataset.card;      // 同じカードをもう一度押すと外れる
     applyPlaces(r);
     cur = k; rightRows(); save();
   } else if (e.target.dataset.f === "sub") {    // ラベルの下の理由: 押すたびに付け外し
