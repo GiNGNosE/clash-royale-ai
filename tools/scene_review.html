@@ -38,7 +38,8 @@ button.primary { background: var(--ink); color: var(--bg); border-color: var(--i
 @media (max-width: 760px) { .main { grid-template-columns: minmax(0, 1fr); } }
 .board { position: relative; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--panel); cursor: crosshair; user-select: none; }
 .board img { display: block; width: 100%; height: auto; }
-.board svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.board img { -webkit-user-drag: none; pointer-events: none; }
+.board svg { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: manipulation; }  /* タップは画像ではなくこの重ね絵が受ける (画像が受けると、少し動いただけで「画像のドラッグ」になりタップが消える) */
 .readout { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; font-size: 13px; color: var(--muted); margin-top: 6px; }
 .readout b { color: var(--ink); font: 13px var(--mono); }
 .key { display: inline-flex; align-items: center; gap: 5px; }
@@ -82,7 +83,7 @@ textarea { resize: vertical; min-height: 52px; width: 100%; box-sizing: border-b
   <div class="main">
     <div>
       <div class="board" id="board">
-        <img id="shot" alt="この場面の実際の画面">
+        <img id="shot" alt="この場面の実際の画面" draggable="false">
         <svg id="marks" preserveAspectRatio="none"></svg>
       </div>
       <div class="readout">
@@ -262,7 +263,17 @@ function fromEvent(e) {
   return tileAt((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height, S[at]);
 }
 $("board").onmousemove = e => { const t = fromEvent(e); $("hover").textContent = t ? `(${t[0]}, ${t[1]})` : "–"; };
-$("board").onclick = e => { const t = fromEvent(e); if (!t) return; edit({ tile: t }); $("tile").textContent = `場所: (${t[0]}, ${t[1]})`; };
+// 押した場所と離した場所が少しずれてもタップとして扱う (click は、押している間に少し動くと出ないことがある)
+let down = null;
+$("board").onpointerdown = e => { down = [e.clientX, e.clientY]; };
+$("board").onpointerup = e => {
+  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 12) { down = null; return; }
+  down = null;
+  const t = fromEvent(e);
+  if (!t) { $("tile").textContent = "場所: アリーナの外です"; return; }
+  edit({ tile: t });
+  $("tile").textContent = `場所: (${t[0]}, ${t[1]})`;
+};
 $("copy").onclick = () => {
   const box = $("lines"), done = () => { $("copied").textContent = box.value ? "コピーしました" : "採点済みの場面がまだありません"; };
   const fallback = () => { box.focus(); box.select(); $("copied").textContent = "選択しました。Ctrl/⌘+C でコピーしてください"; };
