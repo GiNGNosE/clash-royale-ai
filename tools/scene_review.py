@@ -288,7 +288,7 @@ def build(matches):
             s["overtime"] = s["t"] > MATCH_SEC
             before = answers.get(s["id"])
             if before and before.get("bot") == s["plays"]:
-                s["before"] = {k: before.get(k) for k in ("score", "bad_tags", "bad", "rights")}
+                s["before"] = {k: before.get(k) for k in ("score", "bad_tags", "bad", "rights", "bot_tags", "bot_subs", "bot_points")}
             scenes.append(s)
     # 開幕の手札のケース: 画面の残っている試合すべてから 1 つずつ (新しい順に START_CASES 個まで)。同じ 4 枚の手札は 1 つにまとめる
     judged = json.loads(STARTS.read_text()) if STARTS.exists() else {}
@@ -411,6 +411,8 @@ def take(lines):
                 r["tiles"] = [r["tile"]] if r.get("tile") else []
             r.pop("tile", None)
         answers[a["id"]] = {"score": a.get("score"), "bad_tags": a.get("bad_tags", []), "bad": a.get("bad", ""),
+                            # bot が出した手そのものに付けたラベル (候補手と同じラベル・理由・良い点悪い点)
+                            "bot_tags": a.get("bot_tags", []), "bot_subs": a.get("bot_subs", []), "bot_points": a.get("bot_points", []),
                             "hand_cards": [h[0] for h in _state_at(a["id"])["hand"]], "rights": rights, "bot": logged["plays"],
                             "bot_reason": logged.get("reason", ""), "tactic": logged.get("tactic"),
                             "deck": deck_of(a["id"].split("@")[0])[0], "deck_avg_elixir": deck_of(a["id"].split("@")[0])[1]}

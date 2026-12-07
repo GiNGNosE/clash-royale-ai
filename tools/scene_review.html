@@ -153,6 +153,9 @@ textarea { resize: vertical; min-height: 52px; width: 100%; box-sizing: border-b
               <button type="button" id="same">この手が最善 (100 点)</button>
             </div>
           </label>
+          <div class="field" id="partBotLab"><span><b>bot の手のラベル</b> bot が出した手がどの手にあたるか、良い点・悪い点</span>
+            <div id="botLab"></div>
+          </div>
           <div class="field" id="partBad"><span><b>何が良くないか</b></span>
             <div class="tags" id="badTags"></div>
             <textarea id="bad" aria-label="何が良くないか (補足)" placeholder="例: 相手のエリクサーが多いのに、橋の前に単体で出している"></textarea>
@@ -436,7 +439,7 @@ function lines() {
     const a = answers[s.id];
     if (!a || a.score == null || a.score === "") continue;
     const rights = (a.rights || []).filter(filled).map(r => ({ card: r.card || null, tiles: r.card === "none" ? [] : (r.tiles || []), score: r.score == null || r.score === "" ? 100 : +r.score, supports: (r.supports || []).filter(sp => sp.card).map(sp => ({ card: sp.card, tiles: sp.tiles || [], timing: timingOf(sp) })), tags: r.tags || [], subs: r.subs || [], points: (r.points || []).filter(x => pointsFor(r).some(o => o[0] === x)), prepare_for: (r.points || []).includes("prepare") ? r.prep_for || null : null, prepare_tiles: (r.points || []).includes("prepare") && r.prep_for ? r.prep_tiles || [] : [], why: r.why || "" }));
-    out.push("scene:" + JSON.stringify({ id: s.id, score: +a.score, bad_tags: a.bad_tags || [], bad: a.bad || "", rights }));
+    out.push("scene:" + JSON.stringify({ id: s.id, score: +a.score, bad_tags: a.bad_tags || [], bad: a.bad || "", bot_tags: a.bot_tags || [], bot_subs: a.bot_subs || [], bot_points: a.bot_points || [], rights }));
   }
   $("lines").value = out.join("\n");
 }
@@ -451,7 +454,7 @@ function save() {
 function setMode(m) {
   mode = m; S = m === "start" ? STARTS : SCENES;
   $("modeScene").classList.toggle("on", m === "scene"); $("modeStart").classList.toggle("on", m === "start");
-  for (const id of ["secBot", "partScore", "partBad"]) $(id).hidden = m === "start";    // 開幕では、考えられる手の採点だけを出す
+  for (const id of ["secBot", "partScore", "partBotLab", "partBad"]) $(id).hidden = m === "start";    // 開幕では、考えられる手の採点だけを出す
   $("partHand").hidden = true;             // 前の形の欄 (いまは候補手の欄を、開幕でも使う)
   $("prev").textContent = m === "start" ? "前の開幕" : "前の場面"; $("next").textContent = m === "start" ? "次の開幕" : "次の場面";
   show(0);
@@ -480,6 +483,7 @@ function show(i) {
   $("bad").value = a.bad || "";
   $("badTags").innerHTML = tagButtons(BAD, a.bad_tags, "bad");
   $("badTags").hidden = !BAD.length;
+  botLab();
 
   cur = 0;
   rightRows(); chips(); lines(); drawMarks();
@@ -688,6 +692,26 @@ $("rights").onclick = e => {
     cur = k;
     document.querySelectorAll("#rights .right").forEach((el, i) => el.classList.toggle("cur", i === cur));
   }
+};
+// bot が出した手そのものに付けるラベル: 候補手と同じラベル (待ち以外)・その下の理由・良い点悪い点。場所とカードは bot が出したもののまま
+function botView(a) { return { tags: a.bot_tags || [], subs: a.bot_subs || [], points: a.bot_points || [], card: (S[at].plays[0] || [])[0] }; }
+function botLab() {
+  if (mode === "start") return;
+  const b = botView(answers[S[at].id] || {});
+  $("botLab").innerHTML = `<div class="tags">${tagButtons(GOOD.filter(l => !NO_PLAY.includes(l[0])), b.tags, "tag")}</div>${subRows(b)}`
+    + `<div class="tags">${pointButtons(b)}</div>`;
+}
+$("botLab").onclick = e => {
+  const f = e.target.dataset.f, tag = e.target.dataset.tag;
+  if (!f || !tag) return;
+  const a = answers[S[at].id] || (answers[S[at].id] = {});
+  if (f === "tag") {                     // ラベルは 1 つ。替えたら、前のラベルの下の理由と、そのラベルだけの良い点悪い点は外す
+    a.bot_tags = (a.bot_tags || []).includes(tag) ? [] : [tag];
+    a.bot_subs = (a.bot_subs || []).filter(x => a.bot_tags.some(t => (SUB[t] || []).some(o => o[0] === x)));
+    a.bot_points = (a.bot_points || []).filter(x => pointsFor(botView(a)).some(o => o[0] === x));
+  } else if (f === "sub") { a.bot_subs = a.bot_subs || []; toggle(a.bot_subs, tag); }
+  else if (f === "point") { a.bot_points = a.bot_points || []; toggle(a.bot_points, tag); }
+  botLab(); save();
 };
 $("badTags").onclick = e => {
   if (e.target.dataset.f !== "bad") return;
