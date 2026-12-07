@@ -27,7 +27,7 @@ ANSWERS = Path("feedback/scene_answers.json")
 PER_MATCH = 6              # 1 試合から切り出す場面の数 (試合の始めから終わりまで、等間隔に)
 MATCHES = 5                # 試合を指定しないときに使う、負けた試合の数 (新しい順)
 CROP_Y = (170, 2300)       # 画面のうち見せる範囲 (上の相手の名前は切る。下は手札とエリクサーまで)
-SCALE = 0.4
+SCALE = 0.75             # 見せる画面の縮め方 (表示は 400px 幅ほど。高精細の画面でもぼやけない大きさ)
 FRAME_BEFORE = 1.5         # 決めた時刻より、この秒数まで前の画面を使う (出したあとの画面は使わない)
 MATCH_SEC = 180.0
 
@@ -86,7 +86,7 @@ def build(matches):
             im = Image.open(s.pop("frame")).convert("RGB").crop((0, CROP_Y[0], 1080, CROP_Y[1]))
             im = im.resize((int(im.width * SCALE), int(im.height * SCALE)))
             s["img"] = f"img/{len(scenes):03d}.jpg"
-            im.save(OUT / s["img"], quality=72)
+            im.save(OUT / s["img"], quality=88)
             s["size"] = [im.width, im.height]
             s["left"] = max(MATCH_SEC - s["t"], 0.0)
             s["overtime"] = s["t"] > MATCH_SEC
