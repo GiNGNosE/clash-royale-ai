@@ -67,8 +67,11 @@ PLACES = {
     "pre_place": {"building": [[8, 21], [9, 21]], "why": {"building": "建物 → 自陣の中央"}},
 }
 
-# ラベルを選んだときに、その下で選べる理由 (いくつでも)。ユーザーが挙げたものだけを入れる
+# ラベルを選んだときに、その下で選べる理由や変化形 (名前, 言葉[, 説明[, 場所をずらす量]])。ユーザーが挙げたものだけを入れる
 SUB = {
+    # 先置きの 1 マス前 (ユーザーの指示、2026-12-08): (8, 20) と (9, 20)。逆サイドに出されたホグなども釣れる。
+    # そのかわり、相手のユニットから攻撃されやすい。4 つ目は、選ぶと場所をずらす量 [列, 行] (行は小さいほど相手側)
+    "pre_place": [("forward1", "1 マス前", "逆サイドに出されたホグなども釣れる。ただし相手のユニットから攻撃されやすい", [0, -1])],
     "wait": [("late_game", "2・3 倍タイムで有利なデッキ"),      # 終盤のほうが強いデッキなので、いまは使わずに持ち越す
              ("watch", "相手の様子をうかがう")],                # 相手が先に動くのを見てから選ぶ
 }
@@ -190,7 +193,7 @@ def take(lines):
     print("良くない点:", "、".join(f"{text[0].get(k, k)} {v}" for k, v in bad.most_common()) or "なし")
     print("良い理由:", "、".join(f"{text[1].get(k, k)} {v}" for k, v in good.most_common()) or "なし")
     sub = collections.Counter(t for a in answers.values() for r in a.get("rights", []) for t in r.get("subs", []))
-    names = {k: v for options in SUB.values() for k, v in options}
+    names = {o[0]: o[1] for options in SUB.values() for o in options}
     if sub:
         print("その中の理由:", "、".join(f"{names.get(k, k)} {v}" for k, v in sub.most_common()))
 
