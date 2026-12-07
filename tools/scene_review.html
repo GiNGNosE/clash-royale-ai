@@ -317,9 +317,9 @@ function syncAuto(r) {                   // 自動で付くタグを、ラベル
     || ((r.tags || []).includes("back_deploy") && !!(r.card && CARDS[r.card] && CARDS[r.card].ranged)));
   // 特攻: 足が速いユニット (ホグライダーなど) の橋前攻めには必ず付く。条件が合う間は外せない。合わなくなったら、自動で付けたぶんだけ外す
   // 回すカードの安い / 高い: コストが決まった線以下・以上なら最初から付く (手で外せる)
-  const cost = r.kind === "cycle" && r.card && CARDS[r.card] ? CARDS[r.card].cost : null;
-  auto("cheap", "_cheap", cost != null && cost <= DATA.labels.cheap_max);
-  auto("costly", "_costly", cost != null && cost >= DATA.labels.costly_min);
+  const cost = r.card && CARDS[r.card] ? CARDS[r.card].cost : null;
+  auto("cheap", "_cheap", r.kind === "cycle" && cost != null && cost <= DATA.labels.cheap_max);                       // 安い: 回すだけ
+  auto("costly", "_costly", (r.kind === "cycle" || r.kind === "play") && cost != null && cost >= DATA.labels.costly_min);    // 高い: 回す・出す
   const rush = (r.tags || []).includes("bridge_push") && !!(r.card && CARDS[r.card] && CARDS[r.card].fast);
   r.subs = (r.subs || []).filter(x => (r.tags || []).some(t => (SUB[t] || []).some(o => o[0] === x)));      // 付いていないラベルの下の理由は残さない
   if (rush && !r.subs.includes("all_in")) { r.subs.push("all_in"); r._rush = true; }
