@@ -76,7 +76,8 @@ textarea { resize: vertical; min-height: 52px; width: 100%; box-sizing: border-b
 .right { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; cursor: pointer; }
 .right.cur { border-color: var(--mine); box-shadow: inset 0 0 0 1px var(--mine); }
 .right .row1 { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.right .tile { font: 14px var(--mono); color: var(--mine); min-width: 92px; }
+.right .tile { font: 13px var(--mono); color: var(--mine); }
+.tg.pl { font: 13px var(--mono); color: var(--mine); border-color: var(--mine); }
 .right input[type=number] { width: 64px; }
 .right .pts { display: inline-flex; align-items: center; gap: 4px; }
 .right .del { margin-left: auto; }
@@ -136,7 +137,7 @@ textarea { resize: vertical; min-height: 52px; width: 100%; box-sizing: border-b
             <textarea id="bad" aria-label="何が良くないか (補足)" placeholder="例: 相手のエリクサーが多いのに、橋の前に単体で出している"></textarea>
           </div>
           <div class="rights">
-            <span class="rlabel"><b>正解の手</b> いくつでも。画面のタップは、選択中 (枠が濃い) の手の場所に入ります</span>
+            <span class="rlabel"><b>正解の手</b> いくつでも。画面をタップすると、選択中 (枠が濃い) の手に場所が足されます。場所は × で 1 つずつ消せます</span>
             <div id="rights"></div>
             <div><button type="button" id="addRight">正解をもう 1 つ足す</button></div>
           </div>
@@ -164,13 +165,16 @@ try { answers = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { ans
 for (const s of S) if (s.before && !answers[s.id]) answers[s.id] = Object.assign({}, s.before);
 function rightsOf(a) {                   // 正解の手の一覧。前の形 (正解 1 つ) の下書きは、ここで一覧の形に直す
   if (!a.rights) {
-    a.rights = [{ card: a.card || null, tile: a.tile || null, score: 100, why: a.why || "" }];
+    a.rights = [{ card: a.card || null, tiles: a.tile ? [a.tile] : [], score: 100, why: a.why || "" }];
     delete a.card; delete a.tile; delete a.why;
   }
-  if (!a.rights.length) a.rights.push({ card: null, tile: null, score: 100, why: "" });
+  if (!a.rights.length) a.rights.push({ card: null, tiles: [], score: 100, why: "" });
+  for (const r of a.rights) if (!r.tiles) { r.tiles = r.tile ? [r.tile] : []; delete r.tile; }     // 前の形 (場所が 1 つ) の下書きを直す
   return a.rights;
 }
-const filled = r => r.card || r.tile;
+const filled = r => r.card || (r.tiles && r.tiles.length);
+const sameTile = (a, b) => a[0] === b[0] && a[1] === b[1];
+function addTile(r, t) { if (!r.tiles.some(o => sameTile(o, t))) r.tiles.push(t); }
 const GOOD = DATA.labels.good, BAD = DATA.labels.bad;     // 理由の選択肢 [[名前, 画面に出す言葉, 説明 (あれば)], ...]
 for (const a of Object.values(answers)) for (const r of a.rights || [])      // 名前を変えた選択肢を、下書きでも新しい名前に直す
   if (r.tags) r.tags = r.tags.map(t => t === "elixir_build" ? "back_deploy" : t);
@@ -211,7 +215,7 @@ function drawMarks() {
   const css = getComputedStyle(document.documentElement);
   for (const [card, tile] of s.plays) out += mark(tile, css.getPropertyValue("--bot").trim(), name(card));
   (a.rights || []).forEach((r, k) => {
-    if (r.tile) out += mark(r.tile, css.getPropertyValue("--mine").trim(), (r.card ? name(r.card) : "正解") + (a.rights.length > 1 ? " " + (k + 1) : ""));
+    for (const t of r.tiles || []) out += mark(t, css.getPropertyValue("--mine").trim(), (r.card ? name(r.card) : "正解") + (a.rights.length > 1 ? " " + (k + 1) : ""));
   });
   const svg = $("marks");
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
@@ -236,7 +240,7 @@ function lines() {
   for (const s of S) {
     const a = answers[s.id];
     if (!a || a.score == null || a.score === "") continue;
-    const rights = (a.rights || []).filter(filled).map(r => ({ card: r.card || null, tile: r.tile || null, score: r.score == null || r.score === "" ? 100 : +r.score, tags: r.tags || [], why: r.why || "" }));
+    const rights = (a.rights || []).filter(filled).map(r => ({ card: r.card || null, tiles: r.card === "none" ? [] : (r.tiles || []), score: r.score == null || r.score === "" ? 100 : +r.score, tags: r.tags || [], why: r.why || "" }));
     out.push("scene:" + JSON.stringify({ id: s.id, score: +a.score, bad_tags: a.bad_tags || [], bad: a.bad || "", rights }));
   }
   $("lines").value = out.join("\n");
@@ -278,7 +282,8 @@ function rightRows(note) {               // 「正解の手」の行を描き直
   $("rights").innerHTML = list.map((r, k) => `<div class="right${k === cur ? " cur" : ""}" data-k="${k}">
     <div class="row1">
       <select data-f="card" id="rcard${k}" aria-label="正解 ${k + 1} のカード"><option value="">カード: 未選択</option>${cards.map(c => `<option value="${esc(c)}"${r.card === c ? " selected" : ""}>${esc(name(c))}</option>`).join("")}<option value="none"${r.card === "none" ? " selected" : ""}>何も出さない</option></select>
-      <span class="tile">${k === cur && note ? esc(note) : r.card === "none" ? "場所: なし" : r.tile ? `場所: (${r.tile[0]}, ${r.tile[1]})` : "場所: 未指定"}</span>
+      <span class="tile">${k === cur && note ? esc(note) : r.card === "none" ? "場所: なし" : r.tiles.length ? "場所:" : "場所: 未指定"}</span>
+      ${r.card === "none" ? "" : r.tiles.map((t, i) => `<button type="button" class="tg pl" data-f="untile" data-i="${i}" title="この場所を消す" aria-label="場所 (${t[0]}, ${t[1]}) を消す">(${t[0]}, ${t[1]}) ×</button>`).join("")}
       <span class="pts"><input type="number" data-f="score" id="rscore${k}" min="0" max="100" value="${r.score == null ? 100 : esc(r.score)}" aria-label="正解 ${k + 1} の点数">点</span>
       <button type="button" class="del" data-f="del">${list.length > 1 ? "この手を消す" : "空にする"}</button>
     </div>
@@ -308,7 +313,7 @@ $("rights").oninput = e => {             // カード・点数・理由: 中身�
   const r = rightsOf(answers[S[at].id])[k];
   r[f] = f === "card" ? (e.target.value || null) : f === "score" ? (e.target.value === "" ? null : Math.max(0, Math.min(100, +e.target.value))) : e.target.value;
   if (f === "card") {                    // 「何も出さない」には場所が無い: 入っていた場所を消して、行を描き直す
-    if (r.card === "none") r.tile = null;
+    if (r.card === "none") r.tiles = [];
     cur = k; rightRows();
   }
   save();
@@ -321,18 +326,18 @@ $("rights").onclick = e => {
     const r = list[k]; r.tags = r.tags || [];
     const on = toggle(r.tags, e.target.dataset.tag);
     const tiles = on && r.card !== "none" ? (GOOD.find(l => l[0] === e.target.dataset.tag) || [])[3] : null;
-    if (tiles && tiles.length) {         // 場所の決まっているラベル: この手に 1 つ目の場所を入れ、残りの場所は同じ内容の手として足す (要らない側は消せる)
-      r.tile = tiles[0];
-      for (const t of tiles.slice(1))
-        if (!list.some(o => o.card === r.card && o.tile && o.tile[0] === t[0] && o.tile[1] === t[1]))
-          list.push({ card: r.card, tile: t, score: r.score, tags: r.tags.slice(), why: r.why || "" });
+    if (tiles && tiles.length) {         // 場所の決まっているラベル: その場所を、この手の場所に足す (要らない場所は 1 つずつ消せる)
+      for (const t of tiles) addTile(r, t);
       cur = k; rightRows();
     } else {
       e.target.classList.toggle("on", on); e.target.setAttribute("aria-pressed", on);
     }
     save();
+  } else if (e.target.dataset.f === "untile") {
+    list[k].tiles.splice(+e.target.dataset.i, 1);
+    cur = k; rightRows(); save();
   } else if (e.target.dataset.f === "del") {
-    if (list.length > 1) list.splice(k, 1); else list[0] = { card: null, tile: null, score: 100, why: "" };
+    if (list.length > 1) list.splice(k, 1); else list[0] = { card: null, tiles: [], score: 100, why: "" };
     cur = Math.min(cur, list.length - 1);
     rightRows(); save();
   } else if (k !== cur && !e.target.matches("select, input, textarea")) {
@@ -351,7 +356,7 @@ $("badTags").onclick = e => {
 };
 $("addRight").onclick = () => {
   const list = rightsOf(answers[S[at].id] || (answers[S[at].id] = {}));
-  list.push({ card: null, tile: null, score: 100, why: "" });
+  list.push({ card: null, tiles: [], score: 100, why: "" });
   cur = list.length - 1;
   rightRows(); save();
 };
@@ -370,7 +375,7 @@ $("board").onpointerup = e => {
   const target = rightsOf(answers[S[at].id] || (answers[S[at].id] = {}))[cur];
   if (target.card === "none") { rightRows("「何も出さない」に場所はありません"); return; }
   if (!t) { rightRows("場所: アリーナの外です"); return; }
-  target.tile = t;
+  addTile(target, t);
   rightRows(); save();
 };
 $("copy").onclick = () => {

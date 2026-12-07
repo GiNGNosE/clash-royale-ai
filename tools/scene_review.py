@@ -41,7 +41,7 @@ GOOD = [   # なぜその手が良いか
     # 相手の様子をうかがう。歩いている間にエリクサーが貯まり直すので溢れず、相手が先に動けばそれを見てから次の手を選べる。
     # 対応する量: 戦う場所に着くまでの時間 × エリクサーの貯まる速さ (溢れずに済むぶん)、相手が先に手を見せること
     ("back_deploy", "ケツ展開", "エリクサーが 10 に貯まる頃に後ろから出して、相手の様子をうかがう。歩く間にエリクサーが貯まり直し、相手の出方を見てから次を選べる",
-     [[8, 31], [9, 31]]),       # このラベルを選ぶと入る場所 (正解の手が、場所ごとに 1 つずつできる。片側だけにしたいときは画面で消す)
+     [[8, 31], [9, 31]]),       # このラベルを選ぶと、その手に入る場所 (片側だけにしたいときは、画面で要らない場所を消す)
 ]
 BAD = []   # bot の手の何が良くないか (選択肢はまだ無い。補足の文から、ユーザーが足すと言ったものだけを足す)
 
@@ -139,6 +139,10 @@ def take(lines):
         rights = a.get("rights")
         if rights is None:                     # 前の形の行 (正解が 1 つ)
             rights = [{"card": a.get("card"), "tile": a.get("tile"), "score": 100, "why": a.get("why", "")}] if a.get("card") or a.get("tile") else []
+        for r in rights:                       # 場所は一覧で持つ (前の形の「場所 1 つ」も一覧に直す)
+            if "tiles" not in r:
+                r["tiles"] = [r["tile"]] if r.get("tile") else []
+            r.pop("tile", None)
         answers[a["id"]] = {"score": a.get("score"), "bad_tags": a.get("bad_tags", []), "bad": a.get("bad", ""), "rights": rights, "bot": logged["plays"],
                             "bot_reason": logged.get("reason", ""), "tactic": logged.get("tactic")}
         n += 1
@@ -169,14 +173,14 @@ def check():
         plays = [[name, list(tile)] for _, name, tile in choice.plays] if choice is not None else []
         rights = a.get("rights") or []
         same = [r for r in rights if (r.get("card") == "none" and not plays)
-                or (r.get("card") and r.get("tile") and plays[:1] == [[r["card"], list(r["tile"])]])]
+                or (r.get("card") and any(plays[:1] == [[r["card"], list(t)]] for t in r.get("tiles", [])))]
         if plays == a["bot"] and a.get("score") is not None:
             score, how = a["score"], "前と同じ答え"
         elif same:                                 # 正解がいくつもあるときは、それぞれに付いた点数 (付けていなければ 100)
             score, how = max(r.get("score", 100) if r.get("score") is not None else 100 for r in same), "正解の手と同じ答え"
         else:
             fresh.append((scene_id, plays))
-            shown = [[r.get("card"), r.get("tile"), r.get("score")] for r in rights]
+            shown = [[r.get("card"), r.get("tiles"), r.get("score")] for r in rights]
             print(f"{scene_id}: 未採点の新しい答え {plays} (前は {a['bot']} で {a.get('score')} 点、正解 {shown})")
             continue
         total += score
