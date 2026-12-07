@@ -905,7 +905,9 @@ class EnemyElixir:
         self.t = now
         seen = {u["id"]: u["pos"] for u in enemies if "id" in u}
         self.lost = [(t, p) for t, p in self.lost if now - t <= REACQUIRE_SEC]
-        self.lost += [(now, p) for i, p in self.prev.items() if i not in seen]
+        # 見失った個体として覚えるのは、もうコストを数えた個体だけ。数える前にちらついて消えた検出 (同じユニットに枠が 2 つ付いた
+        # 片方など) まで覚えると、そのそばに現れた本物の 1 体目が「見直し」扱いになり、相手が出したカードのコストを引き損ねる
+        self.lost += [(now, p) for i, p in self.prev.items() if i not in seen and i in self.counted]
         self.prev = seen
         # 兵を出し続ける敵 (小屋や墓石、ネクロマンサー) のそばに現れた敵は、カードではなく出てきた兵
         buildings = [u["pos"] for u in enemies if u["type"] in ENEMY_BUILDINGS or u["type"] in ENEMY_SPAWNERS]
@@ -1650,8 +1652,10 @@ def cycle_hand(ctx):
 def avoid_leak(ctx):
     if ctx.elixir < LEAK_ELIXIR:
         return None
-    if not leaking(ctx) and board_quiet(ctx):
-        return None                          # 相手も同じだけあふれている。出さずに待って、相手の出方を見る (待ち)
+    if not leaking(ctx) and not attackers(ctx):
+        return None                          # 相手も同じだけあふれていて、場に相手のユニットもいない。出さずに待って、相手の出方を見る (待ち)
+    # 場に相手のユニットがいるなら、相手はもう動いている: 待つ理由が無いので、満タンのときのこれまでどおりの手を出す
+    # (相手のエリクサーの見積もりが高すぎても、ここで待ち続けることは無い)
     lane = ctx.push_lane()
     troops = ctx.ready_offense("troop")
     if troops and board_quiet(ctx):
@@ -1941,7 +1945,8 @@ def _judge_attacks(ctx, proposals):
     攻めの案が複数残ったら、得がいちばん大きいものを先頭にする (同じ物差しで比べられるので)。"""
     kept, judged = [], []
     for p in proposals:
-        j = attack_gain(ctx, p.plays) if p.tactic in ATTACK_TACTICS else None
+        # 満タンのときに、来ている攻めへの守りを先に出しておく案 (lanes 付きの avoid_leak) は守りなので、攻めの物差しでは測らない
+        j = attack_gain(ctx, p.plays) if p.tactic in ATTACK_TACTICS and not (p.tactic == "avoid_leak" and p.lanes) else None
         if j is None:
             kept.append(p)
             continue
