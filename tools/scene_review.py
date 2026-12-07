@@ -64,6 +64,10 @@ POINTS = [
     # 温存: 出してしまったことが悪い。例) ベビードラゴンは、主に防衛からのカウンターに使いたいカード
     ("save", "温存", "ほかの使い道 (防衛からのカウンターなど) のために取っておきたいカードを、出してしまっている", "-"),
     # カウンターを食らいやすい: 橋前攻め用。「守られやすい」も重なりが大きいので、これにまとめる (ユーザーの指示)
+    # セパレート (ユーザーの用語、2026-12-08): 何体かで出るユニット (アーチャーなど) を中央のマスから出すと、左右のレーンに分かれる。
+    # 汎用的な考え方なのでタグとして持つ。体数が 2 以上のユニットを中央の列 (8 か 9) に置くと、画面が自動で付ける ("auto")。
+    # 実際に左右へ分かれるかは体数だけでは決まらない (並び方による) ので、カードごとに訓練で確かめるまでは目安。画面で外せる
+    ("separate", "セパレート", "中央から出して、左右のレーンに分かれさせる", "+", None, "auto"),
     ("counter", "カウンターを食らいやすい", "相手に守られやすく、守ったユニットでそのまま攻め返されやすい", "-", ["bridge_push"]),
 ]
 
@@ -241,7 +245,7 @@ def build(matches):
         if st["id"] in judged:
             st["before"] = {"hands": [dict(it) for it in judged[st["id"]].get("items", [])]}
         starts.append(st)
-    cards = {name: {"type": CARD_DATA[name]["type"], "cost": CARD_DATA[name].get("cost"), "bonly": bool(CARD_DATA[name].get("buildings_only")),
+    cards = {name: {"type": CARD_DATA[name]["type"], "cost": CARD_DATA[name].get("cost"), "count": CARD_DATA[name].get("count", 1), "bonly": bool(CARD_DATA[name].get("buildings_only")),
                     "air": bool(CARD_DATA[name].get("flying") or CARD_DATA[name].get("jumps_river"))}     # 橋を通らずに川を渡れるか
              for s in scenes + starts for name in [h[0] for h in s["hand"]] + [s.get("next")] + s.get("deck", []) if name in CARD_DATA}
     data = {"cards": cards, "scenes": scenes, "starts": starts, "names": {k: v[1] for k, v in NAMES.items()}, "labels": {"good": GOOD, "bad": BAD, "no_play": NO_PLAY, "sub": SUB, "sub_default": SUB_DEFAULT, "places": PLACES, "points": POINTS},

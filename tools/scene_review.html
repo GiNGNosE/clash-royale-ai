@@ -236,6 +236,13 @@ const pointButtons = r => pointsFor(r).map(o => `<button type="button" class="tg
 // 決まる量なので、ユニットの組み合わせごとに計算する (同じ待ち時間・同じ速さのユニットには同じ値が当てはまる)
 const TIMINGS = [["after_tank", "タンクが先に狙われるように", "援護がタンクより先にタワーの射程に入らないよう、遅らせて出す (遅らせる長さは、両方の出現の待ち時間・速さ・場所から決まる)"],
                  ["same", "同時", "タンクと同時に出す"]];
+const CENTER_COLS = [DATA.geo.cols / 2 - 1, DATA.geo.cols / 2];      // 中央の列 (8 と 9)
+function syncAuto(r) {                   // 自動で付くタグを、カードと場所に合わせて付け外しする (いまは「セパレート」だけ)
+  const fits = !!(r.card && CARDS[r.card] && CARDS[r.card].type === "troop" && CARDS[r.card].count >= 2 && (r.tiles || []).some(t => CENTER_COLS.includes(t[0])));
+  if (fits === !!r._sep) return;         // 条件が変わったときだけ動かす (手で外したものを、何度も付け直さない)
+  r._sep = fits; r.points = (r.points || []).filter(x => x !== "separate");
+  if (fits) r.points.push("separate");
+}
 const sideOf = t => t[0] < DATA.geo.cols / 2 ? "L" : "R";
 function supportsOf(r) {                 // 援護の一覧 [{card, tiles}]。前の形 (援護 1 枚) の下書きは、ここで一覧の形に直す
   if (!r.supports) { r.supports = r.support ? [{ card: r.support, tiles: r.support_tiles || [] }] : []; delete r.support; delete r.support_tiles; }
@@ -341,6 +348,8 @@ function lines() {
 }
 
 function save() {
+  const now = answers[S[at] && S[at].id];
+  for (const r of (now && now.rights) || []) syncAuto(r);
   try { localStorage.setItem(KEY, JSON.stringify(answers)); } catch (e) {}
   chips(); lines(); drawMarks();
 }
@@ -385,6 +394,7 @@ function show(i) {
 function rightRows(note) {               // 「正解の手」の行を描き直す (足す・消す・選ぶ・場所が入る、のときだけ。文字を打つたびには描き直さない)
   const s = S[at], list = rightsOf(answers[s.id] || (answers[s.id] = {}));
   cur = Math.min(cur, list.length - 1);
+  for (const r of list) syncAuto(r);       // 自動のタグを、描く前に合わせる
   const hand = s.hand.filter(h => h[0]).map(h => h[0]);
   $("rights").innerHTML = list.map((r, k) => {
     const wait = r.card === "none", start = mode === "start";
