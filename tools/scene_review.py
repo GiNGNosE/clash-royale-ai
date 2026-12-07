@@ -45,6 +45,11 @@ GOOD = [   # なぜその手が良いか
     # 待ち (ユーザーの用語、2026-12-07): 何も出さないのが正解。画面の「何も出さない」という選択肢の代わりに、このラベルで表す
     ("wait", "待ち", "何も出さずに待つ"),       # このラベルを選ぶと、その手に入る場所 (片側だけにしたいときは、画面で要らない場所を消す)
 ]
+# ラベルを選んだときに、その下で選べる理由 (いくつでも)。ユーザーが挙げたものだけを入れる
+SUB = {
+    "wait": [("late_game", "2・3 倍タイムで有利なデッキ"),      # 終盤のほうが強いデッキなので、いまは使わずに持ち越す
+             ("watch", "相手の様子をうかがう")],                # 相手が先に動くのを見てから選ぶ
+}
 NO_PLAY = ["wait"]         # 選ぶと「何も出さない」を意味するラベル (その手にはカードも場所も無い)
 BAD = []   # bot の手の何が良くないか (選択肢はまだ無い。補足の文から、ユーザーが足すと言ったものだけを足す)
 
@@ -111,7 +116,7 @@ def build(matches):
             if before and before.get("bot") == s["plays"]:
                 s["before"] = {k: before.get(k) for k in ("score", "bad_tags", "bad", "rights")}
             scenes.append(s)
-    data = {"scenes": scenes, "names": {k: v[1] for k, v in NAMES.items()}, "labels": {"good": GOOD, "bad": BAD, "no_play": NO_PLAY},
+    data = {"scenes": scenes, "names": {k: v[1] for k, v in NAMES.items()}, "labels": {"good": GOOD, "bad": BAD, "no_play": NO_PLAY, "sub": SUB},
             "geo": {"left": ARENA_LEFT, "tile_w": TILE_W, "river_y": RIVER_Y, "tile_h": TILE_H, "cols": COLS, "rows": ROWS,
                     "crop_y": CROP_Y[0], "scale": SCALE}}
     page = (Path(__file__).parent / "scene_review.html").read_text()
@@ -159,6 +164,10 @@ def take(lines):
     text = {t[0]: t[1] for t in BAD}, {t[0]: t[1] for t in GOOD}
     print("良くない点:", "、".join(f"{text[0].get(k, k)} {v}" for k, v in bad.most_common()) or "なし")
     print("良い理由:", "、".join(f"{text[1].get(k, k)} {v}" for k, v in good.most_common()) or "なし")
+    sub = collections.Counter(t for a in answers.values() for r in a.get("rights", []) for t in r.get("subs", []))
+    names = {k: v for options in SUB.values() for k, v in options}
+    if sub:
+        print("その中の理由:", "、".join(f"{names.get(k, k)} {v}" for k, v in sub.most_common()))
 
 
 def check():

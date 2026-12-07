@@ -67,6 +67,8 @@ input[type=number], select, textarea { background: var(--bg); border: 1px solid 
 textarea { resize: vertical; min-height: 52px; width: 100%; box-sizing: border-box; }
 .tags { display: flex; flex-wrap: wrap; gap: 5px; }
 .tg { font-size: 12px; padding: 2px 9px; border-radius: 999px; background: var(--bg); color: var(--muted); }
+.tags.sub { align-items: center; padding-left: 10px; border-left: 2px solid var(--line); }
+.tags.sub > span { font-size: 12px; color: var(--muted); }
 .tg.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 .field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
 .field > span b { color: var(--ink); }
@@ -178,6 +180,8 @@ function rightsOf(a) {                   // 正解の手の一覧。前の形 (�
 const filled = r => r.card || (r.tiles && r.tiles.length);
 const sameTile = (a, b) => a[0] === b[0] && a[1] === b[1];
 function addTile(r, t) { if (!r.tiles.some(o => sameTile(o, t))) r.tiles.push(t); }
+const SUB = DATA.labels.sub || {};                        // ラベルを選んだときに、その下で選べる理由 {ラベル: [[名前, 言葉], ...]}
+const subRows = r => (r.tags || []).filter(t => SUB[t]).map(t => `<div class="tags sub"><span>${esc((GOOD.find(l => l[0] === t) || [0, t])[1])}の理由</span>${tagButtons(SUB[t], r.subs, "sub")}</div>`).join("");
 const NO_PLAY = DATA.labels.no_play || [];               // 選ぶと「何も出さない」を意味するラベル
 const GOOD = DATA.labels.good, BAD = DATA.labels.bad;     // 理由の選択肢 [[名前, 画面に出す言葉, 説明 (あれば)], ...]
 for (const a of Object.values(answers)) for (const r of a.rights || [])      // 名前を変えた選択肢を、下書きでも新しい名前に直す
@@ -244,7 +248,7 @@ function lines() {
   for (const s of S) {
     const a = answers[s.id];
     if (!a || a.score == null || a.score === "") continue;
-    const rights = (a.rights || []).filter(filled).map(r => ({ card: r.card || null, tiles: r.card === "none" ? [] : (r.tiles || []), score: r.score == null || r.score === "" ? 100 : +r.score, tags: r.tags || [], why: r.why || "" }));
+    const rights = (a.rights || []).filter(filled).map(r => ({ card: r.card || null, tiles: r.card === "none" ? [] : (r.tiles || []), score: r.score == null || r.score === "" ? 100 : +r.score, tags: r.tags || [], subs: r.subs || [], why: r.why || "" }));
     out.push("scene:" + JSON.stringify({ id: s.id, score: +a.score, bad_tags: a.bad_tags || [], bad: a.bad || "", rights }));
   }
   $("lines").value = out.join("\n");
@@ -293,6 +297,7 @@ function rightRows(note) {               // 「正解の手」の行を描き直
       <button type="button" class="del" data-f="del">${list.length > 1 ? "この手を消す" : "空にする"}</button>
     </div>
     <div class="tags" aria-label="なぜこの手が良いか">${tagButtons(GOOD, r.tags, "tag")}</div>
+    ${subRows(r)}
     <textarea data-f="why" id="rwhy${k}" aria-label="なぜこの手が良いか (補足)" placeholder="なぜこの手が良いか (ラベルで足りるなら空でよい)">${esc(r.why || "")}</textarea>
   </div>`).join("");
 }
@@ -327,17 +332,26 @@ $("rights").onclick = e => {
   const k = rowOf(e);
   if (k == null) return;
   const list = rightsOf(answers[S[at].id]);
-  if (e.target.dataset.f === "tag") {    // 理由の選択肢: 押すたびに付け外し (行は描き直さない)
+  if (e.target.dataset.f === "sub") {    // ラベルの下の理由: 押すたびに付け外し
+    const r = list[k]; r.subs = r.subs || [];
+    const on = toggle(r.subs, e.target.dataset.tag);
+    e.target.classList.toggle("on", on); e.target.setAttribute("aria-pressed", on);
+    save();
+  } else if (e.target.dataset.f === "tag") {    // 理由の選択肢: 押すたびに付け外し
     const r = list[k]; r.tags = r.tags || [];
     const on = toggle(r.tags, e.target.dataset.tag);
+    const keep = new Set(r.tags.flatMap(t => (SUB[t] || []).map(o => o[0])));      // 外したラベルの下の理由は一緒に外す
+    r.subs = (r.subs || []).filter(x => keep.has(x));
     if (NO_PLAY.includes(e.target.dataset.tag)) {      // 「待ち」: 何も出さない。カードと場所を空にする (外したら、カードを選び直せる)
       r.card = on ? "none" : null;
       if (on) { r.tiles = []; r.tags = [e.target.dataset.tag]; }       // 待ちは、ほかのラベルと両立しない: ほかを外す
+      else r.subs = [];
       cur = k; rightRows(); save();
       return;
     }
     if (on && r.card === "none") {                     // 逆も同じ: ほかのラベルを選んだら、待ちを外す
       r.tags = r.tags.filter(t => !NO_PLAY.includes(t));
+      r.subs = [];
       r.card = null;
     }
     const tiles = on && r.card !== "none" ? (GOOD.find(l => l[0] === e.target.dataset.tag) || [])[3] : null;
