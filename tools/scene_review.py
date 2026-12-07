@@ -169,14 +169,21 @@ def deck_of(match):
 
 def _next_card(rows, i):
     """記録の i 行目の時点で、「次のカード」に見えているはずのカード。記録に次のカードは無いので、先を見て求める:
-    このあと最初に出したカードのスロットに、そのあと入ってきたカードがそれ。試合がそこで終わっていれば None。"""
+    このあと最初に出したカードのスロットに、そのあと入ってきたカードがそれ (盤面の記録で読めたもの、または、
+    そのスロットから次に出したカード)。試合がそこで終わっていれば None。"""
     for j in range(i + 1, len(rows)):
         a = rows[j]
         if a["type"] == "action" and a.get("ok") and a.get("slot") is not None:
             for later in rows[j + 1:]:
+                if later["type"] == "action" and later.get("slot") == a["slot"] and later.get("card"):
+                    return later["card"]         # 盤面の記録より先に、同じスロットからもう 1 枚出した: それが入ってきたカード
                 if later["type"] == "state" and later["t"] >= a["t"] + NEXT_SETTLE:
                     name = later["hand"][a["slot"]][0]
-                    return name if name and name != a["card"] else None
+                    if name and name != a["card"]:
+                        return name
+                    if name:
+                        return None              # 同じ名前のまま (ミラーなど): 分からない
+                    # まだ読めていない (配られる途中など): もう少し先の記録を見る
             return None
     return None
 
