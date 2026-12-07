@@ -220,7 +220,8 @@ function placeKind(card, tag) {          // そのラベルで、このカード
 }
 function applyPlaces(r) {                // 付いているラベルとカードから、場所を推測して入れ直す (ユニット以外のカードなら何もしない)
   for (const t of r.tags || []) {
-    const kind = placeKind(r.card, t);
+    let kind = placeKind(r.card, t);
+    if (!kind && !r.card && PLACES[t]) kind = PLACES[t].default ? "default" : PLACES[t].building ? "building" : null;   // カードをまだ選んでいなくても、そのラベルのふつうの場所を先に入れておく
     if (!kind) continue;
     let dx = 0, dy = 0;                  // 選んでいる変化形 (「1 マス前」など) のぶん、場所をずらす
     for (const o of SUB[t] || []) if (o[3] && (r.subs || []).includes(o[0])) { dx += o[3][0]; dy += o[3][1]; }
