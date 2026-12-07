@@ -259,7 +259,7 @@ function inferSupport(r, only) {         // 援護の場所を、援護のカー
     sp.tiles = PLACES[t].support_places[CARDS[sp.card].air ? "air" : "default"].filter(x => !sides.size || sides.has(sideOf(x))).map(x => x.slice());
   }
 }
-const subRows = r => (r.tags || []).filter(t => SUB[t]).map(t => `<div class="tags sub"><span>${esc((GOOD.find(l => l[0] === t) || [0, t])[1])}${(SUB[t] || []).some(o => o[3]) ? "の置き方" : "の理由"}</span>${tagButtons(SUB[t], r.subs, "sub")}</div>`).join("");
+const subRows = r => (r.tags || []).filter(t => SUB[t]).map(t => `<div class="tags sub"><span>${esc((GOOD.find(l => l[0] === t) || [0, t])[1])}の${(DATA.labels.sub_title || {})[t] || "理由"}</span>${tagButtons(SUB[t], r.subs, "sub")}</div>`).join("");
 const NO_PLAY = DATA.labels.no_play || [];               // 選ぶと「何も出さない」を意味するラベル
 const GOOD = DATA.labels.good, BAD = DATA.labels.bad;     // 理由の選択肢 [[名前, 画面に出す言葉, 説明 (あれば)], ...]
 for (const a of Object.values(answers)) for (const r of a.rights || [])      // 名前を変えた選択肢を、下書きでも新しい名前に直す

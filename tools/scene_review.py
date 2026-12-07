@@ -113,12 +113,15 @@ SUB = {
     # 先置きの 1 マス前 (ユーザーの指示、2026-12-08): (8, 20) と (9, 20)。逆サイドに出されたホグなども釣れる。
     # そのかわり、相手のユニットから攻撃されやすい。4 つ目は、選ぶと場所をずらす量 [列, 行] (行は小さいほど相手側)
     "pre_place": [("forward1", "1 マス前", "逆サイドに出されたホグなども釣れる。ただし相手のユニットから攻撃されやすい", [0, -1])],
+    # 橋前攻めの特攻 (ユーザーの用語、2026-12-08)。意味の詳しい説明は、まだもらっていない
+    "bridge_push": [("all_in", "特攻", "特攻")],
     "wait": [("late_game", "2・3 倍タイムで有利なデッキ"),      # 終盤のほうが強いデッキなので、いまは使わずに持ち越す
              ("watch", "相手の様子をうかがう"),                 # 相手が先に動くのを見てから選ぶ
              ("hand_ok", "手札OK", "手札に守りのカードがそろっている")],
 }
 # ラベルを選んだときに、最初から付けておく理由 (ユーザーの指示、2026-12-08: 待ちには「相手の様子をうかがう」が必ず付いてくる)
 SUB_DEFAULT = {"wait": ["watch"]}
+SUB_TITLE = {"bridge_push": "種類", "pre_place": "置き方", "wait": "理由"}      # 画面で、その下の選択肢に付ける見出し (「橋前攻めの種類」など)
 NO_PLAY = ["wait"]         # 選ぶと「何も出さない」を意味するラベル (その手にはカードも場所も無い)
 BAD = []   # bot の手の何が良くないか (選択肢はまだ無い。補足の文から、ユーザーが足すと言ったものだけを足す)
 
@@ -258,7 +261,7 @@ def build(matches):
     cards = {name: {"type": CARD_DATA[name]["type"], "cost": CARD_DATA[name].get("cost"), "count": CARD_DATA[name].get("count", 1), "bonly": bool(CARD_DATA[name].get("buildings_only")),
                     "air": bool(CARD_DATA[name].get("flying") or CARD_DATA[name].get("jumps_river"))}     # 橋を通らずに川を渡れるか
              for s in scenes + starts for name in [h[0] for h in s["hand"]] + [s.get("next")] + s.get("deck", []) if name in CARD_DATA}
-    data = {"cards": cards, "scenes": scenes, "starts": starts, "names": {k: v[1] for k, v in NAMES.items()}, "labels": {"good": GOOD, "bad": BAD, "no_play": NO_PLAY, "sub": SUB, "sub_default": SUB_DEFAULT, "places": PLACES, "points": POINTS},
+    data = {"cards": cards, "scenes": scenes, "starts": starts, "names": {k: v[1] for k, v in NAMES.items()}, "labels": {"good": GOOD, "bad": BAD, "no_play": NO_PLAY, "sub": SUB, "sub_default": SUB_DEFAULT, "sub_title": SUB_TITLE, "places": PLACES, "points": POINTS},
             "geo": {"left": ARENA_LEFT, "tile_w": TILE_W, "river_y": RIVER_Y, "tile_h": TILE_H, "cols": COLS, "rows": ROWS,
                     "crop_y": CROP_Y[0], "scale": SCALE,
                     "slots": [list(card_xy(i)) for i in range(4)]}}     # 画面の下に並ぶ手札 4 枚の中心 (実画面の座標)。絵を押してカードを選べるように
