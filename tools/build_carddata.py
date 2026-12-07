@@ -24,7 +24,7 @@ DECK = {
     "minions": ("troop", "Minion", 3, 3),
     "arrows": ("spell", "ArrowsSpell", 3, 3),      # 矢の雨は 3 回に分けて降る
     "goblin_hut": ("building", "GoblinHut", 5, 1),
-    "archers": ("troop", "Archer", 8, 2),
+    "archers": ("troop", "Archer", 11, 2),
     "spear_goblins": ("troop", "SpearGoblin", 4, 3),
     "goblins": ("troop", "Goblin", 4, 4),
     "giant": ("troop", "Giant", 12, 1),
@@ -32,10 +32,10 @@ DECK = {
     "musketeer": ("troop", "Musketeer", 5, 1),
     "fireball": ("spell", "FireballSpell", 3, 1),
     "wizard": ("troop", "Wizard", 8, 1),
-    "hog_rider": ("troop", "HogRider", 9, 1),
-    "witch": ("troop", "Witch", 10, 1),
+    "hog_rider": ("troop", "HogRider", 10, 1),
+    "witch": ("troop", "Witch", 11, 1),
     "baby_dragon": ("troop", "BabyDragon", 10, 1),
-    "bats": ("troop", "Bat", 9, 5),
+    "bats": ("troop", "Bat", 10, 5),
     "fire_spirit": ("troop", "FireSpirits", 7, 1),
     "bomb_tower": ("building", "BombTower", 7, 1),
     "skeleton_dragons": ("troop", "SkeletonDragon", 7, 2),
@@ -44,6 +44,9 @@ DECK = {
     "bomber": ("troop", "Bomber", 5, 1),
     "cannon": ("building", "Cannon", 6, 1),
     "inferno_tower": ("building", "InfernoTower", 8, 1),
+    # ゴブリンギャング: ゴブリン 3 体 + 槍ゴブリン 3 体。この表は 1 種類のユニットしか書けないので、まずゴブリン 3 体として作り、
+    # あとで槍ゴブリン 3 体ぶんを足す (下の「ゴブリンギャング」の所)。近似: 槍ゴブリンの射程と対空は「全体として対空できる」に丸めている
+    "goblin_gang": ("troop", "Goblin", 10, 3),
 }
 # コストは今のゲーム画面の値 (公開データは古く、ゴブリンの小屋が 5 のまま)
 COSTS = {"goblin_hut": 4, "archers": 3, "spear_goblins": 2, "goblins": 2,
@@ -52,7 +55,9 @@ COSTS = {"goblin_hut": 4, "archers": 3, "spear_goblins": 2, "goblins": 2,
          "valkyrie": 4, "goblin_cage": 4, "skeletons": 1,
          "tombstone": 3, "battle_ram": 4, "wizard": 5, "inferno_tower": 5,
          "bats": 2, "fire_spirit": 1, "bomb_tower": 4, "skeleton_dragons": 4, "zap": 2,
-         "barbarians": 5, "bomber": 2, "cannon": 3, "hog_rider": 4, "witch": 5, "baby_dragon": 4}
+         "barbarians": 5, "bomber": 2, "cannon": 3, "hog_rider": 4, "witch": 5, "baby_dragon": 4,
+         "goblin_gang": 3, "barbarian_barrel": 2}
+BARREL_LEVEL = 11      # バーバリアンバレルのレベル (デッキ画面の表示)
 # 見分けられる敵ユニットの種類 → (データ上のキャラ名, そのカードのコスト, 1 枚で出る体数)。
 # 相手のレベルは読んでいないので、ENEMY_LEVEL と仮定した値を使う
 SPEED_SCALE = 1.17     # 実戦の画面で測った歩く速さは、データの値 (÷60) の約 1.17 倍 (arena_sim と同じ補正)
@@ -177,6 +182,24 @@ def main():
     # なってしまうので、1 回きりの攻撃として扱う (攻撃間隔を長くして、火力を 1 発ぶんにならす)
     if "fire_spirit" in out:
         out["fire_spirit"].update({"hit_speed": 3.0, "dps": round(out["fire_spirit"]["damage"] / 3.0, 1)})
+    # ゴブリンギャング: 槍ゴブリン 3 体ぶんを足す (体数 6、火力は両方の合計、対空できる)
+    spear = chars["SpearGoblin"]
+    i_sp = DECK["goblin_gang"][2] - FIRST_LEVEL[spear["rarity"]]
+    sp_damage = projs[spear["projectile"]]["damage_per_level"][i_sp]
+    out["goblin_gang"].update({
+        "count": 6, "hits_air": True,
+        "dps": round(out["goblin_gang"]["dps"] + 3 * sp_damage / (spear["hit_speed"] / 1000), 1),
+    })
+    # バーバリアンバレル: 自陣に置くと前へ転がり、当たった敵にダメージを与えて、止まった所にバーバリアンが 1 体出る。
+    # ここでは「転がる樽のダメージ」だけを呪文として登録する (近似。出てくるバーバリアンは数えていない)。
+    # 自陣にしか置けず、タワーには届かないので tower_damage は 0。"own_side" は、相手の陣地には置けない印
+    roll = projs["BarbLogProjectileRolling"]
+    out["barbarian_barrel"] = {
+        "type": "spell", "cost": COSTS["barbarian_barrel"], "level": BARREL_LEVEL,
+        "damage": roll["damage_per_level"][BARREL_LEVEL - FIRST_LEVEL[roll["rarity"]]], "tower_damage": 0,
+        "radius": projs["BarbLogProjectile"]["radius"] / 1000, "speed": roll["speed"] / 60, "own_side": True,
+        "reach": roll["projectile_range"] / 1000,
+    }
     # ミラーは「直前に出したカードを、コスト +1 でもう一度出す」カード。中身は対戦中に決まるので、
     # ここでは名前だけ登録する (tactics.py が、直前のカードの写しとして扱う)
     out["mirror"] = {"type": "mirror", "cost": 99, "level": 9}
