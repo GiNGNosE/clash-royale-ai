@@ -213,12 +213,29 @@ function rightsOf(a) {                   // 正解の手の一覧。前の形 (�
 }
 const filled = r => r.card || (r.tiles && r.tiles.length);
 const sameTile = (a, b) => a[0] === b[0] && a[1] === b[1];
-function legalTile(card, t) {            // 押したマスを、ゲームが実際に置くマスへずらす。ユニットと建物は自陣だけ (川や相手の陣地を押すと、いちばん前の行になる)
-  const c = DATA.cards[card], s = S[at];
-  if (c && c.type === "spell" && !c.own_side) return t;                  // 呪文はどこにでも置ける
-  const side = t[0] < G.cols / 2 ? "enemy_left" : "enemy_right";
-  const first = (s.towers || {})[side] === 0 ? G.pocket_row : G.own_first_row;      // 相手のタワーを壊した側は、前まで置ける
-  return [t[0], Math.max(t[1], first)];
+function canPlace(card, col, row) {      // そのカードを (col, row) に置けるか。ユニットと建物は自陣 (と、相手のタワーを壊した側の前) だけ。呪文はどこにでも
+  const c = DATA.cards[card], P = G.placeable, s = S[at];
+  if (col < 0 || col >= G.cols || row < 0 || row >= G.rows) return false;
+  if (c && c.type === "spell" && !c.own_side) return true;
+  const own = (row >= P.own_rows[0] && row <= P.own_rows[1]) || (row === P.back_row[0] && col >= P.back_row[1] && col <= P.back_row[2]);
+  if (own) return !P.towers.some(([x0, y0, x1, y1]) => col >= x0 && col <= x1 && row >= y0 && row <= y1);
+  if (c && c.own_side) return false;
+  for (const side of ["enemy_left", "enemy_right"]) {
+    if ((s.towers || {})[side] !== 0) continue;                           // その側のタワーを壊していれば、前まで置ける
+    const k = P.pocket[side];
+    if (k.bridge.some(([x, y]) => x === col && y === row)) return true;
+    if (col >= k.box[0] && col <= k.box[2] && row >= k.box[1] && row <= k.box[3]) return true;
+  }
+  return false;
+}
+function legalTile(card, t) {            // 押したマスを、ゲームが実際に置くマスへずらす: 置けないマスなら、いちばん近い置けるマスにする
+  if (canPlace(card, t[0], t[1])) return t;
+  let best = null, dist = 1e9;
+  for (let col = 0; col < G.cols; col++) for (let row = 0; row < G.rows; row++) {
+    const d = (col - t[0]) ** 2 + (row - t[1]) ** 2;
+    if (d < dist && canPlace(card, col, row)) { best = [col, row]; dist = d; }
+  }
+  return best || t;
 }
 function addTile(r, t) { t = legalTile(r.card, t); if (!r.tiles.some(o => sameTile(o, t))) r.tiles.push(t); }
 const SUB = DATA.labels.sub || {};                        // ラベルを選んだときに、その下で選べる理由 {ラベル: [[名前, 言葉], ...]}
