@@ -32,6 +32,8 @@ SOURCES = [("cutouts_rec/own_baby_dragon", "own_baby_dragon"), ("cutouts_rec/own
            ("cutouts_rec/own_tombstone", "own_tombstone"), ("cutouts/enemy_goblin", "enemy_goblin"),
            ("cutouts/enemy_skeleton", "enemy_skeleton"), ("cutouts/enemy_wizard", "enemy_wizard")]
 CLASSES = [name for _, name in SOURCES]
+N_OWN = sum(name.startswith("own_") for name in CLASSES)       # 自分のユニットの種類の数 (一覧の先頭に並んでいる)
+SWAP_CLASSES = ["asenemy_" + name[4:] for name in CLASSES[:N_OWN]]      # 色を入れ替えて作った「相手の同じカード」の種類
 
 
 def block(i, o, s=1):
@@ -99,6 +101,21 @@ def backgrounds():
     return out
 
 
+def to_enemy_colour(a):
+    """自分のユニットの切り抜きを、相手の色にする: 青い所 (服や体力の表示) の赤と青を入れ替える。
+    盤上では、相手と自分は色が違う (赤と青)。同じカードを相手が出したときにも分かるかを試すための、作り物の「相手の姿」。
+    向き (自分は後ろ姿、相手は正面) までは変えられない。"""
+    a = a.copy()
+    r, g, b = a[..., 0].astype(np.int16), a[..., 1].astype(np.int16), a[..., 2].astype(np.int16)
+    blue = (b > r + 25) & (b > g - 10)
+    a[..., 0] = np.where(blue, b, r)
+    a[..., 2] = np.where(blue, r, b)
+    return a
+
+
+SWAP = False               # True にすると、自分のユニットの切り抜きを半分の確率で相手の色にして、「相手の同じカード」として学習させる
+
+
 def synth(cuts, junk, bgs, rng):
     """背景に切り抜きを貼って、絵と正解 (画素ごとの種類。0 = 何もいない) を作る。あとから貼ったものが上になる。"""
     img = bgs[rng.randrange(len(bgs))].astype(np.float32) * rng.uniform(0.85, 1.12)
@@ -107,6 +124,8 @@ def synth(cuts, junk, bgs, rng):
     items += [(0, rng.choice(junk)) for _ in range(rng.randrange(0, 4))] if junk else []
     rng.shuffle(items)
     for cls, a in items:
+        if SWAP and 0 < cls <= N_OWN and rng.random() < 0.5:      # 相手の色にして、種類の番号を「相手の同じカード」のものにする
+            a, cls = to_enemy_colour(a), cls + len(CLASSES)
         # 貼り付けの跡 (切り抜きの縁に残った元の背景) を手がかりに覚えないように: 縁を 1〜2 画素削り、大きさを少し揺らす
         if rng.random() < 0.8:
             scale = rng.uniform(0.88, 1.12)
@@ -136,14 +155,17 @@ def to_tensor(img):
     return torch.from_numpy(np.ascontiguousarray(img.transpose(2, 0, 1))).float().div(255.0)
 
 
-def train(steps=2400, batch=8):
+def train(steps=2400, batch=8, swap=False):
+    global SWAP
+    SWAP = swap
     rng = random.Random(0)
     cuts, junk, bgs = *load_cutouts(), backgrounds()
     print(f"背景 {len(bgs)} 枚、外した切り抜き {len(junk)} 個", flush=True)
-    net = Net(len(CLASSES)).to(DEV)
+    names = CLASSES + (SWAP_CLASSES if swap else [])
+    net = Net(len(names)).to(DEV)
     opt = torch.optim.AdamW(net.parameters(), lr=2e-3, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=2e-3, total_steps=steps)
-    weight = torch.tensor([0.2] + [1.0] * len(CLASSES), device=DEV)
+    weight = torch.tensor([0.2] + [1.0] * len(names), device=DEV)
     for step in range(steps):
         xs, ys = [], []
         for _ in range(batch):
@@ -158,11 +180,11 @@ def train(steps=2400, batch=8):
         sched.step()
         if step % 150 == 0 or step == steps - 1:
             print(f"{step:5d}  損失 {loss.item():.4f}", flush=True)
-    torch.save({"state": net.state_dict(), "classes": CLASSES}, ROOT / "model.pt")
+    torch.save({"state": net.state_dict(), "classes": names}, ROOT / ("model_swap.pt" if swap else "model.pt"))
 
 
-def load():
-    ck = torch.load(ROOT / "model.pt", map_location=DEV)
+def load(name="model.pt"):
+    ck = torch.load(ROOT / name, map_location=DEV)
     net = Net(len(ck["classes"])).to(DEV).eval()
     net.load_state_dict(ck["state"])
     return net, ck["classes"]
@@ -261,6 +283,59 @@ def test_multi():
             print(f"own_{name}: 切り抜けた {total} 体のうち、網が出したかたまり {found} 個 ({100 * found / total:.0f}%)", flush=True)
 
 
+# bot の記録の種類の名前 → 検出器の種類の名前 (自分のユニットで覚えたもの)
+ENEMY_AS = {"witch": "witch", "archers": "archer", "baby_dragon": "baby_dragon", "giant": "giant", "bat": "bat",
+            "hog_rider": "hog_rider", "knight": "knight"}
+FLYING = {"baby_dragon", "bat"}
+
+
+def test_enemy(model="model.pt", per_type=60):
+    """相手が出した同じカードを見分けられるか: 保存済みの試合の画面で、bot が相手のユニットと認識した場所 (レベル表示から。位置は確か) を見て、
+    検出器がそこに何と答えたかを数える。「同じカード」= 自分のユニットとして覚えた種類か、色を入れ替えて作った「相手の同じカード」の種類。
+    bot の種類の名前は間違っていることもあるので、目安。"""
+    import collections
+    import os
+    net, classes = load(model)
+    tw, th = sc.TILE_W * sc.SCALE, sc.TILE_H * sc.SCALE
+    todo = collections.defaultdict(list)
+    for f in sorted(glob.glob("logs/*.jsonl")):
+        m = Path(f).stem
+        if not os.path.isdir(f"_frames/{m}"):
+            continue
+        frames = {round(float(Path(p).stem)): p for p in glob.glob(f"_frames/{m}/*.jpg")}
+        for line in open(f):
+            r = json.loads(line)
+            if r["type"] != "state" or abs(r["t"] - round(r["t"])) > 0.25 or round(r["t"]) not in frames:
+                continue
+            for u in r.get("units", []):
+                if u.get("side") == "enemy" and u.get("conf", 0) >= 0.85 and u["type"] in ENEMY_AS:
+                    todo[u["type"]].append((frames[round(r["t"])], u["pos"]))
+    rng = random.Random(1)
+    cache = {}
+    for kind, items in todo.items():
+        rng.shuffle(items)
+        want = ENEMY_AS[kind]
+        tally = collections.Counter()
+        for path, pos in items[:per_type]:
+            if path not in cache:
+                frame = np.asarray(Image.open(path).convert("RGB").resize((540, 1170)))
+                cache[path] = np.kron(predict(net, frame), np.ones((4, 4), np.uint8))[:, :540]
+            pred = cache[path]
+            cx, cy = sc.to_px(pos)
+            up = 4.2 if want in FLYING else 2.6          # 飛んでいるユニットは、地面の位置よりずっと上に描かれる
+            ya, yb = int(cy - up * th) - Y0, int(cy + 0.6 * th) - Y0
+            xa, xb = int(cx - 1.2 * tw), int(cx + 1.2 * tw)
+            win = pred[max(ya, 0):max(yb, 0), max(xa, 0):max(xb, 0)]
+            labs = np.bincount(win[win > 0].ravel(), minlength=len(classes) + 1) if (win > 0).any() else None
+            if labs is None or labs.max() < 40:
+                tally["何も出さない"] += 1
+                continue
+            got = classes[int(labs.argmax()) - 1]
+            tally["同じカード" if got in ("own_" + want, "asenemy_" + want) else "別の種類 (" + got + ")"] += 1
+        n = sum(tally.values())
+        print(f"相手の {kind} ({n} 体): " + "、".join(f"{k} {v} ({100 * v / n:.0f}%)" for k, v in tally.most_common(4)), flush=True)
+
+
 def show(paths, out="seg/show.png"):
     """実際の画面に、網の出した輪郭 (種類ごとの色) を重ねた絵を作る。"""
     from PIL import ImageDraw
@@ -292,7 +367,9 @@ def show(paths, out="seg/show.png"):
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     if cmd == "train":
-        train()
+        train(swap="swap" in sys.argv)
+    elif cmd == "enemy":
+        test_enemy(sys.argv[2] if len(sys.argv) > 2 else "model.pt")
     elif cmd == "test":
         test()
         test_multi()
