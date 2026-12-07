@@ -32,6 +32,40 @@ FRAME_BEFORE = 1.5         # 決めた時刻より、この秒数まで前の画
 MATCH_SEC = 180.0
 
 
+# 理由の選択肢。1 つ 1 つが「どのカード・どの場面でも計算できる量」に対応する (右の説明)。採点が貯まったら、
+# 選択肢ごとに場面を集めて、その量の重みを合わせる。選択肢に無い理由は補足に書いてもらい、何度も出てくるものを選択肢に足す
+GOOD = [   # なぜその手が良いか
+    ("elixir_build", "後ろから出して、歩く間にエリクサーを貯める"),       # 戦う場所に着くまでの時間 × エリクサーの貯まる速さ
+    ("elixir_trade", "安いコストで高いカードを止められる"),             # 自分が使うエリクサー − 相手が使ったエリクサー
+    ("matchup", "その敵に相性が良い"),                                   # 1 対 1 の模擬戦での勝ち方 (残り体力、かかる時間)
+    ("pull", "タワーの射程に引き込める"),                               # 敵がタワーに撃たれる時間
+    ("king", "キングタワーを起こせる"),                                 # キングタワーが撃ち始めるか
+    ("support", "味方の後ろに付けて形を作る"),                         # 味方の盾役との距離と、同時に戦場に着くか
+    ("tank_front", "盾役を前に出して後衛を守る"),                       # 後衛が受けるはずのダメージの減り方
+    ("counter_push", "守ったユニットをそのまま攻めに使える"),           # 守りのあとに残る体力 × その後の脅威
+    ("punish", "相手がエリクサーを使った直後を攻める"),                 # 相手のエリクサーの見積もりが少ないこと
+    ("other_lane", "逆サイドに出して対応を迫る"),                       # 相手の守りが片方に寄っていること
+    ("spell_value", "呪文で複数、またはタワーごと巻き込める"),           # 当たる敵の合計コストとタワーへのダメージ
+    ("finish", "タワーを削り切れる"),                                   # タワーの残り体力 ≤ 与えられるダメージ
+    ("safe_range", "敵の射程の外から撃てる"),                           # 自分の射程 − 敵の射程
+    ("cycle", "安いカードで手札を回す"),                               # 欲しいカードが手札に来るまでの枚数
+    ("save", "ほかのカードを相手の切り札用に温存できる"),               # 相手のデッキで、そのカードでしか止められないもの
+]
+BAD = [    # bot の手の何が良くないか
+    ("overcommit", "エリクサーを使いすぎ (次の守りに足りない)"),
+    ("matchup", "その敵に相性が悪い"),
+    ("place", "場所が悪い"),
+    ("too_early", "出すのが早すぎる"),
+    ("too_late", "出すのが遅すぎる"),
+    ("alone", "単体で出して各個撃破される"),
+    ("wasted", "温存すべきカードを使った"),
+    ("ignored", "もっと大きな脅威を放っている"),
+    ("unneeded", "出す必要がない (タワーに任せればよい)"),
+    ("spell_bait", "呪文でまとめて取られる置き方"),
+    ("misread", "敵の認識が間違っている"),                               # 戦略ではなく「目」の問題。学習からは外して、認識の直しに回す
+]
+
+
 def _rows(match):
     return [json.loads(line) for line in open(f"logs/{match}.jsonl")]
 
@@ -92,9 +126,9 @@ def build(matches):
             s["overtime"] = s["t"] > MATCH_SEC
             before = answers.get(s["id"])
             if before and before.get("bot") == s["plays"]:
-                s["before"] = {k: before.get(k) for k in ("score", "bad", "rights")}
+                s["before"] = {k: before.get(k) for k in ("score", "bad_tags", "bad", "rights")}
             scenes.append(s)
-    data = {"scenes": scenes, "names": {k: v[1] for k, v in NAMES.items()},
+    data = {"scenes": scenes, "names": {k: v[1] for k, v in NAMES.items()}, "labels": {"good": GOOD, "bad": BAD},
             "geo": {"left": ARENA_LEFT, "tile_w": TILE_W, "river_y": RIVER_Y, "tile_h": TILE_H, "cols": COLS, "rows": ROWS,
                     "crop_y": CROP_Y[0], "scale": SCALE}}
     page = (Path(__file__).parent / "scene_review.html").read_text()
@@ -125,13 +159,19 @@ def take(lines):
         rights = a.get("rights")
         if rights is None:                     # 前の形の行 (正解が 1 つ)
             rights = [{"card": a.get("card"), "tile": a.get("tile"), "score": 100, "why": a.get("why", "")}] if a.get("card") or a.get("tile") else []
-        answers[a["id"]] = {"score": a.get("score"), "bad": a.get("bad", ""), "rights": rights, "bot": logged["plays"],
+        answers[a["id"]] = {"score": a.get("score"), "bad_tags": a.get("bad_tags", []), "bad": a.get("bad", ""), "rights": rights, "bot": logged["plays"],
                             "bot_reason": logged.get("reason", ""), "tactic": logged.get("tactic")}
         n += 1
     ANSWERS.parent.mkdir(exist_ok=True)
     ANSWERS.write_text(json.dumps(answers, ensure_ascii=False, indent=1) + "\n")
     scored = [a["score"] for a in answers.values() if a.get("score") is not None]
     print(f"受け取った採点 {n} 件。貯まった場面 {len(answers)} 個、平均 {sum(scored) / max(len(scored), 1):.0f} 点")
+    import collections
+    bad = collections.Counter(t for a in answers.values() for t in a.get("bad_tags", []))
+    good = collections.Counter(t for a in answers.values() for r in a.get("rights", []) for t in r.get("tags", []))
+    text = dict(BAD), dict(GOOD)
+    print("良くない点:", "、".join(f"{text[0].get(k, k)} {v}" for k, v in bad.most_common()) or "なし")
+    print("良い理由:", "、".join(f"{text[1].get(k, k)} {v}" for k, v in good.most_common()) or "なし")
 
 
 def check():

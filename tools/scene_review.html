@@ -65,6 +65,11 @@ label > span b { color: var(--ink); }
 .scoreRow input[type=number] { width: 72px; }
 input[type=number], select, textarea { background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 5px 8px; color: var(--ink); }
 textarea { resize: vertical; min-height: 52px; width: 100%; box-sizing: border-box; }
+.tags { display: flex; flex-wrap: wrap; gap: 5px; }
+.tg { font-size: 12px; padding: 2px 9px; border-radius: 999px; background: var(--bg); color: var(--muted); }
+.tg.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
+.field > span b { color: var(--ink); }
 .rights { display: flex; flex-direction: column; gap: 8px; font-size: 13px; color: var(--muted); }
 .rights .rlabel b { color: var(--ink); }
 #rights { display: flex; flex-direction: column; gap: 8px; }
@@ -126,7 +131,10 @@ textarea { resize: vertical; min-height: 52px; width: 100%; box-sizing: border-b
               <button type="button" id="same">この手が最善 (100 点)</button>
             </div>
           </label>
-          <label><span><b>何が良くないか</b></span><textarea id="bad" placeholder="例: 相手のエリクサーが多いのに、橋の前に単体で出している"></textarea></label>
+          <div class="field"><span><b>何が良くないか</b> 当てはまるものを選ぶ (いくつでも)</span>
+            <div class="tags" id="badTags"></div>
+            <textarea id="bad" aria-label="何が良くないか (補足)" placeholder="補足 (選択肢に無いこと、細かい事情)"></textarea>
+          </div>
           <div class="rights">
             <span class="rlabel"><b>正解の手</b> いくつでも。画面のタップは、選択中 (枠が濃い) の手の場所に入ります</span>
             <div id="rights"></div>
@@ -163,6 +171,9 @@ function rightsOf(a) {                   // 正解の手の一覧。前の形 (�
   return a.rights;
 }
 const filled = r => r.card || r.tile;
+const GOOD = DATA.labels.good, BAD = DATA.labels.bad;     // 理由の選択肢 [[名前, 画面に出す文], ...]
+const tagButtons = (list, on, f) => list.map(([key, text]) => `<button type="button" class="tg${(on || []).includes(key) ? " on" : ""}" data-f="${f}" data-tag="${key}" aria-pressed="${(on || []).includes(key)}">${esc(text)}</button>`).join("");
+function toggle(list, key) { const i = list.indexOf(key); if (i < 0) list.push(key); else list.splice(i, 1); return i < 0; }
 
 function tileXY(col, row, s) {           // マスの中心 → 画像の中の割合 (0〜1)
   const x = (G.left + (col + 0.5) * G.tile_w) * G.scale / s.size[0];
@@ -223,8 +234,8 @@ function lines() {
   for (const s of S) {
     const a = answers[s.id];
     if (!a || a.score == null || a.score === "") continue;
-    const rights = (a.rights || []).filter(filled).map(r => ({ card: r.card || null, tile: r.tile || null, score: r.score == null || r.score === "" ? 100 : +r.score, why: r.why || "" }));
-    out.push("scene:" + JSON.stringify({ id: s.id, score: +a.score, bad: a.bad || "", rights }));
+    const rights = (a.rights || []).filter(filled).map(r => ({ card: r.card || null, tile: r.tile || null, score: r.score == null || r.score === "" ? 100 : +r.score, tags: r.tags || [], why: r.why || "" }));
+    out.push("scene:" + JSON.stringify({ id: s.id, score: +a.score, bad_tags: a.bad_tags || [], bad: a.bad || "", rights }));
   }
   $("lines").value = out.join("\n");
 }
@@ -252,6 +263,7 @@ function show(i) {
   $("score").value = a.score != null ? a.score : "";
   $("scoreRange").value = a.score != null && a.score !== "" ? a.score : 50;
   $("bad").value = a.bad || "";
+  $("badTags").innerHTML = tagButtons(BAD, a.bad_tags, "bad");
   cur = 0;
   rightRows(); chips(); lines(); drawMarks();
 }
@@ -267,7 +279,8 @@ function rightRows(note) {               // 「正解の手」の行を描き直
       <span class="pts"><input type="number" data-f="score" id="rscore${k}" min="0" max="100" value="${r.score == null ? 100 : esc(r.score)}" aria-label="正解 ${k + 1} の点数">点</span>
       <button type="button" class="del" data-f="del">${list.length > 1 ? "この手を消す" : "空にする"}</button>
     </div>
-    <textarea data-f="why" id="rwhy${k}" placeholder="なぜこの手が良いか (例: 後ろから出せば、橋に着くまでにエリクサーが貯まって後衛を付けられる)">${esc(r.why || "")}</textarea>
+    <div class="tags" aria-label="なぜこの手が良いか">${tagButtons(GOOD, r.tags, "tag")}</div>
+    <textarea data-f="why" id="rwhy${k}" aria-label="なぜこの手が良いか (補足)" placeholder="補足 (選択肢に無い理由、細かい事情)">${esc(r.why || "")}</textarea>
   </div>`).join("");
 }
 
@@ -297,7 +310,12 @@ $("rights").onclick = e => {
   const k = rowOf(e);
   if (k == null) return;
   const list = rightsOf(answers[S[at].id]);
-  if (e.target.dataset.f === "del") {
+  if (e.target.dataset.f === "tag") {    // 理由の選択肢: 押すたびに付け外し (行は描き直さない)
+    const r = list[k]; r.tags = r.tags || [];
+    const on = toggle(r.tags, e.target.dataset.tag);
+    e.target.classList.toggle("on", on); e.target.setAttribute("aria-pressed", on);
+    save();
+  } else if (e.target.dataset.f === "del") {
     if (list.length > 1) list.splice(k, 1); else list[0] = { card: null, tile: null, score: 100, why: "" };
     cur = Math.min(cur, list.length - 1);
     rightRows(); save();
@@ -307,6 +325,13 @@ $("rights").onclick = e => {
     cur = k;
     document.querySelectorAll("#rights .right").forEach((el, i) => el.classList.toggle("cur", i === cur));
   }
+};
+$("badTags").onclick = e => {
+  if (e.target.dataset.f !== "bad") return;
+  const a = answers[S[at].id] || (answers[S[at].id] = {}); a.bad_tags = a.bad_tags || [];
+  const on = toggle(a.bad_tags, e.target.dataset.tag);
+  e.target.classList.toggle("on", on); e.target.setAttribute("aria-pressed", on);
+  save();
 };
 $("addRight").onclick = () => {
   const list = rightsOf(answers[S[at].id] || (answers[S[at].id] = {}));
