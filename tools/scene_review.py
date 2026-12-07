@@ -52,6 +52,17 @@ GOOD = [   # なぜその手が良いか
     # 待ち (ユーザーの用語、2026-12-07): 何も出さないのが正解。画面の「何も出さない」という選択肢の代わりに、このラベルで表す
     ("wait", "待ち", "何も出さずに待つ"),
 ]
+# 候補手ごとに付ける「良い点・悪い点」(名前, 言葉, 説明, 良い "+" か悪い "-"[, そのラベルの手にだけ出す])。手の種類 (GOOD) とは別に、
+# どの種類の手にも付けられる観点。ユーザーが足すと言ったものだけを入れる (2026-12-08)
+POINTS = [
+    # 牽制: 例) ネクロマンサーをケツ展開すると、相手はそのレーンからカードを出しづらくなる
+    ("deter", "牽制", "そのレーンに守れるユニットがいるので、相手がそちらからカードを出しづらくなる", "+"),
+    # 温存: 出してしまったことが悪い。例) ベビードラゴンは、主に防衛からのカウンターに使いたいカード
+    ("save", "温存", "ほかの使い道 (防衛からのカウンターなど) のために取っておきたいカードを、出してしまっている", "-"),
+    # カウンターを食らいやすい: 橋前攻め用。「守られやすい」も重なりが大きいので、これにまとめる (ユーザーの指示)
+    ("counter", "カウンターを食らいやすい", "相手に守られやすく、守ったユニットでそのまま攻め返されやすい", "-", ["bridge_push"]),
+]
+
 # ラベルから推測して入れる場所。ラベルを選ぶと「どのカードで?」を手札から聞き、カードの性質で場所を決める。
 # カードの性質は 3 つ: building (建物)、buildings_only (建物だけを狙うユニット)、default (それ以外のユニット)。
 # ラベルに書いていない性質のカードは、そのラベルでは選べない (ケツ展開に建物は出ない、先置きにユニットは出ない)。呪文はどれにも出ない。
@@ -85,7 +96,8 @@ SUB = {
     # そのかわり、相手のユニットから攻撃されやすい。4 つ目は、選ぶと場所をずらす量 [列, 行] (行は小さいほど相手側)
     "pre_place": [("forward1", "1 マス前", "逆サイドに出されたホグなども釣れる。ただし相手のユニットから攻撃されやすい", [0, -1])],
     "wait": [("late_game", "2・3 倍タイムで有利なデッキ"),      # 終盤のほうが強いデッキなので、いまは使わずに持ち越す
-             ("watch", "相手の様子をうかがう")],                # 相手が先に動くのを見てから選ぶ
+             ("watch", "相手の様子をうかがう"),                 # 相手が先に動くのを見てから選ぶ
+             ("hand_ok", "手札OK", "手札に守りのカードがそろっている")],
 }
 NO_PLAY = ["wait"]         # 選ぶと「何も出さない」を意味するラベル (その手にはカードも場所も無い)
 BAD = []   # bot の手の何が良くないか (選択肢はまだ無い。補足の文から、ユーザーが足すと言ったものだけを足す)
@@ -171,7 +183,7 @@ def build(matches):
     cards = {name: {"type": CARD_DATA[name]["type"], "bonly": bool(CARD_DATA[name].get("buildings_only")),
                     "air": bool(CARD_DATA[name].get("flying") or CARD_DATA[name].get("jumps_river"))}     # 橋を通らずに川を渡れるか
              for s in scenes for name in [h[0] for h in s["hand"]] + [s.get("next")] if name in CARD_DATA}
-    data = {"cards": cards, "scenes": scenes, "names": {k: v[1] for k, v in NAMES.items()}, "labels": {"good": GOOD, "bad": BAD, "no_play": NO_PLAY, "sub": SUB, "places": PLACES},
+    data = {"cards": cards, "scenes": scenes, "names": {k: v[1] for k, v in NAMES.items()}, "labels": {"good": GOOD, "bad": BAD, "no_play": NO_PLAY, "sub": SUB, "places": PLACES, "points": POINTS},
             "geo": {"left": ARENA_LEFT, "tile_w": TILE_W, "river_y": RIVER_Y, "tile_h": TILE_H, "cols": COLS, "rows": ROWS,
                     "crop_y": CROP_Y[0], "scale": SCALE}}
     page = (Path(__file__).parent / "scene_review.html").read_text()
@@ -221,6 +233,9 @@ def take(lines):
     print("良い理由:", "、".join(f"{text[1].get(k, k)} {v}" for k, v in good.most_common()) or "なし")
     sub = collections.Counter(t for a in answers.values() for r in a.get("rights", []) for t in r.get("subs", []))
     names = {o[0]: o[1] for options in SUB.values() for o in options}
+    points = collections.Counter(t for a in answers.values() for r in a.get("rights", []) for t in r.get("points", []))
+    if points:
+        print("良い点・悪い点:", "、".join(f"{ {o[0]: o[1] for o in POINTS}.get(k, k)} {v}" for k, v in points.most_common()))
     if sub:
         print("その中の理由:", "、".join(f"{names.get(k, k)} {v}" for k, v in sub.most_common()))
 
