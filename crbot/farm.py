@@ -24,7 +24,7 @@ from .controller import Controller
 CONNECTION_ERRORS = (ConnectionError, TimeoutError, OSError, subprocess.SubprocessError)
 RECONNECT_SEC = 5.0   # つなぎ直す前に待つ秒数
 MAX_CRASHES = 30      # 1 試合の中で、エラーから立ち直るのを試す回数
-KEEP_FRAME_MATCHES = 20   # 保存した対戦画面 (CRBOT_FRAMES) は新しい方からこの試合数だけ残し、古いものは消す
+KEEP_FRAME_MATCHES = 300      # 画面を残しておく試合の数 (場面の切り出しに使うので、多めに残す。1 試合 80MB ほど)
 
 # 読み直す順番: 他から使われるものを先に
 RELOAD = (state, cards, towers, units, barrel, levels, squads, belief, scout, learning, matchlog, menu, arena_sim, planner, world, tactics, bot)

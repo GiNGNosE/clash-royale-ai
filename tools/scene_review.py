@@ -25,6 +25,7 @@ from crbot.controller import ARENA_LEFT, COLS, RIVER_Y, ROWS, TILE_H, TILE_W
 CARD_DATA = json.loads(Path("crbot/carddata.json").read_text())
 OUT = Path("sim_view/scenes")
 ANSWERS = Path("feedback/scene_answers.json")
+PICS = Path("feedback/scene_pics")          # 場面の絵の保管場所。対戦の画面 (_frames/) は古い試合から消えるので、一度切り出した絵はここに残す
 STARTS = Path("feedback/start_hands.json")       # 開幕の手札の採点 {start:<試合>: {hand: "wait"/"cycle"/"play", card, note, cards, next, deck, deck_avg_elixir}}
 START_WITHIN = 6.0         # 試合の開始からこの秒数までに手札 4 枚が読めた試合だけ、開幕のケースにする
 START_CASES = 40
@@ -147,6 +148,10 @@ def _next_card(rows, i):
     return None
 
 
+def _pic(scene_id):
+    return PICS / (scene_id.replace(":", "_").replace("@", "_") + ".jpg")
+
+
 def scenes_of(match):
     """その試合で bot がカードを出すと決めた瞬間の一覧 (実際の画面が残っているものだけ)。"""
     rows, out, state = _rows(match), [], None
@@ -156,8 +161,8 @@ def scenes_of(match):
         elif r["type"] == "decision" and r.get("plays") and state is not None:
             done = [a for a in rows[i + 1:i + 6] if a["type"] == "action" and a.get("ok")]
             frame = _frame(match, r["t"])
-            if not done or frame is None:
-                continue
+            if not done or (frame is None and not _pic(f"{match}@{r['t']:.2f}").exists()):
+                continue                         # 対戦の画面も、保管した絵も無い
             out.append({"id": f"{match}@{r['t']:.2f}", "match": match, "t": r["t"], "frame": frame,
                         "elixir": state["elixir"], "enemy_elixir": state.get("enemy_elixir"),
                         "hand": state["hand"], "next": _next_card(rows, i), "towers": state["towers"],
@@ -175,17 +180,24 @@ def start_of(match):
                 return None                      # 始まってしばらく手札が読めなかった試合は使わない (もう何か出したあとかもしれない)
             frames = sorted((float(Path(f).stem), f) for f in glob.glob(f"_frames/{match}/*.jpg"))
             after = [f for t, f in frames if t >= r["t"]]
-            if not after:
+            if not after and not _pic(f"start:{match}").exists():
                 return None
-            return {"id": f"start:{match}", "match": match, "t": r["t"], "frame": after[0], "kind": "start",
+            return {"id": f"start:{match}", "match": match, "t": r["t"], "frame": after[0] if after else None, "kind": "start",
                     "elixir": r["elixir"], "enemy_elixir": r.get("enemy_elixir"), "hand": r["hand"],
                     "next": _next_card(rows, i), "towers": r["towers"], "enemies": [], "plays": [], "tactic": None, "reason": ""}
     return None
 
 
 def _picture(s, name):
-    im = Image.open(s.pop("frame")).convert("RGB").crop((0, CROP_Y[0], 1080, CROP_Y[1]))
-    im = im.resize((int(im.width * SCALE), int(im.height * SCALE)))
+    """場面の絵をページ用に置く。保管した絵があればそれを使い、無ければ対戦の画面から切り出して保管もする。"""
+    frame, kept = s.pop("frame"), _pic(s["id"])
+    if kept.exists():
+        im = Image.open(kept).convert("RGB")
+    else:
+        im = Image.open(frame).convert("RGB").crop((0, CROP_Y[0], 1080, CROP_Y[1]))
+        im = im.resize((int(im.width * SCALE), int(im.height * SCALE)))
+        PICS.mkdir(parents=True, exist_ok=True)
+        im.save(kept, quality=88)
     s["img"] = f"img/{name}.jpg"
     im.save(OUT / s["img"], quality=88)
     s["size"] = [im.width, im.height]
@@ -218,7 +230,7 @@ def build(matches):
     judged = json.loads(STARTS.read_text()) if STARTS.exists() else {}
     starts, seen_hands = [], set()
     for m in sorted((Path(p).stem for p in glob.glob("logs/*.jsonl")), reverse=True):
-        st = start_of(m) if Path(f"_frames/{m}").is_dir() else None
+        st = start_of(m)
         key = None if st is None else (tuple(sorted(h[0] for h in st["hand"])), tuple(deck_of(m)[0]))
         if st is None or key in seen_hands or len(starts) >= START_CASES:
             continue
