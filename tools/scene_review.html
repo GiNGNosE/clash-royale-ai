@@ -337,7 +337,11 @@ const NO_PLAY = DATA.labels.no_play || [];               // 選ぶと「何も�
 const GOOD = DATA.labels.good, BAD = DATA.labels.bad;     // 理由の選択肢 [[名前, 画面に出す言葉, 説明 (あれば)], ...]
 for (const a of Object.values(answers)) for (const r of a.rights || [])      // 名前を変えた選択肢を、下書きでも新しい名前に直す
   if (r.tags) r.tags = r.tags.map(t => t === "elixir_build" ? "back_deploy" : t);
-const tagButtons = (list, on, f) => list.map(([key, text, tip]) => `<button type="button" class="tg${(on || []).includes(key) ? " on" : ""}" data-f="${f}" data-tag="${key}" aria-pressed="${(on || []).includes(key)}"${tip ? ` title="${esc(tip)}"` : ""}>${esc(text)}</button>`).join("");
+// off(key): そのラベルを選べなくするか (もう付いているものは、外せるように選べるままにする)
+const tagButtons = (list, on, f, off) => list.map(([key, text, tip]) => `<button type="button" class="tg${(on || []).includes(key) ? " on" : ""}" data-f="${f}" data-tag="${key}" aria-pressed="${(on || []).includes(key)}"${tip ? ` title="${esc(tip)}"` : ""}${off && !(on || []).includes(key) && off(key) ? " disabled" : ""}>${esc(text)}</button>`).join("");
+// 選んだカードでは出せないラベル: 場所の決まりがあるラベルのうち、そのカードの種類の場所が無いもの
+// (建物にケツ展開・橋前攻めは無い。ユニットに先置きは無い)。カードをまだ選んでいなければ、どれも選べる
+const tagOff = r => key => !!(r.card && r.card !== "none" && CARDS[r.card] && PLACES[key] && !placeKind(r.card, key));
 function toggle(list, key) { const i = list.indexOf(key); if (i < 0) list.push(key); else list.splice(i, 1); return i < 0; }
 
 function tileXY(col, row, s) {           // マスの中心 → 画像の中の割合 (0〜1)
@@ -536,7 +540,7 @@ function rightRows(note) {               // 「正解の手」の行を描き直
     </div>
     <dl class="rgrid">
       ${start ? `<dt>手</dt><dd><div class="tags">${HAND_CHOICES.map(([v, text, tip]) => `<button type="button" class="tg cd${r.kind === v ? " on" : ""}" data-f="kind" data-v="${v}" aria-pressed="${r.kind === v}" title="${tip}">${text}</button>`).join("")}</div></dd>` : ""}
-      ${start && !r.kind ? "" : `<dt>${wait ? "理由" : "ラベル"}</dt><dd>${start && wait ? "" : `<div class="tags">${tagButtons(start ? GOOD.filter(l => !NO_PLAY.includes(l[0])) : GOOD, r.tags, "tag")}</div>`}${subRows(r)}</dd>`}
+      ${start && !r.kind ? "" : `<dt>${wait ? "理由" : "ラベル"}</dt><dd>${start && wait ? "" : `<div class="tags">${tagButtons(start ? GOOD.filter(l => !NO_PLAY.includes(l[0])) : GOOD, r.tags, "tag", tagOff(r))}</div>`}${subRows(r)}</dd>`}
       ${wait || !more ? "" : `<dt>評価</dt><dd><div class="tags">${pointButtons(r)}</div>${prepRow}</dd>`}
       ${more ? `<dt>${sup ? "援護 (この手)" : two ? "タンク" : "カード"}</dt><dd><div class="tags">${cards}</div></dd>` : ""}
       ${more ? `<dt>${sup ? "援護の場所" : two ? "タンクの場所" : "場所"}</dt><dd><div class="tags${sups.some(sp => sp.card) ? " to" + (toMain ? " cur" : "") : ""}" data-to="m">${places}</div></dd>` : ""}
