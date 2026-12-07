@@ -265,7 +265,12 @@ const pointButtons = r => pointsFor(r).map(o => `<button type="button" class="tg
 // 援護を出すタイミング。秒数では持たない: 「タンクが先に狙われる」は、タンクと援護それぞれの出現の待ち時間・速さ・出す場所から
 // 決まる量なので、ユニットの組み合わせごとに計算する (同じ待ち時間・同じ速さのユニットには同じ値が当てはまる)
 const TIMINGS = [["after_tank", "タンクが先に狙われるように", "援護がタンクより先にタワーの射程に入らないよう、遅らせて出す (遅らせる長さは、両方の出現の待ち時間・速さ・場所から決まる)"],
-                 ["same", "同時", "タンクと同時に出す"]];
+                 ["same", "同時", "タンクと同時に出す"],
+                 ["asap", "可能な限り早く", "次のカードが手札に来て、エリクサーが足りたらすぐに出す"]];
+// 援護のカードごとの選択肢: 「次のカード」(まだ手札に無い) は同時には出せないので、「同時」の代わりに「可能な限り早く」を出す
+const isNext = c => !!c && c === S[at].next && !S[at].hand.some(h => h[0] === c);
+const timingsFor = sp => TIMINGS.filter(t => t[0] !== (isNext(sp.card) ? "same" : "asap"));
+const timingOf = sp => (timingsFor(sp).find(t => t[0] === sp.timing) || TIMINGS[0])[0];      // 選べない値が残っていたら、最初の選択肢として扱う
 const CENTER_COLS = [DATA.geo.cols / 2 - 1, DATA.geo.cols / 2];      // 中央の列 (8 と 9)
 function syncAuto(r) {                   // 自動で付くタグを、ラベル・カード・場所に合わせて付け外しする
   const auto = (key, flag, fits) => {
@@ -398,7 +403,7 @@ function lines() {
   for (const s of SCENES) {
     const a = answers[s.id];
     if (!a || a.score == null || a.score === "") continue;
-    const rights = (a.rights || []).filter(filled).map(r => ({ card: r.card || null, tiles: r.card === "none" ? [] : (r.tiles || []), score: r.score == null || r.score === "" ? 100 : +r.score, supports: (r.supports || []).filter(sp => sp.card).map(sp => ({ card: sp.card, tiles: sp.tiles || [], timing: sp.timing || TIMINGS[0][0] })), tags: r.tags || [], subs: r.subs || [], points: r.points || [], why: r.why || "" }));
+    const rights = (a.rights || []).filter(filled).map(r => ({ card: r.card || null, tiles: r.card === "none" ? [] : (r.tiles || []), score: r.score == null || r.score === "" ? 100 : +r.score, supports: (r.supports || []).filter(sp => sp.card).map(sp => ({ card: sp.card, tiles: sp.tiles || [], timing: timingOf(sp) })), tags: r.tags || [], subs: r.subs || [], points: r.points || [], why: r.why || "" }));
     out.push("scene:" + JSON.stringify({ id: s.id, score: +a.score, bad_tags: a.bad_tags || [], bad: a.bad || "", rights }));
   }
   $("lines").value = out.join("\n");
@@ -471,7 +476,7 @@ function rightRows(note) {               // 「正解の手」の行を描き直
         `<button type="button" class="tg cd${sp.card === c ? " on" : ""}" data-f="support" data-n="${n}" data-card="${esc(c)}" aria-pressed="${sp.card === c}">${esc(name(c))}${c === s.next && !hand.includes(c) ? " (次のカード)" : ""}</button>`).join("")
         || `<span class="quiet">援護に出せるカードがありません</span>`;
       const label = "援護" + (sups.length > 1 ? " " + (n + 1) : "");
-      const timing = !sp.card ? "" : `<div class="tags sub"><span>出すタイミング</span>${TIMINGS.map(([v, text, tip]) => `<button type="button" class="tg${(sp.timing || TIMINGS[0][0]) === v ? " on" : ""}" data-f="timing" data-n="${n}" data-v="${v}" aria-pressed="${(sp.timing || TIMINGS[0][0]) === v}" title="${tip}">${text}</button>`).join("")}</div>`;
+      const timing = !sp.card ? "" : `<div class="tags sub"><span>出すタイミング</span>${timingsFor(sp).map(([v, text, tip]) => `<button type="button" class="tg${timingOf(sp) === v ? " on" : ""}" data-f="timing" data-n="${n}" data-v="${v}" aria-pressed="${timingOf(sp) === v}" title="${tip}">${text}</button>`).join("")}</div>`;
       return `<dt>${label}</dt><dd><div class="tags">${picks}<button type="button" class="tg" data-f="delsup" data-n="${n}" title="この援護を消す">消す</button></div>${timing}</dd>`
         + (sp.card ? `<dt>${label}の場所</dt><dd><div class="tags to${r._to === "s" + n ? " cur" : ""}" data-to="s${n}">${(sp.tiles || []).map((t, i) => `<button type="button" class="tg pl" data-f="unsup" data-n="${n}" data-i="${i}" title="この場所を消す" aria-label="${label}の場所 (${t[0]}, ${t[1]}) を消す">(${t[0]}, ${t[1]}) ×</button>`).join("")}<span class="quiet">${esc(PLACES[place].support_why[CARDS[sp.card] && CARDS[sp.card].air ? "air" : "default"])}</span></div></dd>` : "");
     }).join("") + (two ? `<dt></dt><dd><div><button type="button" data-f="addsup">援護を足す</button></div></dd>` : "");
