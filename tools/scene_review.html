@@ -320,7 +320,16 @@ $("rights").onclick = e => {
   if (e.target.dataset.f === "tag") {    // 理由の選択肢: 押すたびに付け外し (行は描き直さない)
     const r = list[k]; r.tags = r.tags || [];
     const on = toggle(r.tags, e.target.dataset.tag);
-    e.target.classList.toggle("on", on); e.target.setAttribute("aria-pressed", on);
+    const tiles = on && r.card !== "none" ? (GOOD.find(l => l[0] === e.target.dataset.tag) || [])[3] : null;
+    if (tiles && tiles.length) {         // 場所の決まっているラベル: この手に 1 つ目の場所を入れ、残りの場所は同じ内容の手として足す (要らない側は消せる)
+      r.tile = tiles[0];
+      for (const t of tiles.slice(1))
+        if (!list.some(o => o.card === r.card && o.tile && o.tile[0] === t[0] && o.tile[1] === t[1]))
+          list.push({ card: r.card, tile: t, score: r.score, tags: r.tags.slice(), why: r.why || "" });
+      cur = k; rightRows();
+    } else {
+      e.target.classList.toggle("on", on); e.target.setAttribute("aria-pressed", on);
+    }
     save();
   } else if (e.target.dataset.f === "del") {
     if (list.length > 1) list.splice(k, 1); else list[0] = { card: null, tile: null, score: 100, why: "" };
