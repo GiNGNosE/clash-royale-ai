@@ -132,6 +132,7 @@ textarea { resize: vertical; min-height: 52px; width: 100%; box-sizing: border-b
         <span class="key" style="color:var(--mine)"><i class="dot"></i>あなたの候補手</span>
         <span>カーソルのマス <b id="hover">–</b></span>
         <label style="flex-direction:row;align-items:center;gap:5px"><input type="checkbox" id="grid" checked>マス目</label>
+        <label style="flex-direction:row;align-items:center;gap:5px"><input type="checkbox" id="seen" checked>bot の認識</label>
       </div>
       <p class="note">画面をタップすると、選択中の候補手にそのマスが入ります。画面の下の手札の絵を押すと、そのカードが選ばれます。マスは (列, 行)。列は左から 0〜17、行は上から 0〜31 です。</p>
     </div>
@@ -428,6 +429,18 @@ function drawMarks() {
   };
   const css = getComputedStyle(document.documentElement);
   for (const [card, tile] of s.plays) out += mark(tile, css.getPropertyValue("--bot").trim(), name(card));
+  // bot がその瞬間に認識していたコマ: 相手は赤、自分は青の四角と名前 (相手はレベルと確からしさも)。基準の画面を見ているときだけ出す
+  // (前後の画面では位置が変わっているので出さない)。認識違いとして指摘したものは、太い枠にする
+  if ($("seen").checked && mode !== "start" && !offBase) {
+    const wrong = new Set((a.bot_misread || []).filter(x => x !== "missed" && x !== "hand"));
+    for (const u of s.seen || []) {
+      const [fx, fy] = tileXY(u.pos[0] - 0.5, u.pos[1] - 0.5, s), x = fx * W, y = fy * H, col = u.side === "enemy" ? "#ff5a4f" : "#4fa3ff";
+      const label = (u.type === "unknown" ? "不明" : name(u.type)) + (u.level ? " Lv" + u.level : "") + (u.conf != null ? " " + Math.round(u.conf * 100) + "%" : "");
+      out += `<rect x="${x - 13}" y="${y - 13}" width="26" height="26" fill="none" stroke="#000" stroke-width="${wrong.has(u.k) ? 7 : 4}"/>`
+        + `<rect x="${x - 13}" y="${y - 13}" width="26" height="26" fill="none" stroke="${col}" stroke-width="${wrong.has(u.k) ? 5 : 2}"${wrong.has(u.k) ? "" : ' stroke-dasharray="5 3"'}/>`
+        + `<text x="${x}" y="${y + 26}" font-size="10" font-weight="700" fill="${col}" text-anchor="middle" stroke="#000" stroke-width="3" paint-order="stroke">${esc(label)}${wrong.has(u.k) ? " ✕" : ""}</text>`;
+    }
+  }
   // 候補手の場所: 選択中の手ははっきり、ほかの手は薄く描く (選んでいる手と画面が連動する)
   let others = "", chosen = "";
   (a.rights || []).forEach((r, k) => {
@@ -494,7 +507,9 @@ function lines() {
     const a = answers[s.id];
     if (!a || a.score == null || a.score === "") continue;
     const rights = (a.rights || []).filter(filled).map(r => ({ card: r.card || null, tiles: r.card === "none" ? [] : (r.tiles || []), score: r.score == null || r.score === "" ? 100 : +r.score, supports: (r.supports || []).filter(sp => sp.card).map(sp => ({ card: sp.card, tiles: sp.tiles || [], timing: timingOf(sp) })), tags: r.tags || [], subs: r.subs || [], points: (r.points || []).filter(x => pointsFor(r).some(o => o[0] === x)), prepare_for: isPrep(r) ? r.prep_for || null : null, prepare_tiles: isPrep(r) && r.prep_for ? r.prep_tiles || [] : [], why: r.why || "" }));
-    out.push("scene:" + JSON.stringify({ id: s.id, score: +a.score, bad_tags: a.bad_tags || [], bad: a.bad || "", bot_tags: a.bot_tags || [], bot_subs: a.bot_subs || [], bot_points: a.bot_points || [], rights }));
+    out.push("scene:" + JSON.stringify({ id: s.id, score: +a.score, bad_tags: a.bad_tags || [], bad: a.bad || "", bot_tags: a.bot_tags || [], bot_subs: a.bot_subs || [], bot_points: a.bot_points || [],
+      bot_misread: !a.bot_misread_on ? [] : (a.bot_misread || []).map(k => { const u = (s.seen || []).find(x => x.k === k); return u ? { what: "unit", side: u.side, type: u.type, pos: u.pos } : { what: k }; }).concat((a.bot_misread || []).length ? [] : [{ what: "unspecified" }]),
+      rights }));
   }
   $("lines").value = out.join("\n");
 }
@@ -516,12 +531,15 @@ function setMode(m) {
   show(0);
 }
 
+let offBase = false;                     // 基準でない画面 (前後の画面) を見ているか
 function aroundShow() {                  // スライダーの位置の画面を出す。基準でない画面を見ている間は、そのことが分かるようにする
   const ar = S[at].around || [], x = ar[+$("around").value];
   if (!x) return;
   $("shot").src = x[1];
   $("aroundAt").textContent = x[0] === 0 ? "基準の画面" : (x[0] < 0 ? `${-x[0]} 秒前` : `${x[0]} 秒後`);
-  $("board").classList.toggle("off-base", x[0] !== 0);
+  offBase = x[0] !== 0;
+  $("board").classList.toggle("off-base", offBase);
+  drawMarks();                             // bot の認識の重ね表示は、基準の画面のときだけ
   $("aroundBase").disabled = x[0] === 0;
 }
 $("around").oninput = aroundShow;
@@ -632,6 +650,7 @@ $("prev").onclick = () => show(at - 1);
 $("next").onclick = () => show(at + 1);
 $("chips").onclick = e => { const b = e.target.closest("[data-i]"); if (b) show(+b.dataset.i); };
 $("grid").onchange = drawMarks;
+$("seen").onchange = drawMarks;
 $("score").oninput = e => { const v = e.target.value === "" ? null : Math.max(0, Math.min(100, +e.target.value)); if (v != null) $("scoreRange").value = v; edit({ score: v }); };
 $("scoreRange").oninput = e => { $("score").value = e.target.value; edit({ score: +e.target.value }); };
 $("same").onclick = () => { $("score").value = 100; $("scoreRange").value = 100; edit({ score: 100 }); };
@@ -777,7 +796,20 @@ function botLab() {
   if (mode === "start") return;
   const b = botView(answers[S[at].id] || {});
   $("botLab").innerHTML = `<div class="tags">${tagButtons(GOOD.filter(l => !NO_PLAY.includes(l[0])), b.tags, "tag")}</div>${subRows(b)}`
-    + `<div class="tags">${pointButtons(b)}</div>`;
+    + `<div class="tags">${pointButtons(b)}</div>` + misreadRows(answers[S[at].id] || {});
+}
+// 認識違い: bot の認識が実際と違っていた、という指摘。付けると、どの認識が違うかを選べる (いくつでも):
+// bot が認識していたコマそれぞれ / 見落とし (いるのに認識していない) / 手札
+function misreadRows(a) {
+  if ((a.bot_misread || []).some(x => typeof x === "object")) {      // 取り込み済みの採点 (対象がコマの中身で入っている) を、画面の形に戻す
+    a.bot_misread_on = true;
+    a.bot_misread = a.bot_misread.map(x => x.what !== "unit" ? x.what : ((S[at].seen || []).find(u => u.type === x.type && u.side === x.side && u.pos[0] === x.pos[0] && u.pos[1] === x.pos[1]) || {}).k).filter(k => k && k !== "unspecified");
+  }
+  const on = !!a.bot_misread_on, picked = a.bot_misread || [], s = S[at];
+  const b = (key, text, tip) => `<button type="button" class="tg cd${picked.includes(key) ? " on" : ""}" data-f="misread" data-tag="${key}" aria-pressed="${picked.includes(key)}"${tip ? ` title="${tip}"` : ""}>${esc(text)}</button>`;
+  const units = (s.seen || []).map(u => b(u.k, (u.side === "enemy" ? "相手の" : "自分の") + (u.type === "unknown" ? "不明" : name(u.type)) + ` (${Math.round(u.pos[0])}, ${Math.round(u.pos[1])})`));
+  return `<div class="tags"><button type="button" class="tg pt minus${on ? " on" : ""}" data-f="misreadOn" data-tag="misread" aria-pressed="${on}" title="bot の認識 (コマ・手札) が、実際の画面と違っている">− 認識違い</button></div>`
+    + (on ? `<div class="tags sub"><span>どの認識が違うか</span>${units.join("")}${b("missed", "見落とし", "画面にいるのに、bot が認識していないコマがある")}${b("hand", "手札", "手札の読みが違う")}</div>` : "");
 }
 $("botLab").onclick = e => {
   const f = e.target.dataset.f, tag = e.target.dataset.tag;
@@ -789,6 +821,8 @@ $("botLab").onclick = e => {
     a.bot_points = (a.bot_points || []).filter(x => pointsFor(botView(a)).some(o => o[0] === x));
   } else if (f === "sub") { a.bot_subs = a.bot_subs || []; toggle(a.bot_subs, tag); }
   else if (f === "point") { a.bot_points = a.bot_points || []; toggle(a.bot_points, tag); }
+  else if (f === "misreadOn") { a.bot_misread_on = !a.bot_misread_on; if (!a.bot_misread_on) a.bot_misread = []; }
+  else if (f === "misread") { a.bot_misread = a.bot_misread || []; toggle(a.bot_misread, tag); }
   botLab(); save();
 };
 $("badTags").onclick = e => {

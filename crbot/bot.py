@@ -41,6 +41,10 @@ SNAP_EVERY_SEC = 0.5              # 盤面を保存する間隔 (カードを出
 # タワーの大きさと余裕を足した距離より遠ければ、そのタワーは毎回は読まない (0.5 秒おきには読む: 呪文は遠くからでも届く)
 HOT_DIST = max(d.get("range", 0.0) for d in tactics.ENEMY.values()) + 3.0
 FRAME_EVERY_SEC = 1.0
+# bot が対戦に気づく (エリクサーのバーが読める) のは、画面の残り時間が動き出してから約 4 秒あと。
+# 保存した画面 6 試合ぶんで、bot の時計と画面の「残り時間」を比べて測った値 (どの試合も 3.8〜4.8 秒)。
+# 試合の経過時間 (2 倍タイムの始まり、待つ決まりの期限) は、このぶんを足して数える。記録と保存画面の時刻は、これまでどおり bot の時計のまま
+START_LAG_SEC = 4.0
 STALL_SEC = 4.0                   # 対戦中にこの秒数、新しい画面が届かなければ接続切れとみなす
 UNKNOWN_CARD_SEC = 5.0            # 手札のスロットがこの秒数見分けられなければ、知らないカードとみなす
 UNKNOWN_CARD_DIR = Path("unknown_cards")
@@ -209,7 +213,7 @@ def run(cap, ctl, log=print, match_log=None):
     pending_spells = []      # 撃った呪文のうち、結果をまだ確かめていないもの
     defenses = {}            # レーン → 進行中の防衛 (敵が自陣に入ってから消えるまで)
     frames_seen, frame_time = cap.count, time.time()
-    enemy_elixir = tactics.EnemyElixir(time.time())     # 相手のエリクサーの推定
+    enemy_elixir = tactics.EnemyElixir(time.time(), lag=START_LAG_SEC)     # 相手のエリクサーの推定
     enemy_levels = levels.LevelVotes()                   # 敵のレベルを画面の数字から読む (模擬戦の体力・攻撃力に使う)
     board = world.World(tactics.CARDS)                   # 盤面の記憶: 自分のユニットを模擬戦と同じ決まりで動かし続け、見えたら実際の値に直す
     own_tracker = EnemyTracker()                         # 自分のユニットの表示を、個体ごとに追いかける
@@ -381,7 +385,7 @@ def run(cap, ctl, log=print, match_log=None):
             tick_since = now if tick_elixir is not None and elixir == tick_elixir + 1 else None
             tick_elixir = elixir
         ctx = tactics.Context(now=now, elixir=elixir, elixir_since=tick_since, hand=hand, towers=dict(towers.hp),
-                              enemy_elixir=enemy_elixir.value, match_time=now - start, enemy_deck=list(beliefs.deck),
+                              enemy_elixir=enemy_elixir.value, match_time=now - start + START_LAG_SEC, enemy_deck=list(beliefs.deck),
                               enemies=[u for u in units if u["side"] == "enemy"] + incoming, own=own,
                               own_seen=[u for u in units if u["side"] == "own"],
                       last_defend=last_defend, tower_hit=tower_hit)

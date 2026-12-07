@@ -51,6 +51,7 @@ PLACEABLE = {
                "enemy_right": {"bridge": [[14, 15], [14, 16]], "box": [9, 11, 17, 14]}},
 }
 MATCH_SEC = 180.0
+START_LAG = 4.0            # 記録の時刻 (bot の時計) は、画面の残り時間が動き出してから約 4 秒遅れて始まる (保存画面 6 試合で測った値。crbot/bot.py の START_LAG_SEC と同じ)
 NEXT_SETTLE = 2.0          # カードを出してから、次のカードが手札に入りきるまでの秒数
 DOUBLE_SEC = 120.0         # エリクサーが 2 倍になる時刻 (残り 1 分から)
 TRIPLE_SEC = 240.0         # 3 倍になる時刻 (延長の後半 1 分)
@@ -322,6 +323,11 @@ def scenes_of(match):
                         "elixir": state["elixir"], "enemy_elixir": state.get("enemy_elixir"),
                         "hand": hand, "next": _next_card(rows, i), "towers": state["towers"],
                         "enemies": [{"type": u["type"], "pos": u["pos"]} for u in state["units"] if u.get("side") == "enemy"],
+                        # bot がその瞬間に認識していたコマ (画像に重ねて見せる。認識違いの指摘の対象にもなる)。
+                        # 相手: 画面から見分けたもの (種類、位置、レベル、確からしさ)。自分: 出した記憶から追っているもの (種類、位置)
+                        "seen": [{"k": f"e{n}", "side": "enemy", "type": u["type"], "pos": u["pos"], "level": u.get("level"), "conf": u.get("conf")}
+                                 for n, u in enumerate(u for u in state["units"] if u.get("side") == "enemy")]
+                                + [{"k": f"o{n}", "side": "own", "type": u[0], "pos": [u[1], u[2]]} for n, u in enumerate(state.get("own_field") or [])],
                         "plays": r["plays"], "tactic": r.get("tactic"), "reason": r.get("reason", "")})
     return out
 
@@ -397,6 +403,18 @@ def _around(s, name, frame):
 def _picture(s, name, around=False):
     """場面の絵をページ用に置く。保管した絵があればそれを使い、無ければ対戦の画面から切り出して保管もする。"""
     frame, kept = s.pop("frame"), _pic(s["id"])
+    if frame:
+        # 自分のエリクサーは、見せる画面そのものから読む。記録の値は「決める直前に保存した盤面」のもので、最大 1 秒ほど古い
+        # (その間に 1 つ貯まっていると、画面は 10 なのに 9 と出る)。相手の見積もりも、同じぶん進める
+        import numpy as np
+        from crbot.capture import SCALE as FRAME_SCALE
+        from crbot.state import read_elixir
+        im0 = Image.open(frame).convert("RGB")
+        seen = read_elixir(np.asarray(im0.resize((round(im0.width * FRAME_SCALE), round(im0.height * FRAME_SCALE)))))
+        if seen is not None and s.get("elixir") is not None and seen != s["elixir"]:
+            if s.get("enemy_elixir") is not None and seen > s["elixir"]:
+                s["enemy_elixir"] = round(min(10.0, s["enemy_elixir"] + (seen - s["elixir"])), 1)
+            s["elixir"] = seen
     if kept.exists():
         im = Image.open(kept).convert("RGB")
     else:
@@ -427,12 +445,13 @@ def build(matches):
         for s in [found[int(k * step)] for k in range(min(PER_MATCH, len(found)))]:
             _picture(s, f"{len(scenes):03d}", around=True)
             s["deck"], s["deck_avg"] = deck_of(m)
-            s["rate"] = 1 if s["t"] < DOUBLE_SEC else 2 if s["t"] < TRIPLE_SEC else 3     # エリクサーの倍率
-            s["left"] = max(MATCH_SEC - s["t"], 0.0)
-            s["overtime"] = s["t"] > MATCH_SEC
+            real = s["t"] + START_LAG              # 実際の経過時間 (画面の残り時間と合う)
+            s["rate"] = 1 if real < DOUBLE_SEC else 2 if real < TRIPLE_SEC else 3     # エリクサーの倍率
+            s["left"] = max(MATCH_SEC - real, 0.0)
+            s["overtime"] = real > MATCH_SEC
             before = answers.get(s["id"])
             if before and before.get("bot") == s["plays"]:
-                s["before"] = {k: before.get(k) for k in ("score", "bad_tags", "bad", "rights", "bot_tags", "bot_subs", "bot_points")}
+                s["before"] = {k: before.get(k) for k in ("score", "bad_tags", "bad", "rights", "bot_tags", "bot_subs", "bot_points", "bot_misread")}
             scenes.append(s)
     # 開幕の手札のケース: 画面の残っている試合すべてから 1 つずつ (新しい順に START_CASES 個まで)。同じ 4 枚の手札は 1 つにまとめる
     judged = json.loads(STARTS.read_text()) if STARTS.exists() else {}
@@ -444,7 +463,7 @@ def build(matches):
             continue
         seen_hands.add(key)
         _picture(st, f"s{len(starts):03d}")
-        st["rate"], st["left"], st["overtime"] = 1, MATCH_SEC - st["t"], False
+        st["rate"], st["left"], st["overtime"] = 1, MATCH_SEC - st["t"] - START_LAG, False
         st["deck"], st["deck_avg"] = deck_of(m)
         if st["id"] in judged:
             st["before"] = {"hands": [dict(it) for it in judged[st["id"]].get("items", [])]}
@@ -596,6 +615,8 @@ def take(lines):
         answers[a["id"]] = {"score": a.get("score"), "bad_tags": a.get("bad_tags", []), "bad": a.get("bad", ""),
                             # bot が出した手そのものに付けたラベル (候補手と同じラベル・理由・良い点悪い点)
                             "bot_tags": a.get("bot_tags", []), "bot_subs": a.get("bot_subs", []), "bot_points": a.get("bot_points", []),
+                            # 認識違いの指摘: どの認識が違うか [{"what": "unit", side, type, pos} / {"what": "missed"} (いるのに認識していない) / {"what": "hand"}]
+                            "bot_misread": a.get("bot_misread", []),
                             "hand_cards": [h[0] for h in _state_at(a["id"])["hand"]], "rights": rights, "bot": logged["plays"],
                             "bot_reason": logged.get("reason", ""), "tactic": logged.get("tactic"),
                             "deck": deck_of(a["id"].split("@")[0])[0], "deck_avg_elixir": deck_of(a["id"].split("@")[0])[1]}

@@ -918,8 +918,8 @@ class EnemyElixir:
     多めに見積もる側に倒してある (引き忘れはあっても、引き過ぎは起きにくいようにしている)。
     """
 
-    def __init__(self, now):
-        self.start = self.t = now
+    def __init__(self, now, lag=0.0):
+        self.start, self.t = now - lag, now      # lag: 対戦に気づくのが遅れた秒数 (倍率の切り替わりを、実際の経過時間で数える)
         self.value = ELIXIR_START
         self.first = {}          # 個体の番号 → 最初に見えた時刻
         self.counted = set()     # もう数えた個体
