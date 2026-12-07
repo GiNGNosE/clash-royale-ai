@@ -45,6 +45,7 @@ LANE_COL = {"left": 3, "right": 14}
 PRINCESS_TILE = {"left": (3, 7), "right": (14, 7)}     # 敵プリンセスタワー (呪文の狙い)
 KING_TILE = (8, 3)                                      # 敵キングタワー
 RIVER_ROW = 16                # これ以上の row は自陣側
+OWN_FIRST_ROW = 17            # 自陣でカードを置ける、いちばん前の row (15 と 16 は川)
 BACK_ROW = 30                 # キングタワーの横 (後ろから出して時間を稼ぐ場所)
 ENEMY_TOWER_ROW = 9           # ユニットが敵プリンセスタワーを殴り始めるあたり
 
@@ -1008,7 +1009,8 @@ class Proposal:
 
 def spell_finisher(ctx):
     # 着弾が遅い呪文から先に撃つ (同時に当たるように)
-    spells = sorted(ctx.ready("spell"), key=lambda sn: -spell_flight(sn[1], *KING_TILE))
+    spells = sorted([sn for sn in ctx.ready("spell") if CARDS[sn[1]]["tower_damage"] > 0],      # タワーに届く呪文だけ
+                    key=lambda sn: -spell_flight(sn[1], *KING_TILE))
     targets = [("enemy_king", KING_TILE)] + [(f"enemy_{lane}", PRINCESS_TILE[lane])
                                              for lane in ("left", "right")]
     for name, tile in targets:
@@ -1495,13 +1497,24 @@ def spell_value(ctx):
         spell = CARDS[name]
         future = [(u, lead(u, name)) for u in enemies]
         for _, (col, row) in future:
-            inside = [(u, p) for u, p in future
-                      if ((p[0] - col) ** 2 + (p[1] - row) ** 2) ** 0.5 <= spell["radius"] - 0.5]
+            if spell.get("own_side"):
+                # 自陣に置いて前へ転がる呪文 (バーバリアンバレルなど): 置けるのは自陣だけ。置いた所から reach マス先までの、
+                # 幅 radius の帯に入る敵に当たる。狙う敵のすぐ手前 (自陣のいちばん前より手前には置けない) に置く
+                place_row = max(float(OWN_FIRST_ROW), row + 1.0)
+                if row < place_row - spell["reach"]:
+                    continue                                   # 自陣から転がしても届かない
+                inside = [(u, p) for u, p in future
+                          if abs(p[0] - col) <= spell["radius"] - 0.5 and place_row - spell["reach"] <= p[1] <= place_row]
+            else:
+                inside = [(u, p) for u, p in future
+                          if ((p[0] - col) ** 2 + (p[1] - row) ** 2) ** 0.5 <= spell["radius"] - 0.5]
             killed = [(u, p) for u, p in inside if ENEMY_HP.get(u["type"], 600) <= spell["damage"]]
             if not killed:
                 continue
             value = sum(ENEMY_THREAT.get(u["type"], 2.0) for u, _ in killed)
             aim = _centroid([p for _, p in killed])
+            if spell.get("own_side"):
+                aim = (round(aim[0], 1), place_row)
             tower = next((lane for lane, (tc, tr) in PRINCESS_TILE.items()
                           if ((tc - aim[0]) ** 2 + (tr - aim[1]) ** 2) ** 0.5 <= spell["radius"]
                           and (ctx.towers.get(f"enemy_{lane}") or 0) > 0), None)
@@ -1681,7 +1694,7 @@ def avoid_leak(ctx):
                         f"エリクサーが満タンで、敵の攻めが {hot} レーンに迫っている。溢れさせないよう、その攻めを一番よく"
                         f"受けられる {name} をそのレーンのタワーの前に先に出しておく (後ろからの展開はしない)",
                         [(slot, name, (LANE_COL[hot] + (2 if hot == "left" else -2), DEFEND_ROW))], lanes=(hot,))
-    spells = ctx.ready_offense("spell")
+    spells = [sn for sn in ctx.ready_offense("spell") if CARDS[sn[1]]["tower_damage"] > 0]     # タワーに届かない呪文 (自陣から転がすもの) は撃たない
     if spells:
         slot, name = max(spells, key=lambda sn: CARDS[sn[1]]["tower_damage"])
         return Proposal("avoid_leak", WEIGHTS["avoid_leak"],
