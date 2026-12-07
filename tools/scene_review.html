@@ -182,16 +182,20 @@ const sameTile = (a, b) => a[0] === b[0] && a[1] === b[1];
 function addTile(r, t) { if (!r.tiles.some(o => sameTile(o, t))) r.tiles.push(t); }
 const SUB = DATA.labels.sub || {};                        // ラベルを選んだときに、その下で選べる理由 {ラベル: [[名前, 言葉], ...]}
 const PLACES = DATA.labels.places || {}, CARDS = DATA.cards || {};   // ラベルから推測する場所と、カードの性質 (種類、建物だけを狙うか)
-const placeKind = card => CARDS[card] && CARDS[card].type === "troop" ? (CARDS[card].bonly ? "buildings_only" : "default") : null;
+function placeKind(card, tag) {          // そのラベルで、このカードがどの性質として扱われるか (扱えないカードなら null)
+  const c = CARDS[card];
+  const kind = !c ? null : c.type === "building" ? "building" : c.type === "troop" ? (c.bonly ? "buildings_only" : "default") : null;
+  return kind && PLACES[tag] && PLACES[tag][kind] ? kind : null;
+}
 function applyPlaces(r) {                // 付いているラベルとカードから、場所を推測して入れ直す (ユニット以外のカードなら何もしない)
   for (const t of r.tags || []) {
-    const kind = PLACES[t] && placeKind(r.card);
+    const kind = placeKind(r.card, t);
     if (kind) r.tiles = PLACES[t][kind].map(x => x.slice());
   }
 }
 const pickRows = r => (r.tags || []).filter(t => PLACES[t]).map(t => {
-  const cards = S[at].hand.map(h => h[0]).filter(c => placeKind(c)), kind = placeKind(r.card);
-  return `<div class="tags sub"><span>どのユニットで?</span>${cards.map(c => `<button type="button" class="tg${r.card === c ? " on" : ""}" data-f="pick" data-card="${esc(c)}" aria-pressed="${r.card === c}">${esc(name(c))}</button>`).join("") || "<span>手札に出せるユニットがありません</span>"}${kind ? `<span>${esc(PLACES[t].why[kind])}</span>` : ""}</div>`;
+  const cards = S[at].hand.map(h => h[0]).filter(c => placeKind(c, t)), kind = placeKind(r.card, t);
+  return `<div class="tags sub"><span>どのカードで?</span>${cards.map(c => `<button type="button" class="tg${r.card === c ? " on" : ""}" data-f="pick" data-card="${esc(c)}" aria-pressed="${r.card === c}">${esc(name(c))}</button>`).join("") || "<span>手札に当てはまるカードがありません</span>"}${kind ? `<span>${esc(PLACES[t].why[kind])}</span>` : ""}</div>`;
 }).join("");
 const subRows = r => (r.tags || []).filter(t => SUB[t]).map(t => `<div class="tags sub"><span>${esc((GOOD.find(l => l[0] === t) || [0, t])[1])}の理由</span>${tagButtons(SUB[t], r.subs, "sub")}</div>`).join("");
 const NO_PLAY = DATA.labels.no_play || [];               // 選ぶと「何も出さない」を意味するラベル
