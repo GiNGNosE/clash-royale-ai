@@ -349,9 +349,9 @@ function rightRows(note) {               // 「正解の手」の行を描き直
     <dl class="rgrid">
       <dt>ラベル</dt><dd><div class="tags">${tagButtons(GOOD, r.tags, "tag")}</div>${subRows(r)}</dd>
       <dt>${two ? "タンク" : "カード"}</dt><dd><div class="tags">${cards}</div></dd>
+      <dt>${two ? "タンクの場所" : "場所"}</dt><dd><div class="tags${two && r.support ? " to" + (r._to === "s" ? "" : " cur") : ""}" data-to="m">${places}</div></dd>
       ${two ? `<dt>援護</dt><dd><div class="tags">${supports}</div></dd>` : ""}
       ${two && r.support ? `<dt>援護の場所</dt><dd><div class="tags to${r._to === "s" ? " cur" : ""}" data-to="s">${(r.support_tiles || []).map((t, i) => `<button type="button" class="tg pl" data-f="unsup" data-i="${i}" title="この場所を消す" aria-label="援護の場所 (${t[0]}, ${t[1]}) を消す">(${t[0]}, ${t[1]}) ×</button>`).join("")}<span class="quiet">${esc(PLACES[place].support_why[CARDS[r.support] && CARDS[r.support].air ? "air" : "default"])}</span></div></dd>` : ""}
-      <dt>${two ? "タンクの場所" : "場所"}</dt><dd><div class="tags${two && r.support ? " to" + (r._to === "s" ? "" : " cur") : ""}" data-to="m">${places}</div></dd>
       <dt>補足</dt><dd><textarea data-f="why" id="rwhy${k}" aria-label="なぜこの手が良いか (補足)" placeholder="ラベルで足りるなら空でよい">${esc(r.why || "")}</textarea></dd>
     </dl>
   </div>`; }).join("");
