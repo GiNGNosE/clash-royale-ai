@@ -157,7 +157,9 @@ SINGLE_R = 2.4               # 1 体で出るカードを追う窓の半分の�
 TRACK_FROM = 0.9             # 出してからこの秒数で追い始める (速いユニットは、保存を始める頃にはもう動いている)
 DEPLOY_SKIP = 2.6          # 出してからこの秒数までは使わない (出現の時計の表示が出ている)
 GROUP_R = 3.2              # 追っている一団の中心から、このマス数以内のかたまりを、その一団のものとする
-MULTI = {"bats": ("bat", 40, 900), "goblin_gang": ("gang_goblin", 60, 1500)}     # 何体かで出るカード: (切り抜きの名前, 1 体の画素数の下限, 上限)
+# 何体かで出るカード: (切り抜きの名前, 1 体の画素数の下限, 上限)。ゴブリンギャングは、速く散らばって出現のエフェクトばかり拾うので、まだ使わない
+MULTI = {"bats": ("bat", 40, 900), "archers": ("archer", 150, 1500), "skeletons": ("skeleton", 40, 500)}
+SKIP_CARDS = {"goblin_gang"}
 SINGLE_MIN = 250           # 1 体で出るカードの、かたまりの画素数の下限 (それより小さいのは、召喚されたスケルトンなど)
 
 
@@ -211,8 +213,8 @@ def cut_rec(every=1, multi=False):
     for folder in sorted(REC.glob("*/*")):
         meta = json.loads((folder / "meta.json").read_text())
         card = meta["card"]
-        if card in MULTI and not multi:
-            continue                              # 何体かで出るカードは、まだきれいに切り抜けない (エフェクトや細かいかたまりが混ざる)
+        if card in SKIP_CARDS or (card in MULTI and not multi):
+            continue
         name, lo, hi = MULTI.get(card, (card, SINGLE_MIN, 99999))
         radius = GROUP_R if card in MULTI else SINGLE_R
         cx, cy = to_px((meta["tile"][0] + 0.5, meta["tile"][1] + 0.5))
@@ -311,7 +313,7 @@ if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "sheet":
         sheet(root=Path(sys.argv[2]) if len(sys.argv) > 2 else None)
     elif len(sys.argv) > 1 and sys.argv[1] == "rec":
-        cut_rec()
+        cut_rec(multi="multi" in sys.argv)
         sheet(size=72, per=18, root=REC_OUT)
     elif len(sys.argv) > 1:
         for m in sys.argv[1:]:

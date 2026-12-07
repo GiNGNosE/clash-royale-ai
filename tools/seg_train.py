@@ -28,7 +28,7 @@ DEV = torch.device("mps" if torch.backends.mps.is_available() else "cpu")
 # 学習する種類: (切り抜きのフォルダ, 名前)。自分のユニットは録画から、相手のユニットは保存済みの試合から
 SOURCES = [("cutouts_rec/own_baby_dragon", "own_baby_dragon"), ("cutouts_rec/own_giant", "own_giant"),
            ("cutouts_rec/own_hog_rider", "own_hog_rider"), ("cutouts_rec/own_knight", "own_knight"),
-           ("cutouts_rec/own_witch", "own_witch"), ("cutouts/enemy_goblin", "enemy_goblin"),
+           ("cutouts_rec/own_witch", "own_witch"), ("cutouts_rec/own_bat", "own_bat"), ("cutouts/enemy_goblin", "enemy_goblin"),
            ("cutouts/enemy_skeleton", "enemy_skeleton"), ("cutouts/enemy_wizard", "enemy_wizard")]
 CLASSES = [name for _, name in SOURCES]
 
@@ -158,9 +158,9 @@ def test():
     for folder in sorted((ROOT / "rec").glob("*/*")):
         key = str(folder.parent.name) + "_" + folder.name
         meta = json.loads((folder / "meta.json").read_text())
-        name = "own_" + meta["card"]
-        if key not in held_out() or name not in classes:
-            continue
+        name = "own_" + sc.MULTI.get(meta["card"], (meta["card"],))[0]
+        if key not in held_out() or name not in classes or meta["card"] in sc.MULTI:
+            continue                              # 何体かで出るカードは、ここでは数えない (test_multi)
         cls = classes.index(name) + 1
         cx, cy = sc.to_px((meta["tile"][0] + 0.5, meta["tile"][1] + 0.5))
         centre, n, hit, ious, extra, other = (cy - th, cx), 0, 0, [], 0, 0
@@ -210,6 +210,30 @@ def spill(paths):
     return vals
 
 
+def test_multi():
+    """何体かで出るカード: 取り分けた録画の画面ごとに、切り抜けた体 (正解) のうち、網が同じ種類を出した体の割合を数える。"""
+    net, classes = load()
+    hold = held_out()
+    for card, (name, _, _) in sc.MULTI.items():
+        if "own_" + name not in classes:
+            continue
+        cls = classes.index("own_" + name) + 1
+        files = [f for f in sorted((ROOT / "cutouts_rec" / ("own_" + name)).glob("*.png")) if any(h in f.name for h in hold)]
+        by_frame = {}
+        for f in files:
+            by_frame.setdefault(f.name.rsplit("_", 1)[0], []).append(f)
+        found = total = 0
+        for key, group in list(by_frame.items())[::3]:
+            rec, t = key.rsplit("_", 1)
+            folder = ROOT / "rec" / rec.split("_", 1)[0] / rec.split("_", 1)[1]
+            frame = np.asarray(Image.open(folder / f"{t}.jpg").convert("RGB"))
+            pred = np.kron(predict(net, frame), np.ones((4, 4), np.uint8))[:, :540]
+            total += len(group)
+            found += min(len(group), len(sc.components(pred == cls, 30)))
+        if total:
+            print(f"own_{name}: 切り抜けた {total} 体のうち、網が出したかたまり {found} 個 ({100 * found / total:.0f}%)", flush=True)
+
+
 def show(paths, out="seg/show.png"):
     """実際の画面に、網の出した輪郭 (種類ごとの色) を重ねた絵を作る。"""
     from PIL import ImageDraw
@@ -244,6 +268,7 @@ if __name__ == "__main__":
         train()
     elif cmd == "test":
         test()
+        test_multi()
     elif cmd == "show":
         show(sys.argv[2:])
     else:
