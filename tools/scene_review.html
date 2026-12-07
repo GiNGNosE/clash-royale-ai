@@ -151,6 +151,10 @@ textarea { resize: vertical; min-height: 52px; width: 100%; box-sizing: border-b
             <div class="tags" id="badTags"></div>
             <textarea id="bad" aria-label="何が良くないか (補足)" placeholder="例: 相手のエリクサーが多いのに、橋の前に単体で出している"></textarea>
           </div>
+          <div class="field"><span><b>手札</b> いまの手札で、相手の攻めを受けられるか</span>
+            <div class="tags" id="handOk"></div>
+            <textarea id="handNote" aria-label="手札についての補足" placeholder="例: 対空できるカードが無い / 呪文が多すぎる"></textarea>
+          </div>
           <div class="rights">
             <span class="rlabel"><b>候補手</b> 考えられる手を、いくつでも。それぞれに点数を付けます (最善手が 100)。ラベルを選ぶと場所まで入ります</span>
             <div id="rights"></div>
@@ -298,7 +302,7 @@ function lines() {
     const a = answers[s.id];
     if (!a || a.score == null || a.score === "") continue;
     const rights = (a.rights || []).filter(filled).map(r => ({ card: r.card || null, tiles: r.card === "none" ? [] : (r.tiles || []), score: r.score == null || r.score === "" ? 100 : +r.score, supports: (r.supports || []).filter(sp => sp.card).map(sp => ({ card: sp.card, tiles: sp.tiles || [] })), tags: r.tags || [], subs: r.subs || [], points: r.points || [], why: r.why || "" }));
-    out.push("scene:" + JSON.stringify({ id: s.id, score: +a.score, bad_tags: a.bad_tags || [], bad: a.bad || "", rights }));
+    out.push("scene:" + JSON.stringify({ id: s.id, score: +a.score, bad_tags: a.bad_tags || [], bad: a.bad || "", hand: a.hand || null, hand_note: a.hand_note || "", rights }));
   }
   $("lines").value = out.join("\n");
 }
@@ -329,6 +333,8 @@ function show(i) {
   $("bad").value = a.bad || "";
   $("badTags").innerHTML = tagButtons(BAD, a.bad_tags, "bad");
   $("badTags").hidden = !BAD.length;
+  $("handOk").innerHTML = [["ok", "手札OK"], ["ng", "手札NG"]].map(([v, text]) => `<button type="button" class="tg pt ${v === "ok" ? "plus" : "minus"}${a.hand === v ? " on" : ""}" data-hand="${v}" aria-pressed="${a.hand === v}">${text}</button>`).join("");
+  $("handNote").value = a.hand_note || "";
   cur = 0;
   rightRows(); chips(); lines(); drawMarks();
 }
@@ -498,6 +504,15 @@ $("badTags").onclick = e => {
   e.target.classList.toggle("on", on); e.target.setAttribute("aria-pressed", on);
   save();
 };
+$("handOk").onclick = e => {               // 手札の採点: OK か NG。もう一度押すと未採点に戻る
+  const v = e.target.dataset.hand;
+  if (!v) return;
+  const a = answers[S[at].id] || (answers[S[at].id] = {});
+  a.hand = a.hand === v ? null : v;
+  for (const b of $("handOk").querySelectorAll ? $("handOk").querySelectorAll("[data-hand]") : []) { const on = a.hand === b.dataset.hand; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); }
+  save();
+};
+$("handNote").oninput = e => edit({ hand_note: e.target.value });
 $("addRight").onclick = () => {
   const list = rightsOf(answers[S[at].id] || (answers[S[at].id] = {}));
   list.push({ card: null, tiles: [], score: 100, why: "" });

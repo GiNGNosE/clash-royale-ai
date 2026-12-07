@@ -187,7 +187,7 @@ def build(matches):
             s["overtime"] = s["t"] > MATCH_SEC
             before = answers.get(s["id"])
             if before and before.get("bot") == s["plays"]:
-                s["before"] = {k: before.get(k) for k in ("score", "bad_tags", "bad", "rights")}
+                s["before"] = {k: before.get(k) for k in ("score", "bad_tags", "bad", "hand", "hand_note", "rights")}
             scenes.append(s)
     cards = {name: {"type": CARD_DATA[name]["type"], "bonly": bool(CARD_DATA[name].get("buildings_only")),
                     "air": bool(CARD_DATA[name].get("flying") or CARD_DATA[name].get("jumps_river"))}     # 橋を通らずに川を渡れるか
@@ -198,6 +198,16 @@ def build(matches):
     page = (Path(__file__).parent / "scene_review.html").read_text()
     (OUT / "index.html").write_text(page.replace("/*DATA*/null", json.dumps(data, ensure_ascii=False)))
     print(f"{len(matches)} 試合から場面 {len(scenes)} 個 → {OUT / 'index.html'}")
+
+
+def _state_at(scene_id):
+    """その場面の直前の状態の記録 (手札、エリクサーなど)。"""
+    match, t = scene_id.split("@")
+    last = None
+    for r in _rows(match):
+        if r["type"] == "state" and r["t"] <= float(t):
+            last = r
+    return last
 
 
 def _logged(scene_id):
@@ -227,7 +237,8 @@ def take(lines):
             if "tiles" not in r:
                 r["tiles"] = [r["tile"]] if r.get("tile") else []
             r.pop("tile", None)
-        answers[a["id"]] = {"score": a.get("score"), "bad_tags": a.get("bad_tags", []), "bad": a.get("bad", ""), "rights": rights, "bot": logged["plays"],
+        answers[a["id"]] = {"score": a.get("score"), "bad_tags": a.get("bad_tags", []), "bad": a.get("bad", ""), "hand": a.get("hand"), "hand_note": a.get("hand_note", ""),
+                            "hand_cards": [h[0] for h in _state_at(a["id"])["hand"]], "rights": rights, "bot": logged["plays"],
                             "bot_reason": logged.get("reason", ""), "tactic": logged.get("tactic"),
                             "deck": deck_of(a["id"].split("@")[0])[0], "deck_avg_elixir": deck_of(a["id"].split("@")[0])[1]}
         n += 1
