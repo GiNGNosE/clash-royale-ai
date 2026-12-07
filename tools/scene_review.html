@@ -184,7 +184,9 @@ const SUB = DATA.labels.sub || {};                        // ラベルを選ん�
 const PLACES = DATA.labels.places || {}, CARDS = DATA.cards || {};   // ラベルから推測する場所と、カードの性質 (種類、建物だけを狙うか)
 function placeKind(card, tag) {          // そのラベルで、このカードがどの性質として扱われるか (扱えないカードなら null)
   const c = CARDS[card];
-  const kind = !c ? null : c.type === "building" ? "building" : c.type === "troop" ? (c.bonly ? "buildings_only" : "default") : null;
+  let kind = !c ? null : c.type === "building" ? "building" : c.type === "troop" ? (c.bonly ? "buildings_only" : "default") : null;
+  const from = kind && PLACES[tag] && (PLACES[tag].from_rate || {})[kind];      // その性質の場所を使い始めるエリクサーの倍率 (それより前は、ふつうのユニットと同じ扱い)
+  if (from && (S[at].rate || 1) < from) kind = "default";
   return kind && PLACES[tag] && PLACES[tag][kind] ? kind : null;
 }
 function applyPlaces(r) {                // 付いているラベルとカードから、場所を推測して入れ直す (ユニット以外のカードなら何もしない)
@@ -281,7 +283,7 @@ function show(i) {
   $("shot").src = s.img;
   const tw = s.towers || {}, hp = k => tw[k] == null ? "–" : tw[k];
   $("facts").innerHTML = [
-    ["時間", clock(s)], ["自分のエリクサー", s.elixir], ["相手のエリクサー (見積もり)", s.enemy_elixir == null ? "–" : (+s.enemy_elixir).toFixed(1)],
+    ["時間", clock(s) + (s.rate > 1 ? "・" + s.rate + " 倍" : "")], ["自分のエリクサー", s.elixir], ["相手のエリクサー (見積もり)", s.enemy_elixir == null ? "–" : (+s.enemy_elixir).toFixed(1)],
     ["相手のタワー 左 / 右", hp("enemy_left") + " / " + hp("enemy_right")], ["自分のタワー 左 / 右", hp("own_left") + " / " + hp("own_right")],
   ].map(([k, v]) => `<div class="fact"><span>${k}</span><b>${esc(v)}</b></div>`).join("");
   $("hand").innerHTML = s.hand.map(([c, ok]) => `<span class="card${ok ? "" : " off"}">${c ? esc(name(c)) : "読めず"}${ok ? "" : " (エリクサー不足)"}</span>`).join("");
