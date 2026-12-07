@@ -265,6 +265,13 @@ function defaultTag(r) {
   if ((r.tags || []).some(t => PLACES[t] || NO_PLAY.includes(t))) return;
   r.tags = (r.tags || []).concat(["bridge_push"]);
 }
+// 場面ぜんたいの性質になる悪い点: 「回したい対象が存在しない」は、どのカードで回しても同じ (手札とデッキの話)。
+// 同じ場面の「回す」の手のどれかに付いていたら、ほかの「回す」の手にも付ける。それぞれ 1 回だけ付けるので、手で外したものは付け直さない
+function shareAuto(list) {
+  const cyc = list.filter(r => r.kind === "cycle");
+  if (!cyc.some(r => (r.points || []).includes("no_target"))) return;
+  for (const r of cyc) if (!r._nt) { r._nt = true; r.points = r.points || []; if (!r.points.includes("no_target")) r.points.push("no_target"); }
+}
 function applyPlaces(r) {                // 付いているラベルとカードから、場所を推測して入れ直す (ユニット以外のカードなら何もしない)
   for (const t of r.tags || []) {
     if (asSupport(r) === t) {             // 準備する攻めのタンクの援護として出す: 援護の場所 (タンクを片側だけにしていれば、同じ側だけ)
@@ -451,6 +458,7 @@ function lines() {
 function save() {
   const now = answers[S[at] && S[at].id];
   for (const r of (now && now.rights) || []) syncAuto(r);
+  if (now && now.rights) shareAuto(now.rights);
   try { localStorage.setItem(KEY, JSON.stringify(answers)); } catch (e) {}
   chips(); lines(); drawMarks();
 }
@@ -497,6 +505,7 @@ function rightRows(note) {               // 「正解の手」の行を描き直
   const s = S[at], list = rightsOf(answers[s.id] || (answers[s.id] = {}));
   cur = Math.min(cur, list.length - 1);
   for (const r of list) syncAuto(r);       // 自動のタグを、描く前に合わせる
+  shareAuto(list);
   const hand = s.hand.filter(h => h[0]).map(h => h[0]);
   $("rights").innerHTML = list.map((r, k) => {
     const wait = r.card === "none", start = mode === "start";
@@ -599,7 +608,8 @@ $("rights").onclick = e => {
     e.target.classList.toggle("on", on); e.target.setAttribute("aria-pressed", on);
     const pair = { cheap: "costly", costly: "cheap" }[e.target.dataset.tag];      // 「安い」と「高い」は両立しない: 片方を付けたら、もう片方を外す
     if (on && pair && r.points.includes(pair)) { r.points = r.points.filter(x => x !== pair); cur = k; rightRows(); }
-    if (e.target.dataset.tag === "prepare") { applyPlaces(r); cur = k; rightRows(); }      // 攻め準備: 「どのタンクの攻めの準備か」の行を出す・消す
+    if (e.target.dataset.tag === "prepare") { applyPlaces(r); cur = k; rightRows(); }
+    if (e.target.dataset.tag === "no_target") { r._nt = true; cur = k; rightRows(); }      // ほかの「回す」の手にも広げる (この手は、手で付け外ししたものとして扱う)      // 攻め準備: 「どのタンクの攻めの準備か」の行を出す・消す
     save();
   } else if (e.target.dataset.f === "prepfor") {       // 攻め準備の相手 (次の攻めのタンク): 押して選ぶ、もう一度押すと外れる
     const r = list[k];
@@ -809,7 +819,8 @@ $("board").onpointerup = e => {
     const card = S[at].hand[slot][0], list = rightsOf(answers[S[at].id]);
     if (!card) { rightRows("そのカードは読めていません"); return; }
     // まだ中身の無い候補手 (ラベルも場所も補足も無い) が選択中なら、それに入れる。中身があれば、新しい候補手を足す (同じカードで別の手も作れる)
-    const blank = r => r.card !== "none" && !(r.tiles || []).length && !(r.tags || []).length && !(r.why || "") && !supportsOf(r).length;
+    // 開幕の手札では、カードが入った手はそれだけで 1 つの手 (回す・出す) なので、空とはみなさない
+    const blank = r => r.card !== "none" && (!r.card || (mode !== "start" && !(r.tiles || []).length && !(r.tags || []).length && !(r.why || "") && !supportsOf(r).length && !(r.points || []).length));
     // 開幕の手では「回す・出す」のどちらかが要る: 選択中の手のものを引き継ぎ、無ければ「出す」にしておく (あとで押し直せる)
     const kind = mode === "start" ? (["cycle", "play"].includes(target.kind) ? target.kind : "play") : undefined;
     if (blank(target)) { target.card = card; if (kind) target.kind = kind; }
