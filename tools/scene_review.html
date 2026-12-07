@@ -199,10 +199,13 @@ function rightsOf(a) {                   // 正解の手の一覧。前の形 (�
     delete a.hands;
   }
   if (!a.rights) {
-    a.rights = [{ card: a.card || null, tiles: a.tile ? [a.tile] : [], score: 100, why: a.why || "" }];
+    a.rights = a.card || a.tile || a.why ? [{ card: a.card || null, tiles: a.tile ? [a.tile] : [], score: 100, why: a.why || "" }] : [];     // 何も無ければ、下で最初の 1 つを作る
     delete a.card; delete a.tile; delete a.why;
   }
-  if (!a.rights.length) a.rights.push({ card: null, tiles: [], score: 100, why: "" });
+  if (!a.rights.length) a.rights.push(mode === "start"
+    // 開幕の手札: 最初から「待ち」を 1 つ作っておく (_auto: まだ何も触っていない印。触るまでは採点済みに数えず、書き出しもしない)
+    ? { kind: "wait", card: "none", tiles: [], score: 100, why: "", tags: NO_PLAY.slice(0, 1), subs: ((DATA.labels.sub_default || {})[NO_PLAY[0]] || []).slice(), _auto: true }
+    : { card: null, tiles: [], score: 100, why: "" });
   for (const r of a.rights) {
     if (!r.tiles) { r.tiles = r.tile ? [r.tile] : []; delete r.tile; }
     if (r.card !== "none" && DATA.cards) {                                                          // 置けないマス (川の上など) が入っている前の下書きを、実際に出るマスへ直す
@@ -271,6 +274,11 @@ function shareAuto(list) {
   const cyc = list.filter(r => r.kind === "cycle");
   if (!cyc.some(r => (r.points || []).includes("no_target"))) return;
   for (const r of cyc) if (!r._nt) { r._nt = true; r.points = r.points || []; if (!r.points.includes("no_target")) r.points.push("no_target"); }
+}
+// 開幕の手のうち、採点として数えるもの。最初から入っている「待ち」だけで、まだ何も触っていない開幕は、未採点として扱う
+function kindItems(a) {
+  const l = ((a && a.rights) || []).filter(it => it.kind);
+  return l.some(it => !it._auto) ? l : [];
 }
 function applyPlaces(r) {                // 付いているラベルとカードから、場所を推測して入れ直す (ユニット以外のカードなら何もしない)
   for (const t of r.tags || []) {
@@ -422,7 +430,7 @@ function chips() {
     const cls = ["chip"];
     let small = "";
     if (mode === "start") {              // 開幕の手札: OK / NG を出す
-      const kinds = ((a && a.rights) || []).filter(it => it.kind);
+      const kinds = kindItems(a);
       if (i === at) cls.push("now"); else if (kinds.length) cls.push("done");
       const top = kinds.slice().sort((x, y) => (y.score == null ? 100 : y.score) - (x.score == null ? 100 : x.score))[0];      // いちばん点の高い手
       small = top ? `<small>${({ wait: "待ち", cycle: "回す", play: "出す" })[top.kind] || ""}</small>` : "";
@@ -434,7 +442,7 @@ function chips() {
     html += `<button type="button" class="${cls.join(" ")}" data-i="${i}" title="${esc(s.id)}">${i + 1}${small}</button>`;
   });
   $("chips").innerHTML = html;
-  const done = mode === "start" ? S.filter(s => answers[s.id] && (answers[s.id].rights || []).some(it => it.kind)).length
+  const done = mode === "start" ? S.filter(s => kindItems(answers[s.id]).length).length
     : S.filter(s => answers[s.id] && answers[s.id].score != null && answers[s.id].score !== "").length;
   $("count").textContent = S.length ? `${mode === "start" ? "開幕" : "場面"} ${at + 1} / ${S.length}・採点済み ${done}` : "ケースがありません";
 }
@@ -443,7 +451,7 @@ function lines() {
   const out = [];
   for (const s of STARTS) {             // 開幕の手札の採点
     const a = answers[s.id];
-    const items = ((a && a.rights) || []).filter(it => it.kind).map(it => ({ kind: it.kind, card: it.card === "none" ? null : it.card || null, tiles: it.card === "none" ? [] : (it.tiles || []), score: it.score == null || it.score === "" ? 100 : +it.score, supports: (it.supports || []).filter(sp => sp.card).map(sp => ({ card: sp.card, tiles: sp.tiles || [] })), tags: it.tags || [], subs: it.subs || [], points: (it.points || []).filter(x => pointsFor(it).some(o => o[0] === x)), prepare_for: (it.points || []).includes("prepare") ? it.prep_for || null : null, prepare_tiles: (it.points || []).includes("prepare") && it.prep_for ? it.prep_tiles || [] : [], note: it.why || "" }));
+    const items = kindItems(a).map(it => ({ kind: it.kind, card: it.card === "none" ? null : it.card || null, tiles: it.card === "none" ? [] : (it.tiles || []), score: it.score == null || it.score === "" ? 100 : +it.score, supports: (it.supports || []).filter(sp => sp.card).map(sp => ({ card: sp.card, tiles: sp.tiles || [] })), tags: it.tags || [], subs: it.subs || [], points: (it.points || []).filter(x => pointsFor(it).some(o => o[0] === x)), prepare_for: (it.points || []).includes("prepare") ? it.prep_for || null : null, prepare_tiles: (it.points || []).includes("prepare") && it.prep_for ? it.prep_tiles || [] : [], note: it.why || "" }));
     if (items.length) out.push("start:" + JSON.stringify({ id: s.id, items }));
   }
   for (const s of SCENES) {
@@ -548,7 +556,7 @@ function rightRows(note) {               // 「正解の手」の行を描き直
       <button type="button" class="del" data-f="del">${list.length > 1 ? "この手を消す" : "空にする"}</button>
     </div>
     <dl class="rgrid">
-      ${start ? `<dt>手</dt><dd><div class="tags">${HAND_CHOICES.map(([v, text, tip]) => `<button type="button" class="tg cd${r.kind === v ? " on" : ""}" data-f="kind" data-v="${v}" aria-pressed="${r.kind === v}" title="${tip}">${text}</button>`).join("")}</div></dd>` : ""}
+      ${start ? `<dt>手</dt><dd><div class="tags">${HAND_CHOICES.filter(([v]) => v !== "wait" || r.kind === "wait" || !list.some(o => o !== r && o.kind === "wait")).map(([v, text, tip]) => `<button type="button" class="tg cd${r.kind === v ? " on" : ""}" data-f="kind" data-v="${v}" aria-pressed="${r.kind === v}" title="${tip}">${text}</button>`).join("")}</div></dd>` : ""}
       ${start && !r.kind ? "" : `<dt>${wait ? "理由" : "ラベル"}</dt><dd>${start && wait ? "" : `<div class="tags">${tagButtons(start ? GOOD.filter(l => !NO_PLAY.includes(l[0])) : GOOD, r.tags, "tag", tagOff(r))}</div>`}${subRows(r)}</dd>`}
       ${wait || !more ? "" : `<dt>評価</dt><dd><div class="tags">${pointButtons(r)}</div>${prepRow}</dd>`}
       ${more ? `<dt>${sup ? "援護 (この手)" : two ? "タンク" : "カード"}</dt><dd><div class="tags">${cards}</div></dd>` : ""}
@@ -579,6 +587,7 @@ $("rights").oninput = e => {             // カード・点数・理由: 中身�
   const k = rowOf(e), f = e.target.dataset.f;
   if (k == null || !f || f === "del") return;
   const r = rightsOf(answers[S[at].id])[k];
+  delete r._auto;                          // 最初から入っていた「待ち」を自分で直した: 採点として数える
   r[f] = f === "card" ? (e.target.value || null) : f === "score" ? (e.target.value === "" ? null : Math.max(0, Math.min(100, +e.target.value))) : e.target.value;
   if (f === "card") {                    // 「何も出さない」には場所が無い: 入っていた場所を消して、行を描き直す
     if (r.card === "none") r.tiles = [];
@@ -591,6 +600,7 @@ $("rights").onclick = e => {
   const k = rowOf(e);
   if (k == null) return;
   const list = rightsOf(answers[S[at].id]);
+  if (e.target.dataset.f && list[k]) delete list[k]._auto;      // 最初から入っていた「待ち」を自分で触った: 採点として数える
   if (e.target.dataset.f === "kind") {          // 開幕の手: 待ち・回す・出す。もう一度押すと外れる
     const r = list[k], v = e.target.dataset.v;
     const was = r.kind;
