@@ -231,6 +231,10 @@ function applyPlaces(r) {                // 付いているラベルとカード
 const POINTS = DATA.labels.points || [];                  // 候補手に付ける良い点・悪い点 [[名前, 言葉, 説明, "+" か "-", そのラベルだけ (あれば)], ...]
 const pointsFor = r => POINTS.filter(o => !o[4] || o[4].some(t => (r.tags || []).includes(t)));
 const pointButtons = r => pointsFor(r).map(o => `<button type="button" class="tg pt ${o[3] === "+" ? "plus" : "minus"}${(r.points || []).includes(o[0]) ? " on" : ""}" data-f="point" data-tag="${o[0]}" aria-pressed="${(r.points || []).includes(o[0])}" title="${esc(o[2])}">${o[3] === "+" ? "＋" : "−"} ${esc(o[1])}</button>`).join("");
+// 援護を出すタイミング。秒数では持たない: 「タンクが先に狙われる」は、タンクと援護それぞれの出現の待ち時間・速さ・出す場所から
+// 決まる量なので、ユニットの組み合わせごとに計算する (同じ待ち時間・同じ速さのユニットには同じ値が当てはまる)
+const TIMINGS = [["after_tank", "タンクが先に狙われるように", "援護がタンクより先にタワーの射程に入らないよう、遅らせて出す (遅らせる長さは、両方の出現の待ち時間・速さ・場所から決まる)"],
+                 ["same", "同時", "タンクと同時に出す"]];
 const sideOf = t => t[0] < DATA.geo.cols / 2 ? "L" : "R";
 function supportsOf(r) {                 // 援護の一覧 [{card, tiles}]。前の形 (援護 1 枚) の下書きは、ここで一覧の形に直す
   if (!r.supports) { r.supports = r.support ? [{ card: r.support, tiles: r.support_tiles || [] }] : []; delete r.support; delete r.support_tiles; }
@@ -329,7 +333,7 @@ function lines() {
   for (const s of SCENES) {
     const a = answers[s.id];
     if (!a || a.score == null || a.score === "") continue;
-    const rights = (a.rights || []).filter(filled).map(r => ({ card: r.card || null, tiles: r.card === "none" ? [] : (r.tiles || []), score: r.score == null || r.score === "" ? 100 : +r.score, supports: (r.supports || []).filter(sp => sp.card).map(sp => ({ card: sp.card, tiles: sp.tiles || [] })), tags: r.tags || [], subs: r.subs || [], points: r.points || [], why: r.why || "" }));
+    const rights = (a.rights || []).filter(filled).map(r => ({ card: r.card || null, tiles: r.card === "none" ? [] : (r.tiles || []), score: r.score == null || r.score === "" ? 100 : +r.score, supports: (r.supports || []).filter(sp => sp.card).map(sp => ({ card: sp.card, tiles: sp.tiles || [], timing: sp.timing || TIMINGS[0][0] })), tags: r.tags || [], subs: r.subs || [], points: r.points || [], why: r.why || "" }));
     out.push("scene:" + JSON.stringify({ id: s.id, score: +a.score, bad_tags: a.bad_tags || [], bad: a.bad || "", rights }));
   }
   $("lines").value = out.join("\n");
@@ -399,7 +403,8 @@ function rightRows(note) {               // 「正解の手」の行を描き直
         `<button type="button" class="tg cd${sp.card === c ? " on" : ""}" data-f="support" data-n="${n}" data-card="${esc(c)}" aria-pressed="${sp.card === c}">${esc(name(c))}${c === s.next && !hand.includes(c) ? " (次のカード)" : ""}</button>`).join("")
         || `<span class="quiet">援護に出せるカードがありません</span>`;
       const label = "援護" + (sups.length > 1 ? " " + (n + 1) : "");
-      return `<dt>${label}</dt><dd><div class="tags">${picks}<button type="button" class="tg" data-f="delsup" data-n="${n}" title="この援護を消す">消す</button></div></dd>`
+      const timing = !sp.card ? "" : `<div class="tags sub"><span>出すタイミング</span>${TIMINGS.map(([v, text, tip]) => `<button type="button" class="tg${(sp.timing || TIMINGS[0][0]) === v ? " on" : ""}" data-f="timing" data-n="${n}" data-v="${v}" aria-pressed="${(sp.timing || TIMINGS[0][0]) === v}" title="${tip}">${text}</button>`).join("")}</div>`;
+      return `<dt>${label}</dt><dd><div class="tags">${picks}<button type="button" class="tg" data-f="delsup" data-n="${n}" title="この援護を消す">消す</button></div>${timing}</dd>`
         + (sp.card ? `<dt>${label}の場所</dt><dd><div class="tags to${r._to === "s" + n ? " cur" : ""}" data-to="s${n}">${(sp.tiles || []).map((t, i) => `<button type="button" class="tg pl" data-f="unsup" data-n="${n}" data-i="${i}" title="この場所を消す" aria-label="${label}の場所 (${t[0]}, ${t[1]}) を消す">(${t[0]}, ${t[1]}) ×</button>`).join("")}<span class="quiet">${esc(PLACES[place].support_why[CARDS[sp.card] && CARDS[sp.card].air ? "air" : "default"])}</span></div></dd>` : "");
     }).join("") + (two ? `<dt></dt><dd><div><button type="button" data-f="addsup">援護を足す</button></div></dd>` : "");
     const toMain = !(r._to && r._to[0] === "s" && sups[+r._to.slice(1)] && sups[+r._to.slice(1)].card);
@@ -475,6 +480,9 @@ $("rights").onclick = e => {
     const r = list[k], sp = supportsOf(r)[+e.target.dataset.n];
     sp.card = sp.card === e.target.dataset.card ? null : e.target.dataset.card;
     inferSupport(r, sp);
+    cur = k; rightRows(); save();
+  } else if (e.target.dataset.f === "timing") {
+    supportsOf(list[k])[+e.target.dataset.n].timing = e.target.dataset.v;
     cur = k; rightRows(); save();
   } else if (e.target.dataset.f === "addsup") {
     supportsOf(list[k]).push({ card: null, tiles: [] });
