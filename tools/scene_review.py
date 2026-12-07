@@ -101,6 +101,13 @@ POINTS = [
     ("cheap", "安い", "回すカードとして、コストが安い", "+", None, None, ["cycle"]),
     # 「高い」は開幕の「出す」にも付けられる (ユーザーの指示)。「安い」は「回す」だけ
     ("costly", "高い", "そのカードのコストが高い", "-", None, None, ["cycle", "play"]),
+    # 「待ち」の手に付けるラベル (ユーザーの指示、2026-12-08): 前は「待ちの理由」だった 3 つは良い点 (+)、「攻めが可能」は悪い点 (-)。
+    # 5 番目の項目 ["wait"] は「待ち」のときだけ出す印。待ちの手には、この 5 つだけを出す。「手札OK」と「手札NG」は両立しない
+    ("late_game", "2・3 倍タイムで有利なデッキ", "終盤のほうが強いデッキなので、いまは使わずに持ち越す", "+", ["wait"]),
+    ("watch", "相手の様子をうかがう", "相手が先に動くのを見てから選ぶ", "+", ["wait"]),
+    ("hand_ok", "手札OK", "手札に守りのカードがそろっている", "+", ["wait"]),
+    ("can_attack", "攻めが可能", "待たずに攻められる (待つと攻めの機会を逃す)", "-", ["wait"]),
+    ("hand_ng", "手札NG", "手札が待ちに向いていない (守りのカードがそろっていない)", "-", ["wait"]),
     ("no_target", "回したい対象が存在しない", "手札を回しても、引きたいカード (回して手札に持ってきたいカード) が無い", "-", None, None, ["cycle"]),
 ]
 
@@ -143,13 +150,13 @@ SUB = {
     "pre_place": [("forward1", "1 マス前", "逆サイドに出されたホグなども釣れる。ただし相手のユニットから攻撃されやすい", [0, -1])],
     # 橋前攻めの特攻 (ユーザーの用語、2026-12-08)。意味の詳しい説明は、まだもらっていない
     "bridge_push": [("all_in", "特攻", "特攻")],
-    "wait": [("late_game", "2・3 倍タイムで有利なデッキ"),      # 終盤のほうが強いデッキなので、いまは使わずに持ち越す
-             ("watch", "相手の様子をうかがう"),                 # 相手が先に動くのを見てから選ぶ
-             ("hand_ok", "手札OK", "手札に守りのカードがそろっている")],
+    # 待ちの理由は、良い点・悪い点のラベル (POINTS の「待ち」用) に移した (ユーザーの指示、2026-12-08)
 }
 # ラベルを選んだときに、最初から付けておく理由 (ユーザーの指示、2026-12-08: 待ちには「相手の様子をうかがう」が必ず付いてくる)
-SUB_DEFAULT = {"wait": ["watch"]}
-SUB_TITLE = {"bridge_push": "種類", "pre_place": "置き方", "wait": "理由"}      # 画面で、その下の選択肢に付ける見出し (「橋前攻めの種類」など)
+SUB_DEFAULT = {}
+POINT_DEFAULT = {"wait": ["watch"]}      # そのラベルを選んだときに、最初から付いている良い点・悪い点 (待ちは「相手の様子をうかがう」)
+WAIT_OLD_SUBS = ["late_game", "watch", "hand_ok"]      # 前は「待ちの理由」として持っていたもの。取り込みのときに良い点へ読み替える
+SUB_TITLE = {"bridge_push": "種類", "pre_place": "置き方"}      # 画面で、その下の選択肢に付ける見出し (「橋前攻めの種類」など)
 NO_PLAY = ["wait"]         # 選ぶと「何も出さない」を意味するラベル (その手にはカードも場所も無い)
 BAD = []   # bot の手の何が良くないか (選択肢はまだ無い。補足の文から、ユーザーが足すと言ったものだけを足す)
 
@@ -309,7 +316,7 @@ def build(matches):
     cards = {name: {"type": CARD_DATA[name]["type"], "cost": CARD_DATA[name].get("cost"), "count": CARD_DATA[name].get("count", 1), "own_side": bool(CARD_DATA[name].get("own_side")), "fast": (CARD_DATA[name].get("speed") or 0) >= FAST_SPEED, "ranged": CARD_DATA[name]["type"] == "troop" and (CARD_DATA[name].get("range") or 0) >= RANGED_MIN, "bonly": bool(CARD_DATA[name].get("buildings_only")),
                     "air": bool(CARD_DATA[name].get("flying") or CARD_DATA[name].get("jumps_river"))}     # 橋を通らずに川を渡れるか
              for s in scenes + starts for name in [h[0] for h in s["hand"]] + [s.get("next")] + s.get("deck", []) if name in CARD_DATA}
-    data = {"cards": cards, "scenes": scenes, "starts": starts, "names": {k: v[1] for k, v in NAMES.items()}, "labels": {"good": GOOD, "bad": BAD, "no_play": NO_PLAY, "sub": SUB, "sub_default": SUB_DEFAULT, "cheap_max": CHEAP_MAX, "costly_min": COSTLY_MIN, "sub_title": SUB_TITLE, "places": PLACES, "points": POINTS},
+    data = {"cards": cards, "scenes": scenes, "starts": starts, "names": {k: v[1] for k, v in NAMES.items()}, "labels": {"good": GOOD, "bad": BAD, "no_play": NO_PLAY, "sub": SUB, "sub_default": SUB_DEFAULT, "point_default": POINT_DEFAULT, "cheap_max": CHEAP_MAX, "costly_min": COSTLY_MIN, "sub_title": SUB_TITLE, "places": PLACES, "points": POINTS},
             "geo": {"left": ARENA_LEFT, "tile_w": TILE_W, "river_y": RIVER_Y, "tile_h": TILE_H, "cols": COLS, "rows": ROWS,
                     "crop_y": CROP_Y[0], "scale": SCALE,
                     "slots": [list(card_xy(i)) for i in range(4)],
@@ -364,14 +371,24 @@ def when_of(tags=(), kind=None, card=None):
     return "now"
 
 
+def _wait_points(r):
+    """前の形 (待ちの理由を subs に持つ) を、良い点 (points) に読み替える。"""
+    old = [x for x in r.get("subs") or [] if x in WAIT_OLD_SUBS]
+    if old:
+        r["subs"] = [x for x in r["subs"] if x not in WAIT_OLD_SUBS]
+        r["points"] = (r.get("points") or []) + [x for x in old if x not in (r.get("points") or [])]
+
+
 def _stamp_when(answers, starts):
     """採点済みの手すべてに、タイミングを書き込む (前に取り込んだものも、同じ決まりで読み替える)。"""
     for a in answers.values():
         for r in a.get("rights", []):
             r["when"] = when_of(r.get("tags"), card=r.get("card"))
+            _wait_points(r)
     for st in starts.values():
         for it in st.get("items", []):
             it["when"] = when_of(it.get("tags"), kind=it.get("kind"), card=it.get("card"))
+            _wait_points(it)
 
 
 def take(lines):

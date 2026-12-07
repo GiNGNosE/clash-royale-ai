@@ -194,7 +194,7 @@ for (const s of SCENES.concat(STARTS)) if (s.before && !answers[s.id]) answers[s
 function rightsOf(a) {                   // 正解の手の一覧。前の形 (正解 1 つ) の下書きは、ここで一覧の形に直す
   if (!a.rights && a.hands) {            // 開幕の手の、前の形の下書き [{kind, card, score, note}] を候補手の形に直す
     a.rights = a.hands.filter(it => it.kind).map(it => it.kind === "wait"
-      ? { kind: "wait", card: "none", tiles: [], score: it.score, why: it.note || "", tags: NO_PLAY.slice(0, 1), subs: ((DATA.labels.sub_default || {})[NO_PLAY[0]] || []).slice() }
+      ? { kind: "wait", card: "none", tiles: [], score: it.score, why: it.note || "", tags: NO_PLAY.slice(0, 1), subs: [], points: waitPoints() }
       : { kind: it.kind, card: it.card || null, tiles: [], score: it.score, why: it.note || "" });
     delete a.hands;
   }
@@ -204,10 +204,12 @@ function rightsOf(a) {                   // 正解の手の一覧。前の形 (�
   }
   if (!a.rights.length) a.rights.push(mode === "start"
     // 開幕の手札: 最初から「待ち」を 1 つ作っておく (_auto: まだ何も触っていない印。触るまでは採点済みに数えず、書き出しもしない)
-    ? { kind: "wait", card: "none", tiles: [], score: 100, why: "", tags: NO_PLAY.slice(0, 1), subs: ((DATA.labels.sub_default || {})[NO_PLAY[0]] || []).slice(), _auto: true }
+    ? { kind: "wait", card: "none", tiles: [], score: 100, why: "", tags: NO_PLAY.slice(0, 1), subs: [], points: waitPoints(), _auto: true }
     : { card: null, tiles: [], score: 100, why: "" });
   for (const r of a.rights) {
     if (!r.tiles) { r.tiles = r.tile ? [r.tile] : []; delete r.tile; }
+    const old = (r.subs || []).filter(x => WAIT_OLD.includes(x));      // 前の形の下書き: 待ちの理由を良い点へ
+    if (old.length) { r.subs = r.subs.filter(x => !WAIT_OLD.includes(x)); r.points = (r.points || []).concat(old.filter(x => !(r.points || []).includes(x))); }
     if (r.card !== "none" && DATA.cards) {                                                          // 置けないマス (川の上など) が入っている前の下書きを、実際に出るマスへ直す
       const fix = (card, tiles) => (tiles || []).map(t => legalTile(card, t)).filter((t, i, all) => all.findIndex(o => o[0] === t[0] && o[1] === t[1]) === i);
       r.tiles = fix(r.card, r.tiles);
@@ -298,7 +300,11 @@ function applyPlaces(r) {                // 付いているラベルとカード
   }
 }
 const POINTS = DATA.labels.points || [];                  // 候補手に付ける良い点・悪い点 [[名前, 言葉, 説明, "+" か "-", そのラベルだけ (あれば)], ...]
-const pointsFor = r => POINTS.filter(o => (!o[4] || o[4].some(t => (r.tags || []).includes(t))) && (!o[6] || o[6].includes(r.kind)));      // o[4]: そのラベルのときだけ / o[6]: その手 (回すなど) のときだけ
+// o[4]: そのラベルのときだけ / o[6]: その手 (回すなど) のときだけ。「待ち」の手には、待ち用の点 (o[4] に待ちが入っているもの) だけを出す
+const pointsFor = r => { const np = (r.tags || []).find(t => NO_PLAY.includes(t));
+  return POINTS.filter(o => np ? !!(o[4] && o[4].includes(np)) : (!o[4] || o[4].some(t => (r.tags || []).includes(t))) && (!o[6] || o[6].includes(r.kind))); };
+const waitPoints = () => ((DATA.labels.point_default || {})[NO_PLAY[0]] || []).slice();      // 待ちの手に最初から付く点 (「相手の様子をうかがう」)
+const WAIT_OLD = ["late_game", "watch", "hand_ok"];      // 前は「待ちの理由」(subs) だったもの。開いたときに良い点へ読み替える
 const pointButtons = r => pointsFor(r).map(o => `<button type="button" class="tg pt ${o[3] === "+" ? "plus" : "minus"}${(r.points || []).includes(o[0]) ? " on" : ""}" data-f="point" data-tag="${o[0]}" aria-pressed="${(r.points || []).includes(o[0])}" title="${esc(o[2])}">${o[3] === "+" ? "＋" : "−"} ${esc(o[1])}</button>`).join("");
 // 援護を出すタイミング。秒数では持たない: 「タンクが先に狙われる」は、タンクと援護それぞれの出現の待ち時間・速さ・出す場所から
 // 決まる量なので、ユニットの組み合わせごとに計算する (同じ待ち時間・同じ速さのユニットには同じ値が当てはまる)
@@ -557,8 +563,8 @@ function rightRows(note) {               // 「正解の手」の行を描き直
     </div>
     <dl class="rgrid">
       ${start ? `<dt>手</dt><dd><div class="tags">${HAND_CHOICES.filter(([v]) => v !== "wait" || r.kind === "wait" || !list.some(o => o !== r && o.kind === "wait")).map(([v, text, tip]) => `<button type="button" class="tg cd${r.kind === v ? " on" : ""}" data-f="kind" data-v="${v}" aria-pressed="${r.kind === v}" title="${tip}">${text}</button>`).join("")}</div></dd>` : ""}
-      ${start && !r.kind ? "" : `<dt>${wait ? "理由" : "ラベル"}</dt><dd>${start && wait ? "" : `<div class="tags">${tagButtons(start ? GOOD.filter(l => !NO_PLAY.includes(l[0])) : GOOD, r.tags, "tag", tagOff(r))}</div>`}${subRows(r)}</dd>`}
-      ${wait || !more ? "" : `<dt>評価</dt><dd><div class="tags">${pointButtons(r)}</div>${prepRow}</dd>`}
+      ${(start && !r.kind) || (start && wait) ? "" : `<dt>ラベル</dt><dd>${start && wait ? "" : `<div class="tags">${tagButtons(start ? GOOD.filter(l => !NO_PLAY.includes(l[0])) : GOOD, r.tags, "tag", tagOff(r))}</div>`}${subRows(r)}</dd>`}
+      ${!wait && !more ? "" : `<dt>評価</dt><dd><div class="tags">${pointButtons(r)}</div>${prepRow}</dd>`}
       ${more ? `<dt>${sup ? "援護 (この手)" : two ? "タンク" : "カード"}</dt><dd><div class="tags">${cards}</div></dd>` : ""}
       ${more ? `<dt>${sup ? "援護の場所" : two ? "タンクの場所" : "場所"}</dt><dd><div class="tags${sups.some(sp => sp.card) ? " to" + (toMain ? " cur" : "") : ""}" data-to="m">${places}</div></dd>` : ""}
       ${supportRows}
@@ -606,8 +612,8 @@ $("rights").onclick = e => {
     const was = r.kind;
     r.kind = was === v ? null : v;
     if (r.kind === "wait") {             // 待ちは「待ち」ラベルと同じ扱い: カードも場所も無い。理由は最初から「相手の様子をうかがう」
-      r.card = "none"; r.tiles = []; r.supports = []; r.points = [];
-      r.tags = NO_PLAY.slice(0, 1); r.subs = ((DATA.labels.sub_default || {})[NO_PLAY[0]] || []).slice();
+      r.card = "none"; r.tiles = []; r.supports = [];
+      r.tags = NO_PLAY.slice(0, 1); r.subs = []; r.points = waitPoints();
     } else if (was === "wait" || r.card === "none") {
       r.card = null; r.tags = []; r.subs = [];
     }
@@ -616,7 +622,7 @@ $("rights").onclick = e => {
     const r = list[k]; r.points = r.points || [];
     const on = toggle(r.points, e.target.dataset.tag);
     e.target.classList.toggle("on", on); e.target.setAttribute("aria-pressed", on);
-    const pair = { cheap: "costly", costly: "cheap" }[e.target.dataset.tag];      // 「安い」と「高い」は両立しない: 片方を付けたら、もう片方を外す
+    const pair = { cheap: "costly", costly: "cheap", hand_ok: "hand_ng", hand_ng: "hand_ok" }[e.target.dataset.tag];      // 「安い」と「高い」、「手札OK」と「手札NG」は両立しない: 片方を付けたら、もう片方を外す
     if (on && pair && r.points.includes(pair)) { r.points = r.points.filter(x => x !== pair); cur = k; rightRows(); }
     if (e.target.dataset.tag === "prepare") { applyPlaces(r); cur = k; rightRows(); }
     if (e.target.dataset.tag === "no_target") { r._nt = true; cur = k; rightRows(); }      // ほかの「回す」の手にも広げる (この手は、手で付け外ししたものとして扱う)      // 攻め準備: 「どのタンクの攻めの準備か」の行を出す・消す
@@ -675,8 +681,8 @@ $("rights").onclick = e => {
     r.subs = (r.subs || []).filter(x => keep.has(x));
     if (NO_PLAY.includes(e.target.dataset.tag)) {      // 「待ち」: 何も出さない。カードと場所を空にする (外したら、カードを選び直せる)
       r.card = on ? "none" : null;
-      if (on) { r.tiles = []; r.tags = [e.target.dataset.tag]; r.points = []; r.subs = ((DATA.labels.sub_default || {})[e.target.dataset.tag] || []).slice(); }       // 待ちは、ほかのラベルと両立しない: ほかを外す
-      else r.subs = [];
+      if (on) { r.tiles = []; r.tags = [e.target.dataset.tag]; r.subs = []; r.points = waitPoints(); }       // 待ちは、ほかのラベルと両立しない: ほかを外す
+      else { r.subs = []; r.points = []; }
       cur = k; rightRows(); save();
       return;
     }
