@@ -516,7 +516,7 @@ function lines() {
     if (!a || a.score == null || a.score === "") continue;
     const rights = (a.rights || []).filter(filled).map(r => ({ card: r.card || null, tiles: r.card === "none" ? [] : (r.tiles || []), score: r.score == null || r.score === "" ? 100 : +r.score, supports: (r.supports || []).filter(sp => sp.card).map(sp => ({ card: sp.card, tiles: sp.tiles || [], timing: timingOf(sp) })), tags: r.tags || [], subs: r.subs || [], points: (r.points || []).filter(x => pointsFor(r).some(o => o[0] === x)), prepare_for: isPrep(r) ? r.prep_for || null : null, prepare_tiles: isPrep(r) && r.prep_for ? r.prep_tiles || [] : [], why: r.why || "" }));
     out.push("scene:" + JSON.stringify({ id: s.id, score: +a.score, bad_tags: a.bad_tags || [], bad: a.bad || "", bot_tags: a.bot_tags || [], bot_subs: a.bot_subs || [], bot_points: a.bot_points || [],
-      bot_misread: !a.bot_misread_on ? [] : (a.bot_misread || []).map(k => { const u = (s.seen || []).find(x => x.k === k); const w = (a.bot_misplace || {})[k]; return u ? Object.assign({ what: "unit", side: u.side, type: u.type, pos: u.pos }, w ? { place_wrong: true, correct_pos: w.pos || null } : {}) : { what: k }; }).concat((a.bot_misread || []).length ? [] : [{ what: "unspecified" }]),
+      bot_misread: !a.bot_misread_on ? [] : (a.bot_misread || []).map(k => { const u = (s.seen || []).find(x => x.k === k); const w = (a.bot_misplace || {})[k]; return u ? Object.assign({ what: "unit", side: u.side, type: u.type, pos: u.pos }, w ? { place_wrong: true, correct_pos: w.pos || null } : {}, (a.bot_misname || {})[k] ? { correct_type: a.bot_misname[k] } : {}) : { what: k }; }).concat((a.bot_misread || []).length ? [] : [{ what: "unspecified" }]),
       rights }));
   }
   $("lines").value = out.join("\n");
@@ -813,8 +813,9 @@ function misreadRows(a) {
   if ((a.bot_misread || []).some(x => typeof x === "object")) {      // 取り込み済みの採点 (対象がコマの中身で入っている) を、画面の形に戻す
     a.bot_misread_on = true;
     const keyOf = x => ((S[at].seen || []).find(u => u.type === x.type && u.side === x.side && u.pos[0] === x.pos[0] && u.pos[1] === x.pos[1]) || {}).k;
-    a.bot_misplace = {};
+    a.bot_misplace = {}; a.bot_misname = {};
     for (const x of a.bot_misread) if (x.what === "unit" && x.place_wrong && keyOf(x)) a.bot_misplace[keyOf(x)] = { pos: x.correct_pos || null };
+    for (const x of a.bot_misread) if (x.what === "unit" && x.correct_type && keyOf(x)) a.bot_misname[keyOf(x)] = x.correct_type;
     a.bot_misread = a.bot_misread.map(x => x.what !== "unit" ? x.what : keyOf(x)).filter(k => k && k !== "unspecified");
   }
   const on = !!a.bot_misread_on, picked = a.bot_misread || [], s = S[at];
@@ -828,12 +829,21 @@ function misreadRows(a) {
         return `<div class="tags sub"><span>${esc(nm)}</span><button type="button" class="tg pt minus${w ? " on" : ""}" data-f="misplace" data-tag="${u.k}" aria-pressed="${!!w}" title="bot が認識している場所が、実際の場所と違う">− 場所が違う</button>`
           + (!w ? "" : w.pos ? `<span>正しい場所 <b>(${w.pos[0]}, ${w.pos[1]})</b></span><button type="button" class="tg" data-f="replace" data-tag="${u.k}">選び直す</button>`
                              : "")
-          + (w && placing === u.k ? `<span class="quiet">画面をタップして、正しい場所を選んでください</span>` : "") + `</div>`; }).join("") : "");
+          + (w && placing === u.k ? `<span class="quiet">画面をタップして、正しい場所を選んでください</span>` : "")
+          // bot が「不明」としたコマ: 実際は何のユニットかを書ける
+          + (u.type === "unknown" ? `<input type="text" data-f="misname" data-tag="${u.k}" value="${esc((a.bot_misname || {})[u.k] || "")}" placeholder="実際のユニット名 (例: ペッカ)" aria-label="${esc(nm)} の実際のユニット名" style="min-width:12em;flex:1">` : "")
+          + `</div>`; }).join("") : "");
 }
+$("botLab").oninput = e => {             // 不明なコマの実際の名前: 打つたびに保存する (欄は描き直さないので、入力が切れない)
+  if (e.target.dataset.f !== "misname") return;
+  const a = answers[S[at].id] || (answers[S[at].id] = {});
+  (a.bot_misname = a.bot_misname || {})[e.target.dataset.tag] = e.target.value;
+  save();
+};
 let placing = null;                      // 正しい場所をタップで選んでいる途中のコマ (認識違いの「場所が違う」)
 $("botLab").onclick = e => {
   const f = e.target.dataset.f, tag = e.target.dataset.tag;
-  if (!f || !tag) return;
+  if (!f || !tag || f === "misname") return;      // 名前の欄を押しただけでは描き直さない
   const a = answers[S[at].id] || (answers[S[at].id] = {});
   if (f === "tag") {                     // ラベルは 1 つ。替えたら、前のラベルの下の理由と、そのラベルだけの良い点悪い点は外す
     a.bot_tags = (a.bot_tags || []).includes(tag) ? [] : [tag];
@@ -841,10 +851,10 @@ $("botLab").onclick = e => {
     a.bot_points = (a.bot_points || []).filter(x => pointsFor(botView(a)).some(o => o[0] === x));
   } else if (f === "sub") { a.bot_subs = a.bot_subs || []; toggle(a.bot_subs, tag); }
   else if (f === "point") { a.bot_points = a.bot_points || []; toggle(a.bot_points, tag); }
-  else if (f === "misreadOn") { a.bot_misread_on = !a.bot_misread_on; if (!a.bot_misread_on) { a.bot_misread = []; a.bot_misplace = {}; placing = null; } }
+  else if (f === "misreadOn") { a.bot_misread_on = !a.bot_misread_on; if (!a.bot_misread_on) { a.bot_misread = []; a.bot_misplace = {}; a.bot_misname = {}; placing = null; } }
   else if (f === "misread") {
     a.bot_misread = a.bot_misread || [];
-    if (!toggle(a.bot_misread, tag)) { if (a.bot_misplace) delete a.bot_misplace[tag]; if (placing === tag) placing = null; }
+    if (!toggle(a.bot_misread, tag)) { if (a.bot_misplace) delete a.bot_misplace[tag]; if (a.bot_misname) delete a.bot_misname[tag]; if (placing === tag) placing = null; }
   } else if (f === "misplace") {           // 場所が違う: 付けたら、次に画面をタップした所が正しい場所になる
     a.bot_misplace = a.bot_misplace || {};
     if (a.bot_misplace[tag]) { delete a.bot_misplace[tag]; if (placing === tag) placing = null; }
