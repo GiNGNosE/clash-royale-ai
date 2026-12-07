@@ -307,6 +307,32 @@ def _logged(scene_id):
     return None
 
 
+# 手を出すタイミング (学習に渡すときの読み方)。場面は bot がカードを出した瞬間で切っているので、そのままだと
+# 「エリクサー 8 のときに出す手」として覚えてしまう。ユーザーの指示 (2026-12-08):
+#   ケツ展開と、開幕の手札の「回す」「出す」は、必ず「10 になるちょうどのところで出す手」として学習させる
+#   ("before_full"。合図を送る時刻は実機で測った値から決まる: crbot/play_timing.json、tactics.full_soon)。
+# それ以外は、その場面の時点で出す手 ("now")。待ちにはタイミングが無い (None)
+WHEN_FULL_TAGS = ["back_deploy"]
+
+
+def when_of(tags=(), kind=None, card=None):
+    if kind == "wait" or card == "none" or any(t in NO_PLAY for t in tags or ()):
+        return None
+    if kind in ("cycle", "play") or any(t in WHEN_FULL_TAGS for t in tags or ()):
+        return "before_full"
+    return "now"
+
+
+def _stamp_when(answers, starts):
+    """採点済みの手すべてに、タイミングを書き込む (前に取り込んだものも、同じ決まりで読み替える)。"""
+    for a in answers.values():
+        for r in a.get("rights", []):
+            r["when"] = when_of(r.get("tags"), card=r.get("card"))
+    for st in starts.values():
+        for it in st.get("items", []):
+            it["when"] = when_of(it.get("tags"), kind=it.get("kind"), card=it.get("card"))
+
+
 def take(lines):
     answers = json.loads(ANSWERS.read_text()) if ANSWERS.exists() else {}
     n = 0
@@ -349,6 +375,7 @@ def take(lines):
                             "bot_reason": logged.get("reason", ""), "tactic": logged.get("tactic"),
                             "deck": deck_of(a["id"].split("@")[0])[0], "deck_avg_elixir": deck_of(a["id"].split("@")[0])[1]}
         n += 1
+    _stamp_when(answers, starts)
     ANSWERS.parent.mkdir(exist_ok=True)
     STARTS.write_text(json.dumps(starts, ensure_ascii=False, indent=1) + "\n")
     if starts:

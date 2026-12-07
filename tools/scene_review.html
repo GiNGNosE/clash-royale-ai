@@ -334,10 +334,15 @@ function drawMarks() {
   };
   const css = getComputedStyle(document.documentElement);
   for (const [card, tile] of s.plays) out += mark(tile, css.getPropertyValue("--bot").trim(), name(card));
+  // 候補手の場所: 選択中の手ははっきり、ほかの手は薄く描く (選んでいる手と画面が連動する)
+  let others = "", chosen = "";
   (a.rights || []).forEach((r, k) => {
-    for (const t of r.tiles || []) out += mark(t, css.getPropertyValue("--mine").trim(), (r.card ? name(r.card) : "候補") + (a.rights.length > 1 ? " " + (k + 1) : ""));
-    for (const sp of r.supports || []) if (sp.card) for (const t of sp.tiles || []) out += mark(t, css.getPropertyValue("--mine").trim(), name(sp.card) + (a.rights.length > 1 ? " " + (k + 1) : ""));
+    let g = "";
+    for (const t of r.tiles || []) g += mark(t, css.getPropertyValue("--mine").trim(), (r.card ? name(r.card) : "候補") + (a.rights.length > 1 ? " " + (k + 1) : ""));
+    for (const sp of r.supports || []) if (sp.card) for (const t of sp.tiles || []) g += mark(t, css.getPropertyValue("--mine").trim(), name(sp.card) + (a.rights.length > 1 ? " " + (k + 1) : ""));
+    if (k === cur) chosen += g; else others += g;
   });
+  out += `<g opacity=".3">${others}</g>` + chosen;
   // 選択中の候補手のカード: 画面の下の手札の絵に枠を付け、そのカードを置けるマスを薄く塗る (押せる場所が分かるように)
   const pick = ((a.rights || [])[cur] || {}).card;
   if (pick && pick !== "none") {
@@ -351,7 +356,7 @@ function drawMarks() {
     const x0 = G.left * sc, y0 = (G.river_y - G.rows / 2 * G.tile_h - G.crop_y) * sc, tw = G.tile_w * sc, th = G.tile_h * sc;
     let shade = "";
     for (let row = 0; row < G.rows; row++) for (let col = 0; col < G.cols; col++)
-      if (canPlace(pick, col, row)) shade += `<rect x="${x0 + col * tw + 1}" y="${y0 + row * th + 1}" width="${tw - 2}" height="${th - 2}" fill="${mine}" fill-opacity=".16"/>`;
+      if (canPlace(pick, col, row)) shade += `<rect x="${x0 + col * tw + 1}" y="${y0 + row * th + 1}" width="${tw - 2}" height="${th - 2}" fill="${mine}" fill-opacity=".26"/>`;
     out = shade + out;
   }
   const svg = $("marks");
@@ -490,6 +495,7 @@ function rightRows(note) {               // 「正解の手」の行を描き直
       <dt>補足</dt><dd><textarea data-f="why" id="rwhy${k}" aria-label="なぜこの手が良いか (補足)" placeholder="ラベルで足りるなら空でよい">${esc(r.why || "")}</textarea></dd>
     </dl>
   </div>`; }).join("");
+  drawMarks();                             // 選択中の手が変わったら、画面の印 (枠・置けるマス・場所) も合わせる
 }
 
 function edit(patch) {
@@ -628,7 +634,7 @@ $("badTags").onclick = e => {
 };
 // 開幕の手: 待ち (出さずに相手を見る) / 回す (手札が微妙、または回したほうが良くなるので、何か出して手札を進める) /
 // 出す (攻めのカードを出すのが有利)。回す・出すのときは、どのカードかも選べる
-const HAND_CHOICES = [["wait", "待ち", "出さずに、相手の出方を見る"], ["cycle", "回す", "手札が微妙、または回したほうが良くなる。何か出して手札を進める"], ["play", "出す", "攻めのカードを出すのが有利"]];
+const HAND_CHOICES = [["wait", "待ち", "出さずに、相手の出方を見る"], ["cycle", "回す", "手札が微妙、または回したほうが良くなる。何か出して手札を進める。出すタイミングは、エリクサーが 10 になるちょうどのところ"], ["play", "出す", "攻めのカードを出すのが有利。出すタイミングは、エリクサーが 10 になるちょうどのところ"]];
 function handItems(a) {                  // 開幕の手の一覧 [{kind, card, score, note}]。前の形 (1 つだけ) の下書きは、ここで一覧の形に直す
   if (!a.hands) {
     const kind = a.hand === "ok" ? "wait" : a.hand === "ng" ? null : a.hand || null;

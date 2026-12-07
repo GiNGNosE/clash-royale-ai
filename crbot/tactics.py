@@ -103,15 +103,37 @@ WAIT_UNTIL_SEC = 116.0        # 「相手もあふれているなら待つ」を
                               # それ以降は、こちらが出して相手が応じる頃に 2 倍タイムに入るので、待たずに出す。出さないまま止まる不具合への歯止めでもある
 
 
+PLAY_TIMING = json.loads((Path(__file__).parent / "play_timing.json").read_text())      # 実機で測った値 (tools/measure_play_delay.py)
+
+
+def full_soon(ctx):
+    """満タン、または「今合図を送れば、ちょうど 10 になるところでカードが出る」か。
+    バーは 1 目盛りずつ増える。9 に上がった時刻 + 1 個が貯まる秒数 = 10 になる時刻で、合図からエリクサーが減るまでの遅れと
+    判断 1 周の時間のぶんだけ前に送る (どれも実機で測った値。1 倍で、9 に上がってから約 2.5 秒後)。
+    9 に上がる瞬間を見ていなければ、10 になるまで待つ。"""
+    if ctx.elixir >= LEAK_ELIXIR:
+        return True
+    if ctx.elixir != LEAK_ELIXIR - 1 or ctx.elixir_since is None:
+        return False
+    speed = 3 if ctx.match_time >= TRIPLE_ELIXIR_AT else 2 if ctx.match_time >= DOUBLE_ELIXIR_AT else 1
+    lead = PLAY_TIMING["delay_sec"]["median"] + PLAY_TIMING["loop_sec"]["mean"]
+    return ctx.now - ctx.elixir_since >= PLAY_TIMING["regen_sec"]["median"] / speed - lead
+
+
+def full_elixir(ctx):
+    """あふれの計算に使うエリクサー: もうすぐ満タン (full_soon) なら満タンとして数える。"""
+    return LEAK_ELIXIR if full_soon(ctx) else ctx.elixir
+
+
 def leak_free(ctx):
     """待つとあふれて損になるエリクサー。試合開始から WAIT_UNTIL_SEC までは、相手との差で数える (相手も同じだけ
     あふれていれば損ではない)。それ以降は、自分があふれるぶんをそのまま損とする。"""
-    return threat.leak(ctx.elixir, ctx.enemy_elixir if ctx.match_time < WAIT_UNTIL_SEC else None)
+    return threat.leak(full_elixir(ctx), ctx.enemy_elixir if ctx.match_time < WAIT_UNTIL_SEC else None)
 
 
 def leaking(ctx):
     """満タンで、待つと損になるか。序盤 (WAIT_UNTIL_SEC まで) は、相手も同じだけあふれているなら待っても損ではない。"""
-    return ctx.elixir >= LEAK_ELIXIR and leak_free(ctx) >= LEAK_MIN
+    return full_soon(ctx) and leak_free(ctx) >= LEAK_MIN
 DEFEND_COOLDOWN = 1.5         # 同じレーンに守りを出してから、次を出すまでの秒数 (出した結果が画面に出るのを待つ)
 
 # 敵ユニットの種類ごとの値 (enemydata.json、tools/build_carddata.py が公開データから作る)。
@@ -960,6 +982,7 @@ class Context:
     own_seen: list = field(default_factory=list)       # 画面に見えている自分のユニット (ダメージを受けたものだけ見える)
     enemy_elixir: float = None                         # 相手のエリクサーの推定 (分からなければ None)
     match_time: float = 0.0                            # 試合開始からの秒数
+    elixir_since: float = None                         # いまの目盛りに上がった時刻 (上がる瞬間を見ていなければ None)
     enemy_deck: list = field(default_factory=list)     # この試合で確かめた、相手のカードの種類
 
     def ready(self, kind=None):
@@ -1660,7 +1683,7 @@ def cycle_hand(ctx):
 
 
 def avoid_leak(ctx):
-    if ctx.elixir < LEAK_ELIXIR:
+    if not full_soon(ctx):
         return None
     if not leaking(ctx) and not attackers(ctx):
         return None                          # 相手も同じだけあふれていて、場に相手のユニットもいない。出さずに待って、相手の出方を見る (待ち)

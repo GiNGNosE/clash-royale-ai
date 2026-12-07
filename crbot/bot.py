@@ -205,6 +205,7 @@ def run(cap, ctl, log=print, match_log=None):
     loops, loop_time = 0, 0.0
     laps = Laps()
     last_elixir = 0
+    tick_elixir, tick_since = None, None      # いまの目盛りと、その目盛りに上がった時刻
     pending_spells = []      # 撃った呪文のうち、結果をまだ確かめていないもの
     defenses = {}            # レーン → 進行中の防衛 (敵が自陣に入ってから消えるまで)
     frames_seen, frame_time = cap.count, time.time()
@@ -375,7 +376,11 @@ def run(cap, ctl, log=print, match_log=None):
         while barrels.events and match_log:               # 樽を検知した時刻と、そのときの手札・エリクサーを記録に残す (反応できたかをあとで調べる)
             ev = barrels.events.pop(0)
             match_log._write("barrel", target=ev["target"], lands_in=ev["lands_in"], elixir=elixir, hand=[n for n, _ in hand])     # 樽が着地すると現れるゴブリン (仮の敵)
-        ctx = tactics.Context(now=now, elixir=elixir, hand=hand, towers=dict(towers.hp),
+        # 目盛りが 1 つ上がった時刻 (上がる瞬間を見たときだけ)。「10 になる少し前に出す」のに使う
+        if elixir != tick_elixir:
+            tick_since = now if tick_elixir is not None and elixir == tick_elixir + 1 else None
+            tick_elixir = elixir
+        ctx = tactics.Context(now=now, elixir=elixir, elixir_since=tick_since, hand=hand, towers=dict(towers.hp),
                               enemy_elixir=enemy_elixir.value, match_time=now - start, enemy_deck=list(beliefs.deck),
                               enemies=[u for u in units if u["side"] == "enemy"] + incoming, own=own,
                               own_seen=[u for u in units if u["side"] == "own"],
