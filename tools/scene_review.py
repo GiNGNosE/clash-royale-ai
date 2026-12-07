@@ -31,6 +31,7 @@ CROP_Y = (170, 2300)       # 画面のうち見せる範囲 (上の相手の名�
 SCALE = 0.75             # 見せる画面の縮め方 (表示は 400px 幅ほど。高精細の画面でもぼやけない大きさ)
 FRAME_BEFORE = 1.5         # 決めた時刻より、この秒数まで前の画面を使う (出したあとの画面は使わない)
 MATCH_SEC = 180.0
+NEXT_SETTLE = 2.0          # カードを出してから、次のカードが手札に入りきるまでの秒数
 DOUBLE_SEC = 120.0         # エリクサーが 2 倍になる時刻 (残り 1 分から)
 TRIPLE_SEC = 240.0         # 3 倍になる時刻 (延長の後半 1 分)
 
@@ -44,6 +45,8 @@ GOOD = [   # なぜその手が良いか
     # 相手の様子をうかがう。歩いている間にエリクサーが貯まり直すので溢れず、相手が先に動けばそれを見てから次の手を選べる。
     # 対応する量: 戦う場所に着くまでの時間 × エリクサーの貯まる速さ (溢れずに済むぶん)、相手が先に手を見せること
     ("back_deploy", "ケツ展開", "エリクサーが 10 に貯まる頃に後ろから出して、相手の様子をうかがう。歩く間にエリクサーが貯まり直し、相手の出方を見てから次を選べる"),
+    # 橋前攻め (ユーザーの用語、2026-12-08): 橋の前に、タンクと援護を出して攻める
+    ("bridge_push", "橋前攻め", "橋の前にタンクと援護を出して攻める"),
     # 先置き (ユーザーの用語、2026-12-08): 墓石のような建物を、先に置いておく
     ("pre_place", "先置き", "建物を先に置いておく"),
     # 待ち (ユーザーの用語、2026-12-07): 何も出さないのが正解。画面の「何も出さない」という選択肢の代わりに、このラベルで表す
@@ -63,6 +66,10 @@ GOOD = [   # なぜその手が良いか
 PLACES = {
     "back_deploy": {"default": [[8, 31], [9, 31]], "buildings_only": [[0, 30], [17, 30]], "from_rate": {"buildings_only": 2},
                     "why": {"default": "キングタワーの後ろ", "buildings_only": "2 倍以降の、建物だけを狙うユニット → マップの端"}},
+    # 橋前攻め (ユーザーの指示、2026-12-08): タンクと援護を選ぶ。置くマスはユニットによって少し変わるが、基本は (2, 16) と (15, 16)。
+    # "support" を付けたラベルでは、カードが 2 つ (タンクと援護) になる。援護には「次のカード」に見えているカードも選べる
+    "bridge_push": {"default": [[2, 16], [15, 16]], "buildings_only": [[2, 16], [15, 16]], "support": True,
+                    "why": {"default": "橋の前", "buildings_only": "橋の前"}},
     # 先置き (ユーザーの指示、2026-12-08): 建物を (8, 21) か (9, 21) に。選べるのは建物だけ
     "pre_place": {"building": [[8, 21], [9, 21]], "why": {"building": "建物 → 自陣の中央"}},
 }
@@ -97,6 +104,20 @@ def _frame(match, t):
     return best[1] if best else None
 
 
+def _next_card(rows, i):
+    """記録の i 行目の時点で、「次のカード」に見えているはずのカード。記録に次のカードは無いので、先を見て求める:
+    このあと最初に出したカードのスロットに、そのあと入ってきたカードがそれ。試合がそこで終わっていれば None。"""
+    for j in range(i + 1, len(rows)):
+        a = rows[j]
+        if a["type"] == "action" and a.get("ok") and a.get("slot") is not None:
+            for later in rows[j + 1:]:
+                if later["type"] == "state" and later["t"] >= a["t"] + NEXT_SETTLE:
+                    name = later["hand"][a["slot"]][0]
+                    return name if name and name != a["card"] else None
+            return None
+    return None
+
+
 def scenes_of(match):
     """その試合で bot がカードを出すと決めた瞬間の一覧 (実際の画面が残っているものだけ)。"""
     rows, out, state = _rows(match), [], None
@@ -110,7 +131,7 @@ def scenes_of(match):
                 continue
             out.append({"id": f"{match}@{r['t']:.2f}", "match": match, "t": r["t"], "frame": frame,
                         "elixir": state["elixir"], "enemy_elixir": state.get("enemy_elixir"),
-                        "hand": state["hand"], "towers": state["towers"],
+                        "hand": state["hand"], "next": _next_card(rows, i), "towers": state["towers"],
                         "enemies": [{"type": u["type"], "pos": u["pos"]} for u in state["units"] if u.get("side") == "enemy"],
                         "plays": r["plays"], "tactic": r.get("tactic"), "reason": r.get("reason", "")})
     return out
@@ -143,7 +164,7 @@ def build(matches):
                 s["before"] = {k: before.get(k) for k in ("score", "bad_tags", "bad", "rights")}
             scenes.append(s)
     cards = {name: {"type": CARD_DATA[name]["type"], "bonly": bool(CARD_DATA[name].get("buildings_only"))}
-             for s in scenes for name, _ in s["hand"] if name in CARD_DATA}
+             for s in scenes for name in [h[0] for h in s["hand"]] + [s.get("next")] if name in CARD_DATA}
     data = {"cards": cards, "scenes": scenes, "names": {k: v[1] for k, v in NAMES.items()}, "labels": {"good": GOOD, "bad": BAD, "no_play": NO_PLAY, "sub": SUB, "places": PLACES},
             "geo": {"left": ARENA_LEFT, "tile_w": TILE_W, "river_y": RIVER_Y, "tile_h": TILE_H, "cols": COLS, "rows": ROWS,
                     "crop_y": CROP_Y[0], "scale": SCALE}}

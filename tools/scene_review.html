@@ -248,7 +248,7 @@ function drawMarks() {
   const css = getComputedStyle(document.documentElement);
   for (const [card, tile] of s.plays) out += mark(tile, css.getPropertyValue("--bot").trim(), name(card));
   (a.rights || []).forEach((r, k) => {
-    for (const t of r.tiles || []) out += mark(t, css.getPropertyValue("--mine").trim(), (r.card ? name(r.card) : "正解") + (a.rights.length > 1 ? " " + (k + 1) : ""));
+    for (const t of r.tiles || []) out += mark(t, css.getPropertyValue("--mine").trim(), (r.card ? name(r.card) + (r.support ? " + " + name(r.support) : "") : "正解") + (a.rights.length > 1 ? " " + (k + 1) : ""));
   });
   const svg = $("marks");
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
@@ -273,7 +273,7 @@ function lines() {
   for (const s of S) {
     const a = answers[s.id];
     if (!a || a.score == null || a.score === "") continue;
-    const rights = (a.rights || []).filter(filled).map(r => ({ card: r.card || null, tiles: r.card === "none" ? [] : (r.tiles || []), score: r.score == null || r.score === "" ? 100 : +r.score, tags: r.tags || [], subs: r.subs || [], why: r.why || "" }));
+    const rights = (a.rights || []).filter(filled).map(r => ({ card: r.card || null, tiles: r.card === "none" ? [] : (r.tiles || []), score: r.score == null || r.score === "" ? 100 : +r.score, support: r.support || null, tags: r.tags || [], subs: r.subs || [], why: r.why || "" }));
     out.push("scene:" + JSON.stringify({ id: s.id, score: +a.score, bad_tags: a.bad_tags || [], bad: a.bad || "", rights }));
   }
   $("lines").value = out.join("\n");
@@ -293,7 +293,8 @@ function show(i) {
     ["時間", clock(s) + (s.rate > 1 ? "・" + s.rate + " 倍" : "")], ["自分のエリクサー", s.elixir], ["相手のエリクサー (見積もり)", s.enemy_elixir == null ? "–" : (+s.enemy_elixir).toFixed(1)],
     ["相手のタワー 左 / 右", hp("enemy_left") + " / " + hp("enemy_right")], ["自分のタワー 左 / 右", hp("own_left") + " / " + hp("own_right")],
   ].map(([k, v]) => `<div class="fact"><span>${k}</span><b>${esc(v)}</b></div>`).join("");
-  $("hand").innerHTML = s.hand.map(([c, ok]) => `<span class="card${ok ? "" : " off"}">${c ? esc(name(c)) : "読めず"}${ok ? "" : " (エリクサー不足)"}</span>`).join("");
+  $("hand").innerHTML = s.hand.map(([c, ok]) => `<span class="card${ok ? "" : " off"}">${c ? esc(name(c)) : "読めず"}${ok ? "" : " (エリクサー不足)"}</span>`).join("")
+    + (s.next ? `<span class="card off">次: ${esc(name(s.next))}</span>` : "");
   const en = {}; for (const u of s.enemies) en[u.type] = (en[u.type] || 0) + 1;
   $("enemies").textContent = "bot が見ていた敵: " + (Object.keys(en).length ? Object.entries(en).map(([k, n]) => (k === "unknown" ? "不明" : name(k)) + (n > 1 ? " ×" + n : "")).join("、") : "なし");
   $("answer").textContent = s.plays.map(([c, t]) => `${name(c)} を (${t[0]}, ${t[1]}) に`).join(" → ");
@@ -320,6 +321,11 @@ function rightRows(note) {               // 「正解の手」の行を描き直
       : hand.map(c => { const ok = !place || placeKind(c, place);      // ラベルが付いている間は、そのラベルで出せるカードだけ選べる
           return `<button type="button" class="tg cd${r.card === c ? " on" : ""}" data-f="pick" data-card="${esc(c)}" aria-pressed="${r.card === c}"${ok ? "" : " disabled"}>${esc(name(c))}</button>`; }).join("")
         || `<span class="quiet">手札が読めていません</span>`;
+    const two = place && PLACES[place].support;                        // カードが 2 つ (タンクと援護) のラベル
+    const pool = hand.concat(s.next && !hand.includes(s.next) ? [s.next] : []);      // 援護は「次のカード」からも選べる
+    const supports = !two ? "" : pool.filter(c => c !== r.card && CARDS[c] && CARDS[c].type !== "building").map(c =>
+      `<button type="button" class="tg cd${r.support === c ? " on" : ""}" data-f="support" data-card="${esc(c)}" aria-pressed="${r.support === c}">${esc(name(c))}${c === s.next && !hand.includes(c) ? " (次のカード)" : ""}</button>`).join("")
+      || `<span class="quiet">援護に出せるカードがありません</span>`;
     const places = wait ? `<span class="quiet">なし</span>`
       : r.tiles.map((t, i) => `<button type="button" class="tg pl" data-f="untile" data-i="${i}" title="この場所を消す" aria-label="場所 (${t[0]}, ${t[1]}) を消す">(${t[0]}, ${t[1]}) ×</button>`).join("")
         + `<span class="quiet">${k === cur && note ? esc(note) : kind ? esc(PLACES[place].why[kind]) : r.tiles.length ? "" : place ? "カードを選ぶと入ります" : "画面をタップして入れます"}</span>`;
@@ -331,7 +337,8 @@ function rightRows(note) {               // 「正解の手」の行を描き直
     </div>
     <dl class="rgrid">
       <dt>ラベル</dt><dd><div class="tags">${tagButtons(GOOD, r.tags, "tag")}</div>${subRows(r)}</dd>
-      <dt>カード</dt><dd><div class="tags">${cards}</div></dd>
+      <dt>${two ? "タンク" : "カード"}</dt><dd><div class="tags">${cards}</div></dd>
+      ${two ? `<dt>援護</dt><dd><div class="tags">${supports}</div></dd>` : ""}
       <dt>場所</dt><dd><div class="tags">${places}</div></dd>
       <dt>補足</dt><dd><textarea data-f="why" id="rwhy${k}" aria-label="なぜこの手が良いか (補足)" placeholder="ラベルで足りるなら空でよい">${esc(r.why || "")}</textarea></dd>
     </dl>
@@ -369,9 +376,14 @@ $("rights").onclick = e => {
   const k = rowOf(e);
   if (k == null) return;
   const list = rightsOf(answers[S[at].id]);
-  if (e.target.dataset.f === "pick") {   // 「どのユニットで?」: カードを決めて、場所を推測して入れる
+  if (e.target.dataset.f === "support") {      // 援護のカード: 押して選ぶ、もう一度押すと外れる
+    const r = list[k];
+    r.support = r.support === e.target.dataset.card ? null : e.target.dataset.card;
+    cur = k; rightRows(); save();
+  } else if (e.target.dataset.f === "pick") {   // 「どのユニットで?」: カードを決めて、場所を推測して入れる
     const r = list[k];
     r.card = r.card === e.target.dataset.card ? null : e.target.dataset.card;      // 同じカードをもう一度押すと外れる
+    if (r.support === r.card) r.support = null;
     applyPlaces(r);
     cur = k; rightRows(); save();
   } else if (e.target.dataset.f === "sub") {    // ラベルの下の理由: 押すたびに付け外し
@@ -387,6 +399,7 @@ $("rights").onclick = e => {
   } else if (e.target.dataset.f === "tag") {    // 理由の選択肢: 押すたびに付け外し
     const r = list[k]; r.tags = r.tags || [];
     const on = toggle(r.tags, e.target.dataset.tag);
+    if (!r.tags.some(t => PLACES[t] && PLACES[t].support)) r.support = null;      // 援護は、援護のあるラベルが付いている間だけ
     const keep = new Set(r.tags.flatMap(t => (SUB[t] || []).map(o => o[0])));      // 外したラベルの下の理由は一緒に外す
     r.subs = (r.subs || []).filter(x => keep.has(x));
     if (NO_PLAY.includes(e.target.dataset.tag)) {      // 「待ち」: 何も出さない。カードと場所を空にする (外したら、カードを選び直せる)
@@ -405,6 +418,7 @@ $("rights").onclick = e => {
       r.tags = r.tags.filter(t => t === e.target.dataset.tag || !PLACES[t]);
       if (!placeKind(r.card, e.target.dataset.tag)) { r.card = null; r.tiles = []; }     // このラベルで選べないカードが入っていたら、選び直してもらう
     }
+    if (!r.tags.some(t => PLACES[t] && PLACES[t].support)) r.support = null;      // 援護は、援護のあるラベルが付いている間だけ
     if (on) applyPlaces(r);              // 場所を推測できるラベル: カードが決まっていれば、その性質から場所を入れる
     cur = k; rightRows();
     save();
