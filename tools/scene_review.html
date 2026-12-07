@@ -254,6 +254,14 @@ function asSupport(r) {
   if (!(r.points || []).includes("prepare") || !r.prep_for || !r.card || r.card === "none" || !CARDS[r.card]) return null;
   return (r.tags || []).find(x => PLACES[x] && PLACES[x].support_places) || null;
 }
+// カードを選んだ時点で付くラベル: ホグライダーのように、足が速くて建物だけを狙うユニットは「橋前攻め」(ユーザーの指示)。
+// まだ場所のラベルを付けていない手にだけ付ける (自分で選んだラベルは変えない)。開幕の手札では、待ちの手には付けない
+function defaultTag(r) {
+  const c = r.card && CARDS[r.card];
+  if (!c || !c.fast || !c.bonly || !PLACES.bridge_push) return;
+  if ((r.tags || []).some(t => PLACES[t] || NO_PLAY.includes(t))) return;
+  r.tags = (r.tags || []).concat(["bridge_push"]);
+}
 function applyPlaces(r) {                // 付いているラベルとカードから、場所を推測して入れ直す (ユニット以外のカードなら何もしない)
   for (const t of r.tags || []) {
     if (asSupport(r) === t) {             // 準備する攻めのタンクの援護として出す: 援護の場所 (タンクを片側だけにしていれば、同じ側だけ)
@@ -616,6 +624,7 @@ $("rights").onclick = e => {
     const r = list[k];
     r.card = r.card === e.target.dataset.card ? null : e.target.dataset.card;      // 同じカードをもう一度押すと外れる
     for (const sp of supportsOf(r)) if (sp.card === r.card) { sp.card = null; sp.tiles = []; }       // タンクにしたカードは、援護から外す
+    defaultTag(r);
     applyPlaces(r);
     cur = k; rightRows(); save();
   } else if (e.target.dataset.f === "sub") {    // ラベルの下の理由: 押すたびに付け外し
@@ -777,6 +786,7 @@ $("board").onpointerup = e => {
     const kind = mode === "start" ? (["cycle", "play"].includes(target.kind) ? target.kind : "play") : undefined;
     if (blank(target)) { target.card = card; if (kind) target.kind = kind; }
     else { list.push(Object.assign({ card, tiles: [], score: 100, why: "" }, kind ? { kind } : {})); cur = list.length - 1; }
+    defaultTag(list[cur]); applyPlaces(list[cur]);
     rightRows(); save();
     return;
   }
