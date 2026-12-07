@@ -189,6 +189,12 @@ let answers = {}, at = 0, cur = 0;      // cur: 選択中の「正解の手」(�
 try { answers = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { answers = {}; }
 for (const s of SCENES.concat(STARTS)) if (s.before && !answers[s.id]) answers[s.id] = Object.assign({}, s.before);
 function rightsOf(a) {                   // 正解の手の一覧。前の形 (正解 1 つ) の下書きは、ここで一覧の形に直す
+  if (!a.rights && a.hands) {            // 開幕の手の、前の形の下書き [{kind, card, score, note}] を候補手の形に直す
+    a.rights = a.hands.filter(it => it.kind).map(it => it.kind === "wait"
+      ? { kind: "wait", card: "none", tiles: [], score: it.score, why: it.note || "", tags: NO_PLAY.slice(0, 1), subs: ((DATA.labels.sub_default || {})[NO_PLAY[0]] || []).slice() }
+      : { kind: it.kind, card: it.card || null, tiles: [], score: it.score, why: it.note || "" });
+    delete a.hands;
+  }
   if (!a.rights) {
     a.rights = [{ card: a.card || null, tiles: a.tile ? [a.tile] : [], score: 100, why: a.why || "" }];
     delete a.card; delete a.tile; delete a.why;
@@ -296,7 +302,7 @@ function chips() {
     const cls = ["chip"];
     let small = "";
     if (mode === "start") {              // 開幕の手札: OK / NG を出す
-      const kinds = ((a && a.hands) || []).filter(it => it.kind);
+      const kinds = ((a && a.rights) || []).filter(it => it.kind);
       if (i === at) cls.push("now"); else if (kinds.length) cls.push("done");
       const top = kinds.slice().sort((x, y) => (y.score == null ? 100 : y.score) - (x.score == null ? 100 : x.score))[0];      // いちばん点の高い手
       small = top ? `<small>${({ wait: "待ち", cycle: "回す", play: "出す" })[top.kind] || ""}</small>` : "";
@@ -308,7 +314,7 @@ function chips() {
     html += `<button type="button" class="${cls.join(" ")}" data-i="${i}" title="${esc(s.id)}">${i + 1}${small}</button>`;
   });
   $("chips").innerHTML = html;
-  const done = mode === "start" ? S.filter(s => answers[s.id] && (answers[s.id].hands || []).some(it => it.kind)).length
+  const done = mode === "start" ? S.filter(s => answers[s.id] && (answers[s.id].rights || []).some(it => it.kind)).length
     : S.filter(s => answers[s.id] && answers[s.id].score != null && answers[s.id].score !== "").length;
   $("count").textContent = S.length ? `${mode === "start" ? "開幕" : "場面"} ${at + 1} / ${S.length}・採点済み ${done}` : "ケースがありません";
 }
@@ -317,7 +323,7 @@ function lines() {
   const out = [];
   for (const s of STARTS) {             // 開幕の手札の採点
     const a = answers[s.id];
-    const items = ((a && a.hands) || []).filter(it => it.kind).map(it => ({ kind: it.kind, card: it.card || null, score: it.score == null || it.score === "" ? 100 : +it.score, note: it.note || "" }));
+    const items = ((a && a.rights) || []).filter(it => it.kind).map(it => ({ kind: it.kind, card: it.card === "none" ? null : it.card || null, tiles: it.card === "none" ? [] : (it.tiles || []), score: it.score == null || it.score === "" ? 100 : +it.score, supports: (it.supports || []).filter(sp => sp.card).map(sp => ({ card: sp.card, tiles: sp.tiles || [] })), tags: it.tags || [], subs: it.subs || [], points: it.points || [], note: it.why || "" }));
     if (items.length) out.push("start:" + JSON.stringify({ id: s.id, items }));
   }
   for (const s of SCENES) {
@@ -337,8 +343,8 @@ function save() {
 function setMode(m) {
   mode = m; S = m === "start" ? STARTS : SCENES;
   $("modeScene").classList.toggle("on", m === "scene"); $("modeStart").classList.toggle("on", m === "start");
-  for (const id of ["secBot", "partScore", "partBad", "partRights"]) $(id).hidden = m === "start";    // 開幕では、手札の採点だけを出す
-  $("partHand").hidden = m !== "start";
+  for (const id of ["secBot", "partScore", "partBad"]) $(id).hidden = m === "start";    // 開幕では、考えられる手の採点だけを出す
+  $("partHand").hidden = true;             // 前の形の欄 (いまは候補手の欄を、開幕でも使う)
   $("prev").textContent = m === "start" ? "前の開幕" : "前の場面"; $("next").textContent = m === "start" ? "次の開幕" : "次の場面";
   show(0);
 }
@@ -366,7 +372,6 @@ function show(i) {
   $("bad").value = a.bad || "";
   $("badTags").innerHTML = tagButtons(BAD, a.bad_tags, "bad");
   $("badTags").hidden = !BAD.length;
-  handRow();
 
   cur = 0;
   rightRows(); chips(); lines(); drawMarks();
@@ -377,7 +382,8 @@ function rightRows(note) {               // 「正解の手」の行を描き直
   cur = Math.min(cur, list.length - 1);
   const hand = s.hand.filter(h => h[0]).map(h => h[0]);
   $("rights").innerHTML = list.map((r, k) => {
-    const wait = r.card === "none";
+    const wait = r.card === "none", start = mode === "start";
+    const more = !(start && (!r.kind || wait));        // 開幕で、まだ手を選んでいない・待ちのときは、カードや場所の行を出さない
     const place = (r.tags || []).find(t => PLACES[t]);                 // 場所を推測するラベル (付いていれば 1 つ)
     const kind = place && placeKind(r.card, place);
     const cards = wait ? `<span class="quiet">出さない (待ち)</span>`
@@ -402,15 +408,16 @@ function rightRows(note) {               // 「正解の手」の行を描き直
         + `<span class="quiet">${k === cur && note ? esc(note) : kind ? esc(PLACES[place].why[kind]) : r.tiles.length ? "" : place ? "カードを選ぶと入ります" : "画面をタップして入れます"}</span>`;
     return `<div class="right${k === cur ? " cur" : ""}" data-k="${k}">
     <div class="rhead">
-      <b>候補 ${k + 1}</b>
+      <b>${start ? "手" : "候補"} ${k + 1}</b>
       <span class="pts"><input type="number" data-f="score" id="rscore${k}" min="0" max="100" value="${r.score == null ? 100 : esc(r.score)}" aria-label="候補 ${k + 1} の点数">点</span>
       <button type="button" class="del" data-f="del">${list.length > 1 ? "この手を消す" : "空にする"}</button>
     </div>
     <dl class="rgrid">
-      <dt>ラベル</dt><dd><div class="tags">${tagButtons(GOOD, r.tags, "tag")}</div>${subRows(r)}</dd>
-      ${wait ? "" : `<dt>評価</dt><dd><div class="tags">${pointButtons(r)}</div></dd>`}
-      <dt>${two ? "タンク" : "カード"}</dt><dd><div class="tags">${cards}</div></dd>
-      <dt>${two ? "タンクの場所" : "場所"}</dt><dd><div class="tags${sups.some(sp => sp.card) ? " to" + (toMain ? " cur" : "") : ""}" data-to="m">${places}</div></dd>
+      ${start ? `<dt>手</dt><dd><div class="tags">${HAND_CHOICES.map(([v, text, tip]) => `<button type="button" class="tg cd${r.kind === v ? " on" : ""}" data-f="kind" data-v="${v}" aria-pressed="${r.kind === v}" title="${tip}">${text}</button>`).join("")}</div></dd>` : ""}
+      ${start && !r.kind ? "" : `<dt>${wait ? "理由" : "ラベル"}</dt><dd>${start && wait ? "" : `<div class="tags">${tagButtons(start ? GOOD.filter(l => !NO_PLAY.includes(l[0])) : GOOD, r.tags, "tag")}</div>`}${subRows(r)}</dd>`}
+      ${wait || !more ? "" : `<dt>評価</dt><dd><div class="tags">${pointButtons(r)}</div></dd>`}
+      ${more ? `<dt>${two ? "タンク" : "カード"}</dt><dd><div class="tags">${cards}</div></dd>` : ""}
+      ${more ? `<dt>${two ? "タンクの場所" : "場所"}</dt><dd><div class="tags${sups.some(sp => sp.card) ? " to" + (toMain ? " cur" : "") : ""}" data-to="m">${places}</div></dd>` : ""}
       ${supportRows}
       <dt>補足</dt><dd><textarea data-f="why" id="rwhy${k}" aria-label="なぜこの手が良いか (補足)" placeholder="ラベルで足りるなら空でよい">${esc(r.why || "")}</textarea></dd>
     </dl>
@@ -448,7 +455,18 @@ $("rights").onclick = e => {
   const k = rowOf(e);
   if (k == null) return;
   const list = rightsOf(answers[S[at].id]);
-  if (e.target.dataset.f === "point") {         // 良い点・悪い点: 押すたびに付け外し
+  if (e.target.dataset.f === "kind") {          // 開幕の手: 待ち・回す・出す。もう一度押すと外れる
+    const r = list[k], v = e.target.dataset.v;
+    const was = r.kind;
+    r.kind = was === v ? null : v;
+    if (r.kind === "wait") {             // 待ちは「待ち」ラベルと同じ扱い: カードも場所も無い。理由は最初から「相手の様子をうかがう」
+      r.card = "none"; r.tiles = []; r.supports = []; r.points = [];
+      r.tags = NO_PLAY.slice(0, 1); r.subs = ((DATA.labels.sub_default || {})[NO_PLAY[0]] || []).slice();
+    } else if (was === "wait" || r.card === "none") {
+      r.card = null; r.tags = []; r.subs = [];
+    }
+    cur = k; rightRows(); save();
+  } else if (e.target.dataset.f === "point") {         // 良い点・悪い点: 押すたびに付け外し
     const r = list[k]; r.points = r.points || [];
     const on = toggle(r.points, e.target.dataset.tag);
     e.target.classList.toggle("on", on); e.target.setAttribute("aria-pressed", on);
