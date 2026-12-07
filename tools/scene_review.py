@@ -70,6 +70,9 @@ GOOD = [   # なぜその手が良いか
     # 先置き (ユーザーの用語、2026-12-08): 墓石のような建物を、先に置いておく
     ("pre_place", "先置き", "建物を先に置いておく"),
     # 待ち (ユーザーの用語、2026-12-07): 何も出さないのが正解。画面の「何も出さない」という選択肢の代わりに、このラベルで表す
+    # 攻め準備 (ユーザーの指示、2026-12-08): 前は良い点だったが、ラベルにした。場所のラベル (ケツ展開・橋前攻め) と一緒に付けられる。
+    # 付けると、準備する攻めのタンクを選べる
+    ("prepare", "攻め準備", "次に来るカードを使った攻めの助けになる (今出したユニットが場に残って、その攻めに加わる)"),
     ("wait", "待ち", "何も出さずに待つ"),
 ]
 # 候補手ごとに付ける「良い点・悪い点」(名前, 言葉, 説明, 良い "+" か悪い "-"[, そのラベルの手にだけ出す])。手の種類 (GOOD) とは別に、
@@ -96,8 +99,10 @@ POINTS = [
     # 攻め準備 (ユーザーの用語、2026-12-08): 回す手などで、次に来るカード (ホグライダーなど) を使った攻めの助けになる。
     # 対応する量 (ユーザーと合意): その手そのものの価値 + 次に手札に来るカードを使ったいちばん良い攻めの価値。今出したユニットが
     # 場に残っていれば、その攻めに加わるものとして数える (bot が今も持っている「あとで手札のカードを足す計画」を、次のカードまで広げる)
-    ("prepare", "攻め準備", "次に来るカードを使った攻めの助けになる (今出したユニットが場に残って、その攻めに加わる)", "+"),
     ("counter", "カウンターを食らいやすい", "相手に守られやすく、守ったユニットでそのまま攻め返されやすい", "-", ["bridge_push"]),
+    # 特攻 (ユーザーの用語): 前は橋前攻めの「種類」だったが、評価に移した (ユーザーの指示、2026-12-08)。橋前攻めのときだけ出る。
+    # 意味の詳しい説明はまだもらっていない。良い点 (+) としたのは仮
+    ("all_in", "特攻", "特攻", "+", ["bridge_push"]),
     # 回したい対象が存在しない (ユーザーの用語、2026-12-08): 開幕の手札の「回す」用。手札を回しても、引きたいカードが無い
     # (回す意味が無い)。7 番目の項目は、その手 (待ち・回す・出す) のときだけ出す、という印
     # 安い / 高い (ユーザーの指示、2026-12-08): 開幕の手札の「回す」用。回すカードのコストが安い (良い)・高い (悪い)。
@@ -152,15 +157,13 @@ SUB = {
     # 先置きの 1 マス前 (ユーザーの指示、2026-12-08): (8, 20) と (9, 20)。逆サイドに出されたホグなども釣れる。
     # そのかわり、相手のユニットから攻撃されやすい。4 つ目は、選ぶと場所をずらす量 [列, 行] (行は小さいほど相手側)
     "pre_place": [("forward1", "1 マス前", "逆サイドに出されたホグなども釣れる。ただし相手のユニットから攻撃されやすい", [0, -1])],
-    # 橋前攻めの特攻 (ユーザーの用語、2026-12-08)。意味の詳しい説明は、まだもらっていない
-    "bridge_push": [("all_in", "特攻", "特攻")],
     # 待ちの理由は、良い点・悪い点のラベル (POINTS の「待ち」用) に移した (ユーザーの指示、2026-12-08)
 }
 # ラベルを選んだときに、最初から付けておく理由 (ユーザーの指示、2026-12-08: 待ちには「相手の様子をうかがう」が必ず付いてくる)
 SUB_DEFAULT = {}
 POINT_DEFAULT = {"wait": ["watch"]}      # そのラベルを選んだときに、最初から付いている良い点・悪い点 (待ちは「相手の様子をうかがう」)
-WAIT_OLD_SUBS = ["late_game", "watch", "hand_ok"]      # 前は「待ちの理由」として持っていたもの。取り込みのときに良い点へ読み替える
-SUB_TITLE = {"bridge_push": "種類", "pre_place": "置き方"}      # 画面で、その下の選択肢に付ける見出し (「橋前攻めの種類」など)
+WAIT_OLD_SUBS = ["late_game", "watch", "hand_ok", "all_in"]      # 前は「待ちの理由」として持っていたもの。取り込みのときに良い点へ読み替える
+SUB_TITLE = {"pre_place": "置き方"}      # 画面で、その下の選択肢に付ける見出し (「橋前攻めの種類」など)
 NO_PLAY = ["wait"]         # 選ぶと「何も出さない」を意味するラベル (その手にはカードも場所も無い)
 BAD = []   # bot の手の何が良くないか (選択肢はまだ無い。補足の文から、ユーザーが足すと言ったものだけを足す)
 
@@ -384,10 +387,10 @@ def build(matches):
         if st["id"] in judged:
             st["before"] = {"hands": [dict(it) for it in judged[st["id"]].get("items", [])]}
         starts.append(st)
-    cards = {name: {"type": CARD_DATA[name]["type"], "cost": CARD_DATA[name].get("cost"), "count": CARD_DATA[name].get("count", 1), "own_side": bool(CARD_DATA[name].get("own_side")), "fast": (CARD_DATA[name].get("speed") or 0) >= FAST_SPEED, "ranged": CARD_DATA[name]["type"] == "troop" and (CARD_DATA[name].get("range") or 0) >= RANGED_MIN, "bonly": bool(CARD_DATA[name].get("buildings_only")),
+    cards = {name: {"type": CARD_DATA[name]["type"], "cost": CARD_DATA[name].get("cost"), "count": CARD_DATA[name].get("count", 1), "own_side": bool(CARD_DATA[name].get("own_side")), "fast": (CARD_DATA[name].get("speed") or 0) >= FAST_SPEED, "speed": CARD_DATA[name].get("speed") or 0, "ranged": CARD_DATA[name]["type"] == "troop" and (CARD_DATA[name].get("range") or 0) >= RANGED_MIN, "bonly": bool(CARD_DATA[name].get("buildings_only")),
                     "air": bool(CARD_DATA[name].get("flying") or CARD_DATA[name].get("jumps_river"))}     # 橋を通らずに川を渡れるか
              for s in scenes + starts for name in [h[0] for h in s["hand"]] + [s.get("next")] + s.get("deck", []) if name in CARD_DATA}
-    data = {"cards": cards, "scenes": scenes, "starts": starts, "names": {k: v[1] for k, v in NAMES.items()}, "labels": {"good": GOOD, "bad": BAD, "no_play": NO_PLAY, "sub": SUB, "sub_default": SUB_DEFAULT, "point_default": POINT_DEFAULT, "cheap_max": CHEAP_MAX, "costly_min": COSTLY_MIN, "sub_title": SUB_TITLE, "places": PLACES, "points": POINTS},
+    data = {"cards": cards, "scenes": scenes, "starts": starts, "names": {k: v[1] for k, v in NAMES.items()}, "labels": {"good": GOOD, "bad": BAD, "no_play": NO_PLAY, "sub": SUB, "sub_default": SUB_DEFAULT, "point_default": POINT_DEFAULT, "prep_timing": prep_timing(), "cheap_max": CHEAP_MAX, "costly_min": COSTLY_MIN, "sub_title": SUB_TITLE, "places": PLACES, "points": POINTS},
             "geo": {"left": ARENA_LEFT, "tile_w": TILE_W, "river_y": RIVER_Y, "tile_h": TILE_H, "cols": COLS, "rows": ROWS,
                     "crop_y": CROP_Y[0], "scale": SCALE,
                     "slots": [list(card_xy(i)) for i in range(4)],
@@ -434,6 +437,21 @@ CHEAP_MAX, COSTLY_MIN = 2, 5
 WHEN_FULL_TAGS = ["back_deploy"]
 
 
+NEXT_ARRIVE_SEC = 1.2      # カードを出してから、次のカードが手札に入って使えるようになるまで (対戦の記録 1035 回の、いちばん短い値)
+
+
+def prep_timing():
+    """攻め準備で、準備する攻めのタンクが「次のカード」のときの、援護を出す場所の計算に使う時間 (秒)。
+    援護を先に出すので、タンクが出せるようになるまで (次のカードが手札に入る + 合図の遅れ + 足りないエリクサーが貯まる) と、
+    タンクが先に狙われるための間 (gap) のぶんだけ、援護を歩く距離で後ろへ下げる。
+    arrive: 記録から求めた値 / command・regen: 実機で測った値 (crbot/play_timing.json) /
+    gap: ジャイアントとコウモリで実機で測って決めた 1.7 秒 (crbot/support_timing.json)。ほかの組み合わせにも当てはまるかは未確認"""
+    root = Path(__file__).parent.parent / "crbot"
+    play = json.loads((root / "play_timing.json").read_text())
+    gap = json.loads((root / "support_timing.json").read_text())["entries"][0]["delay"]
+    return {"arrive": NEXT_ARRIVE_SEC, "command": play["delay_sec"]["median"], "regen": play["regen_sec"]["median"], "gap": gap}
+
+
 def when_of(tags=(), kind=None, card=None):
     if kind == "wait" or card == "none" or any(t in NO_PLAY for t in tags or ()):
         return None
@@ -448,6 +466,9 @@ def _wait_points(r):
     if old:
         r["subs"] = [x for x in r["subs"] if x not in WAIT_OLD_SUBS]
         r["points"] = (r.get("points") or []) + [x for x in old if x not in (r.get("points") or [])]
+    if "prepare" in (r.get("points") or []):      # 攻め準備は、良い点からラベルへ
+        r["points"] = [x for x in r["points"] if x != "prepare"]
+        r["tags"] = (r.get("tags") or []) + (["prepare"] if "prepare" not in (r.get("tags") or []) else [])
 
 
 def _stamp_when(answers, starts):

@@ -210,6 +210,9 @@ function rightsOf(a) {                   // 正解の手の一覧。前の形 (�
     if (!r.tiles) { r.tiles = r.tile ? [r.tile] : []; delete r.tile; }
     const old = (r.subs || []).filter(x => WAIT_OLD.includes(x));      // 前の形の下書き: 待ちの理由を良い点へ
     if (old.length) { r.subs = r.subs.filter(x => !WAIT_OLD.includes(x)); r.points = (r.points || []).concat(old.filter(x => !(r.points || []).includes(x))); }
+    if ((r.points || []).includes("prepare")) {      // 前の形の下書き: 攻め準備は、良い点からラベルへ
+      r.points = r.points.filter(x => x !== "prepare"); r.tags = (r.tags || []).concat((r.tags || []).includes("prepare") ? [] : ["prepare"]);
+    }
     if (r.card !== "none" && DATA.cards) {                                                          // 置けないマス (川の上など) が入っている前の下書きを、実際に出るマスへ直す
       const fix = (card, tiles) => (tiles || []).map(t => legalTile(card, t)).filter((t, i, all) => all.findIndex(o => o[0] === t[0] && o[1] === t[1]) === i);
       r.tiles = fix(r.card, r.tiles);
@@ -258,8 +261,9 @@ function placeKind(card, tag) {          // そのラベルで、このカード
 }
 // 攻め準備を付けて、準備する攻めのタンクを選んだ手: この手で出すカードは、そのタンクの援護に確定する (ユーザーの整理)。
 // 援護のあるラベル (橋前攻め) が付いていれば、そのラベルの名前を返す。場所は援護の決まりで入れる
+const isPrep = r => (r.tags || []).includes("prepare");      // 攻め準備のラベルが付いている手
 function asSupport(r) {
-  if (!(r.points || []).includes("prepare") || !r.prep_for || !r.card || r.card === "none" || !CARDS[r.card]) return null;
+  if (!isPrep(r) || !r.prep_for || !r.card || r.card === "none" || !CARDS[r.card]) return null;
   return (r.tags || []).find(x => PLACES[x] && PLACES[x].support_places) || null;
 }
 // カードを選んだ時点で付くラベル: ホグライダーのように、足が速くて建物だけを狙うユニットは「橋前攻め」(ユーザーの指示)。
@@ -282,11 +286,25 @@ function kindItems(a) {
   const l = ((a && a.rights) || []).filter(it => it.kind);
   return l.some(it => !it._auto) ? l : [];
 }
+// 攻め準備で、準備する攻めのタンクが「次のカード」(まだ手札に無い) のとき: 援護を先に出すことになる。
+// タンクを出せるまでの時間 (次のカードが手札に入る + 合図の遅れ + 足りないエリクサーが貯まる) と、タンクが先に狙われるための間のぶん、
+// 援護を「その間に歩く距離」だけ後ろから出す。返すのは、下げるマス数 (タンクが手札にあるときは 0)
+function prepWait(r) {
+  const T = DATA.labels.prep_timing, s = S[at];
+  if (!T || !isNext(r.prep_for) || !CARDS[r.card] || !CARDS[r.prep_for]) return null;
+  const have = (mode === "start" ? 10 : s.elixir || 0) - CARDS[r.card].cost;      // 開幕の手は、10 になるところで出す
+  const lack = Math.max(0, CARDS[r.prep_for].cost - have) * T.regen / (s.rate || 1);
+  return Math.max(T.arrive + T.command, lack) + T.gap;
+}
+function prepBack(r) { const w = prepWait(r); return w == null ? 0 : Math.round(w * CARDS[r.card].speed); }
 function applyPlaces(r) {                // 付いているラベルとカードから、場所を推測して入れ直す (ユニット以外のカードなら何もしない)
   for (const t of r.tags || []) {
     if (asSupport(r) === t) {             // 準備する攻めのタンクの援護として出す: 援護の場所 (タンクを片側だけにしていれば、同じ側だけ)
       const sides = new Set((r.prep_tiles || []).map(sideOf));
-      r.tiles = PLACES[t].support_places[CARDS[r.card].air ? "air" : "default"].filter(x => !sides.size || sides.has(sideOf(x))).map(x => x.slice());
+      const back = prepBack(r);            // タンクが次のカードなら、援護を先に出すぶん後ろへ下げる
+      r.tiles = PLACES[t].support_places[CARDS[r.card].air ? "air" : "default"].filter(x => !sides.size || sides.has(sideOf(x)))
+        .map(x => legalTile(r.card, [x[0], Math.min(G.rows - 1, x[1] + back)]))
+        .filter((x, i, all) => all.findIndex(o => o[0] === x[0] && o[1] === x[1]) === i);
       inferSupport(r);
       continue;
     }
@@ -304,7 +322,7 @@ const POINTS = DATA.labels.points || [];                  // 候補手に付け�
 const pointsFor = r => { const np = (r.tags || []).find(t => NO_PLAY.includes(t));
   return POINTS.filter(o => np ? !!(o[4] && o[4].includes(np)) : (!o[4] || o[4].some(t => (r.tags || []).includes(t))) && (!o[6] || o[6].includes(r.kind))); };
 const waitPoints = () => ((DATA.labels.point_default || {})[NO_PLAY[0]] || []).slice();      // 待ちの手に最初から付く点 (「相手の様子をうかがう」)
-const WAIT_OLD = ["late_game", "watch", "hand_ok"];      // 前は「待ちの理由」(subs) だったもの。開いたときに良い点へ読み替える
+const WAIT_OLD = ["late_game", "watch", "hand_ok", "all_in"];      // 前は「待ちの理由」(subs) だったもの。開いたときに良い点へ読み替える
 const pointButtons = r => pointsFor(r).map(o => `<button type="button" class="tg pt ${o[3] === "+" ? "plus" : "minus"}${(r.points || []).includes(o[0]) ? " on" : ""}" data-f="point" data-tag="${o[0]}" aria-pressed="${(r.points || []).includes(o[0])}" title="${esc(o[2])}">${o[3] === "+" ? "＋" : "−"} ${esc(o[1])}</button>`).join("");
 // 援護を出すタイミング。秒数では持たない: 「タンクが先に狙われる」は、タンクと援護それぞれの出現の待ち時間・速さ・出す場所から
 // 決まる量なので、ユニットの組み合わせごとに計算する (同じ待ち時間・同じ速さのユニットには同じ値が当てはまる)
@@ -336,8 +354,9 @@ function syncAuto(r) {                   // 自動で付くタグを、ラベル
   auto("costly", "_costly", (r.kind === "cycle" || r.kind === "play") && cost != null && cost >= DATA.labels.costly_min);    // 高い: 回す・出す
   const rush = (r.tags || []).includes("bridge_push") && !!(r.card && CARDS[r.card] && CARDS[r.card].fast);
   r.subs = (r.subs || []).filter(x => (r.tags || []).some(t => (SUB[t] || []).some(o => o[0] === x)));      // 付いていないラベルの下の理由は残さない
-  if (rush && !r.subs.includes("all_in")) { r.subs.push("all_in"); r._rush = true; }
-  else if (!rush && r._rush) { r.subs = r.subs.filter(x => x !== "all_in"); r._rush = false; }
+  r.points = r.points || [];
+  if (rush && !r.points.includes("all_in")) { r.points.push("all_in"); r._rush = true; }
+  else if (!rush && r._rush) { r.points = r.points.filter(x => x !== "all_in"); r._rush = false; }
 }
 const sideOf = t => t[0] < DATA.geo.cols / 2 ? "L" : "R";
 function supportsOf(r) {                 // 援護の一覧 [{card, tiles}]。前の形 (援護 1 枚) の下書きは、ここで一覧の形に直す
@@ -403,7 +422,7 @@ function drawMarks() {
   (a.rights || []).forEach((r, k) => {
     let g = "";
     for (const t of r.tiles || []) g += mark(t, css.getPropertyValue("--mine").trim(), (r.card ? name(r.card) : "候補") + (a.rights.length > 1 ? " " + (k + 1) : ""));
-    if ((r.points || []).includes("prepare") && r.prep_for) for (const t of r.prep_tiles || []) g += mark(t, css.getPropertyValue("--mine").trim(), name(r.prep_for) + " (次の攻め)");
+    if (isPrep(r) && r.prep_for) for (const t of r.prep_tiles || []) g += mark(t, css.getPropertyValue("--mine").trim(), name(r.prep_for) + " (次の攻め)");
     for (const sp of r.supports || []) if (sp.card) for (const t of sp.tiles || []) g += mark(t, css.getPropertyValue("--mine").trim(), name(sp.card) + (a.rights.length > 1 ? " " + (k + 1) : ""));
     if (k === cur) chosen += g; else others += g;
   });
@@ -457,13 +476,13 @@ function lines() {
   const out = [];
   for (const s of STARTS) {             // 開幕の手札の採点
     const a = answers[s.id];
-    const items = kindItems(a).map(it => ({ kind: it.kind, card: it.card === "none" ? null : it.card || null, tiles: it.card === "none" ? [] : (it.tiles || []), score: it.score == null || it.score === "" ? 100 : +it.score, supports: (it.supports || []).filter(sp => sp.card).map(sp => ({ card: sp.card, tiles: sp.tiles || [] })), tags: it.tags || [], subs: it.subs || [], points: (it.points || []).filter(x => pointsFor(it).some(o => o[0] === x)), prepare_for: (it.points || []).includes("prepare") ? it.prep_for || null : null, prepare_tiles: (it.points || []).includes("prepare") && it.prep_for ? it.prep_tiles || [] : [], note: it.why || "" }));
+    const items = kindItems(a).map(it => ({ kind: it.kind, card: it.card === "none" ? null : it.card || null, tiles: it.card === "none" ? [] : (it.tiles || []), score: it.score == null || it.score === "" ? 100 : +it.score, supports: (it.supports || []).filter(sp => sp.card).map(sp => ({ card: sp.card, tiles: sp.tiles || [] })), tags: it.tags || [], subs: it.subs || [], points: (it.points || []).filter(x => pointsFor(it).some(o => o[0] === x)), prepare_for: isPrep(it) ? it.prep_for || null : null, prepare_tiles: isPrep(it) && it.prep_for ? it.prep_tiles || [] : [], note: it.why || "" }));
     if (items.length) out.push("start:" + JSON.stringify({ id: s.id, items }));
   }
   for (const s of SCENES) {
     const a = answers[s.id];
     if (!a || a.score == null || a.score === "") continue;
-    const rights = (a.rights || []).filter(filled).map(r => ({ card: r.card || null, tiles: r.card === "none" ? [] : (r.tiles || []), score: r.score == null || r.score === "" ? 100 : +r.score, supports: (r.supports || []).filter(sp => sp.card).map(sp => ({ card: sp.card, tiles: sp.tiles || [], timing: timingOf(sp) })), tags: r.tags || [], subs: r.subs || [], points: (r.points || []).filter(x => pointsFor(r).some(o => o[0] === x)), prepare_for: (r.points || []).includes("prepare") ? r.prep_for || null : null, prepare_tiles: (r.points || []).includes("prepare") && r.prep_for ? r.prep_tiles || [] : [], why: r.why || "" }));
+    const rights = (a.rights || []).filter(filled).map(r => ({ card: r.card || null, tiles: r.card === "none" ? [] : (r.tiles || []), score: r.score == null || r.score === "" ? 100 : +r.score, supports: (r.supports || []).filter(sp => sp.card).map(sp => ({ card: sp.card, tiles: sp.tiles || [], timing: timingOf(sp) })), tags: r.tags || [], subs: r.subs || [], points: (r.points || []).filter(x => pointsFor(r).some(o => o[0] === x)), prepare_for: isPrep(r) ? r.prep_for || null : null, prepare_tiles: isPrep(r) && r.prep_for ? r.prep_tiles || [] : [], why: r.why || "" }));
     out.push("scene:" + JSON.stringify({ id: s.id, score: +a.score, bad_tags: a.bad_tags || [], bad: a.bad || "", bot_tags: a.bot_tags || [], bot_subs: a.bot_subs || [], bot_points: a.bot_points || [], rights }));
   }
   $("lines").value = out.join("\n");
@@ -534,7 +553,7 @@ function rightRows(note) {               // 「正解の手」の行を描き直
     const two = place && PLACES[place].support;                        // カードが 2 つ (タンクと援護) のラベル
     const pool = hand.concat(s.next && !hand.includes(s.next) ? [s.next] : []);      // 援護は「次のカード」からも選べる
     // 攻め準備を付けた手: どのタンクの攻めの準備かを選べる。候補は、手札と次のカードのうち、この手で出すカード以外のユニット
-    const prepRow = !(r.points || []).includes("prepare") ? "" : `<div class="tags sub"><span>タンク (準備する攻めの)</span>${
+    const prepRow = !isPrep(r) ? "" : `<div class="tags sub"><span>タンク (準備する攻めの)</span>${
       pool.filter(c => c !== r.card && CARDS[c] && CARDS[c].type === "troop").map(c =>
         `<button type="button" class="tg cd${r.prep_for === c ? " on" : ""}" data-f="prepfor" data-card="${esc(c)}" aria-pressed="${r.prep_for === c}">${esc(name(c))}${c === s.next && !hand.includes(c) ? " (次のカード)" : ""}</button>`).join("")
       || `<span class="quiet">候補になるユニットがありません</span>`}</div>`
@@ -555,7 +574,8 @@ function rightRows(note) {               // 「正解の手」の行を描き直
     const toMain = !(r._to && r._to[0] === "s" && sups[+r._to.slice(1)] && sups[+r._to.slice(1)].card);
     const places = wait ? `<span class="quiet">なし</span>`
       : r.tiles.map((t, i) => `<button type="button" class="tg pl" data-f="untile" data-i="${i}" title="この場所を消す" aria-label="場所 (${t[0]}, ${t[1]}) を消す">(${t[0]}, ${t[1]}) ×</button>`).join("")
-        + `<span class="quiet">${k === cur && note ? esc(note) : sup ? esc(name(r.prep_for) + " の援護: " + PLACES[sup].support_why[CARDS[r.card].air ? "air" : "default"]) : kind ? esc(PLACES[place].why[kind]) : r.tiles.length ? "" : place ? "カードを選ぶと入ります" : "画面をタップして入れます"}</span>`;
+        + `<span class="quiet">${k === cur && note ? esc(note) : sup ? esc(name(r.prep_for) + " の援護: " + PLACES[sup].support_why[CARDS[r.card].air ? "air" : "default"]
+          + (prepBack(r) ? `。タンクは次のカードなので先に出す: ${prepWait(r).toFixed(1)} 秒ぶん (${prepBack(r)} マス) 後ろから` : "")) : kind ? esc(PLACES[place].why[kind]) : r.tiles.length ? "" : place ? "カードを選ぶと入ります" : "画面をタップして入れます"}</span>`;
     return `<div class="right${k === cur ? " cur" : ""}" data-k="${k}">
     <div class="rhead">
       <b>${start ? "手" : "候補"} ${k + 1}</b>
@@ -564,8 +584,8 @@ function rightRows(note) {               // 「正解の手」の行を描き直
     </div>
     <dl class="rgrid">
       ${start ? `<dt>手</dt><dd><div class="tags">${HAND_CHOICES.filter(([v]) => v !== "wait" || r.kind === "wait" || !list.some(o => o !== r && o.kind === "wait")).map(([v, text, tip]) => `<button type="button" class="tg cd${r.kind === v ? " on" : ""}" data-f="kind" data-v="${v}" aria-pressed="${r.kind === v}" title="${tip}">${text}</button>`).join("")}</div></dd>` : ""}
-      ${(start && !r.kind) || (start && wait) ? "" : `<dt>ラベル</dt><dd>${start && wait ? "" : `<div class="tags">${tagButtons(start ? GOOD.filter(l => !NO_PLAY.includes(l[0])) : GOOD, r.tags, "tag", tagOff(r))}</div>`}${subRows(r)}</dd>`}
-      ${!wait && !more ? "" : `<dt>評価</dt><dd><div class="tags">${pointButtons(r)}</div>${prepRow}</dd>`}
+      ${(start && !r.kind) || (start && wait) ? "" : `<dt>ラベル</dt><dd>${start && wait ? "" : `<div class="tags">${tagButtons(start ? GOOD.filter(l => !NO_PLAY.includes(l[0])) : GOOD, r.tags, "tag", tagOff(r))}</div>`}${subRows(r)}${prepRow}</dd>`}
+      ${!wait && !more ? "" : `<dt>評価</dt><dd><div class="tags">${pointButtons(r)}</div></dd>`}
       ${more ? `<dt>${sup ? "援護 (この手)" : two ? "タンク" : "カード"}</dt><dd><div class="tags">${cards}</div></dd>` : ""}
       ${more ? `<dt>${sup ? "援護の場所" : two ? "タンクの場所" : "場所"}</dt><dd><div class="tags${sups.some(sp => sp.card) ? " to" + (toMain ? " cur" : "") : ""}" data-to="m">${places}</div></dd>` : ""}
       ${supportRows}
@@ -625,7 +645,10 @@ $("rights").onclick = e => {
     e.target.classList.toggle("on", on); e.target.setAttribute("aria-pressed", on);
     const pair = { cheap: "costly", costly: "cheap", hand_ok: "hand_ng", hand_ng: "hand_ok" }[e.target.dataset.tag];      // 「安い」と「高い」、「手札OK」と「手札NG」は両立しない: 片方を付けたら、もう片方を外す
     if (on && pair && r.points.includes(pair)) { r.points = r.points.filter(x => x !== pair); cur = k; rightRows(); }
-    if (e.target.dataset.tag === "prepare") { applyPlaces(r); cur = k; rightRows(); }
+    if (e.target.dataset.tag === "all_in") {            // 特攻: 足が速いユニットの橋前攻めでは外せない (外しても付け直す)
+      syncAuto(r);
+      cur = k; rightRows(!on && r.points.includes("all_in") ? "足が速いユニットの橋前攻めには、特攻が必ず付きます" : undefined);
+    }
     if (e.target.dataset.tag === "no_target") { r._nt = true; cur = k; rightRows(); }      // ほかの「回す」の手にも広げる (この手は、手で付け外ししたものとして扱う)      // 攻め準備: 「どのタンクの攻めの準備か」の行を出す・消す
     save();
   } else if (e.target.dataset.f === "prepfor") {       // 攻め準備の相手 (次の攻めのタンク): 押して選ぶ、もう一度押すと外れる
@@ -668,9 +691,6 @@ $("rights").onclick = e => {
     if (Object.values(SUB).some(list => list.some(o => o[0] === e.target.dataset.tag && o[3]))) {   // 場所をずらす変化形: 場所を入れ直す
       applyPlaces(r);
       cur = k; rightRows();
-    } else if (e.target.dataset.tag === "all_in") {      // 特攻: 足が速いユニットの橋前攻めでは外せない (外しても付け直す)
-      syncAuto(r);
-      cur = k; rightRows(!on && r.subs.includes("all_in") ? "足が速いユニットの橋前攻めには、特攻が必ず付きます" : undefined);
     } else {
       e.target.classList.toggle("on", on); e.target.setAttribute("aria-pressed", on);
     }
@@ -699,7 +719,7 @@ $("rights").onclick = e => {
     if (!r.tags.some(t => PLACES[t] && PLACES[t].support)) { r.supports = []; r._to = null; }      // 援護は、援護のあるラベルが付いている間だけ
     else if (on && e.target.dataset.tag === (r.tags.find(t => PLACES[t] && PLACES[t].support)) && !supportsOf(r).length) r.supports.push({ card: null, tiles: [] });   // 付けたときは、援護の欄を 1 つ出しておく
     r.points = (r.points || []).filter(x => !NO_PLAY.some(t => r.tags.includes(t)) && pointsFor(r).some(o => o[0] === x));   // そのラベルに当てはまらなくなった良い点・悪い点は外す
-    if (on) applyPlaces(r);              // 場所を推測できるラベル: カードが決まっていれば、その性質から場所を入れる
+    if (on || e.target.dataset.tag === "prepare") applyPlaces(r);      // 攻め準備は、外したときも場所を入れ直す (援護の場所 → ふつうの場所)。場所を推測できるラベル: カードが決まっていれば、その性質から場所を入れる
     cur = k; rightRows();
     save();
   } else if (e.target.dataset.f === "unsup") {
@@ -737,7 +757,8 @@ $("botLab").onclick = e => {
   if (!f || !tag) return;
   const a = answers[S[at].id] || (answers[S[at].id] = {});
   if (f === "tag") {                     // ラベルは 1 つ。替えたら、前のラベルの下の理由と、そのラベルだけの良い点悪い点は外す
-    a.bot_tags = (a.bot_tags || []).includes(tag) ? [] : [tag];
+    const had = (a.bot_tags || []).includes(tag);      // 場所のラベル (ケツ展開・橋前攻め・先置き) は 1 つだけ。攻め準備は一緒に付けられる
+    a.bot_tags = (a.bot_tags || []).filter(t => t !== tag && !(PLACES[tag] && PLACES[t])).concat(had ? [] : [tag]);
     a.bot_subs = (a.bot_subs || []).filter(x => a.bot_tags.some(t => (SUB[t] || []).some(o => o[0] === x)));
     a.bot_points = (a.bot_points || []).filter(x => pointsFor(botView(a)).some(o => o[0] === x));
   } else if (f === "sub") { a.bot_subs = a.bot_subs || []; toggle(a.bot_subs, tag); }
