@@ -232,8 +232,11 @@ def start_of(match):
             if r["t"] > START_WITHIN:
                 return None                      # 始まってしばらく手札が読めなかった試合は使わない (もう何か出したあとかもしれない)
             frames = sorted((float(Path(f).stem), f) for f in glob.glob(f"_frames/{match}/*.jpg"))
-            after = [f for t, f in frames if t >= r["t"]]
-            if not after and not _pic(f"start:{match}").exists():
+            # 絵は「最初のカードを出す前」のものだけ使う。bot が試合の途中から見始めた記録では、手札が読めたときには
+            # もう何か出したあとで、開幕の場面ではない (場にユニットがいて、手札が 1 枚欠けた絵になる)
+            first_play = next((x["t"] for x in rows if x["type"] == "action" and x.get("ok")), float("inf"))
+            after = [f for t, f in frames if r["t"] <= t < first_play]
+            if not after and (not _pic(f"start:{match}").exists() or not any(x["type"] == "state" and r["t"] < x["t"] < first_play for x in rows)):
                 return None
             return {"id": f"start:{match}", "match": match, "t": r["t"], "frame": after[0] if after else None, "kind": "start",
                     "elixir": r["elixir"], "enemy_elixir": r.get("enemy_elixir"), "hand": r["hand"],
