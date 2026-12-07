@@ -248,8 +248,20 @@ function placeKind(card, tag) {          // そのラベルで、このカード
   if (from && (S[at].rate || 1) < from) kind = "default";
   return kind && PLACES[tag] && PLACES[tag][kind] ? kind : null;
 }
+// 攻め準備を付けて、準備する攻めのタンクを選んだ手: この手で出すカードは、そのタンクの援護に確定する (ユーザーの整理)。
+// 援護のあるラベル (橋前攻め) が付いていれば、そのラベルの名前を返す。場所は援護の決まりで入れる
+function asSupport(r) {
+  if (!(r.points || []).includes("prepare") || !r.prep_for || !r.card || r.card === "none" || !CARDS[r.card]) return null;
+  return (r.tags || []).find(x => PLACES[x] && PLACES[x].support_places) || null;
+}
 function applyPlaces(r) {                // 付いているラベルとカードから、場所を推測して入れ直す (ユニット以外のカードなら何もしない)
   for (const t of r.tags || []) {
+    if (asSupport(r) === t) {             // 準備する攻めのタンクの援護として出す: 援護の場所 (タンクを片側だけにしていれば、同じ側だけ)
+      const sides = new Set((r.prep_tiles || []).map(sideOf));
+      r.tiles = PLACES[t].support_places[CARDS[r.card].air ? "air" : "default"].filter(x => !sides.size || sides.has(sideOf(x))).map(x => x.slice());
+      inferSupport(r);
+      continue;
+    }
     let kind = placeKind(r.card, t);
     if (!kind && !r.card && PLACES[t]) kind = PLACES[t].default ? "default" : PLACES[t].building ? "building" : null;   // カードをまだ選んでいなくても、そのラベルのふつうの場所を先に入れておく
     if (!kind) continue;
@@ -499,10 +511,11 @@ function rightRows(note) {               // 「正解の手」の行を描き直
       return `<dt>${label}</dt><dd><div class="tags">${picks}<button type="button" class="tg" data-f="delsup" data-n="${n}" title="この援護を消す">消す</button></div>${timing}</dd>`
         + (sp.card ? `<dt>${label}の場所</dt><dd><div class="tags to${r._to === "s" + n ? " cur" : ""}" data-to="s${n}">${(sp.tiles || []).map((t, i) => `<button type="button" class="tg pl" data-f="unsup" data-n="${n}" data-i="${i}" title="この場所を消す" aria-label="${label}の場所 (${t[0]}, ${t[1]}) を消す">(${t[0]}, ${t[1]}) ×</button>`).join("")}<span class="quiet">${esc(PLACES[place].support_why[CARDS[sp.card] && CARDS[sp.card].air ? "air" : "default"])}</span></div></dd>` : "");
     }).join("") + (two ? `<dt></dt><dd><div><button type="button" data-f="addsup">援護を足す</button></div></dd>` : "");
+    const sup = asSupport(r);              // この手で出すカードが、準備する攻めのタンクの援護になっている
     const toMain = !(r._to && r._to[0] === "s" && sups[+r._to.slice(1)] && sups[+r._to.slice(1)].card);
     const places = wait ? `<span class="quiet">なし</span>`
       : r.tiles.map((t, i) => `<button type="button" class="tg pl" data-f="untile" data-i="${i}" title="この場所を消す" aria-label="場所 (${t[0]}, ${t[1]}) を消す">(${t[0]}, ${t[1]}) ×</button>`).join("")
-        + `<span class="quiet">${k === cur && note ? esc(note) : kind ? esc(PLACES[place].why[kind]) : r.tiles.length ? "" : place ? "カードを選ぶと入ります" : "画面をタップして入れます"}</span>`;
+        + `<span class="quiet">${k === cur && note ? esc(note) : sup ? esc(name(r.prep_for) + " の援護: " + PLACES[sup].support_why[CARDS[r.card].air ? "air" : "default"]) : kind ? esc(PLACES[place].why[kind]) : r.tiles.length ? "" : place ? "カードを選ぶと入ります" : "画面をタップして入れます"}</span>`;
     return `<div class="right${k === cur ? " cur" : ""}" data-k="${k}">
     <div class="rhead">
       <b>${start ? "手" : "候補"} ${k + 1}</b>
@@ -513,8 +526,8 @@ function rightRows(note) {               // 「正解の手」の行を描き直
       ${start ? `<dt>手</dt><dd><div class="tags">${HAND_CHOICES.map(([v, text, tip]) => `<button type="button" class="tg cd${r.kind === v ? " on" : ""}" data-f="kind" data-v="${v}" aria-pressed="${r.kind === v}" title="${tip}">${text}</button>`).join("")}</div></dd>` : ""}
       ${start && !r.kind ? "" : `<dt>${wait ? "理由" : "ラベル"}</dt><dd>${start && wait ? "" : `<div class="tags">${tagButtons(start ? GOOD.filter(l => !NO_PLAY.includes(l[0])) : GOOD, r.tags, "tag")}</div>`}${subRows(r)}</dd>`}
       ${wait || !more ? "" : `<dt>評価</dt><dd><div class="tags">${pointButtons(r)}</div>${prepRow}</dd>`}
-      ${more ? `<dt>${two ? "タンク" : "カード"}</dt><dd><div class="tags">${cards}</div></dd>` : ""}
-      ${more ? `<dt>${two ? "タンクの場所" : "場所"}</dt><dd><div class="tags${sups.some(sp => sp.card) ? " to" + (toMain ? " cur" : "") : ""}" data-to="m">${places}</div></dd>` : ""}
+      ${more ? `<dt>${sup ? "援護 (この手)" : two ? "タンク" : "カード"}</dt><dd><div class="tags">${cards}</div></dd>` : ""}
+      ${more ? `<dt>${sup ? "援護の場所" : two ? "タンクの場所" : "場所"}</dt><dd><div class="tags${sups.some(sp => sp.card) ? " to" + (toMain ? " cur" : "") : ""}" data-to="m">${places}</div></dd>` : ""}
       ${supportRows}
       <dt>補足</dt><dd><textarea data-f="why" id="rwhy${k}" aria-label="なぜこの手が良いか (補足)" placeholder="ラベルで足りるなら空でよい">${esc(r.why || "")}</textarea></dd>
     </dl>
@@ -570,7 +583,7 @@ $("rights").onclick = e => {
     e.target.classList.toggle("on", on); e.target.setAttribute("aria-pressed", on);
     const pair = { cheap: "costly", costly: "cheap" }[e.target.dataset.tag];      // 「安い」と「高い」は両立しない: 片方を付けたら、もう片方を外す
     if (on && pair && r.points.includes(pair)) { r.points = r.points.filter(x => x !== pair); cur = k; rightRows(); }
-    if (e.target.dataset.tag === "prepare") { cur = k; rightRows(); }      // 攻め準備: 「どのタンクの攻めの準備か」の行を出す・消す
+    if (e.target.dataset.tag === "prepare") { applyPlaces(r); cur = k; rightRows(); }      // 攻め準備: 「どのタンクの攻めの準備か」の行を出す・消す
     save();
   } else if (e.target.dataset.f === "prepfor") {       // 攻め準備の相手 (次の攻めのタンク): 押して選ぶ、もう一度押すと外れる
     const r = list[k];
@@ -578,9 +591,11 @@ $("rights").onclick = e => {
     // 準備する攻めのタンクの場所: 最初は橋前 (橋前攻めのラベルと同じ決まり。橋を通らずに渡れるユニットはいちばん端)
     const bp = PLACES.bridge_push, pk = r.prep_for && bp ? placeKind(r.prep_for, "bridge_push") || "default" : null;
     r.prep_tiles = pk ? bp[pk].map(x => x.slice()) : [];
+    applyPlaces(r);                        // この手で出すカードの場所を、タンクとの関係 (援護か、ふつうの手か) で入れ直す
     cur = k; rightRows(); save();
   } else if (e.target.dataset.f === "unprep") {        // 準備する攻めのタンクの場所を 1 つ消す
     (list[k].prep_tiles || []).splice(+e.target.dataset.i, 1);
+    applyPlaces(list[k]);                  // タンクを片側だけにしたら、援護として出すカードも同じ側だけに
     cur = k; rightRows(); save();
   } else if (e.target.dataset.f === "support") {      // 援護のカード: 押して選ぶ、もう一度押すと外れる
     const r = list[k], sp = supportsOf(r)[+e.target.dataset.n];
