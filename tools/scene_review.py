@@ -13,6 +13,8 @@ check は、bot が前と全く同じ答えを出した場面には前の点数�
 それ以外 (新しい答え) は「未採点」として数える (次に build すると、その答えで採点し直せる)。
 試合を指定しなければ、負けた試合から選ぶ。
 """
+import collections
+import functools
 import glob
 import json
 import sys
@@ -27,6 +29,8 @@ OUT = Path("sim_view/scenes")
 ANSWERS = Path("feedback/scene_answers.json")
 PICS = Path("feedback/scene_pics")          # 場面の絵の保管場所。対戦の画面 (_frames/) は古い試合から消えるので、一度切り出した絵はここに残す
 STARTS = Path("feedback/start_hands.json")       # 開幕の手札の採点 {start:<試合>: {hand: "wait"/"cycle"/"play", card, note, cards, next, deck, deck_avg_elixir}}
+FRAME_HAND_MIN = 0.85      # 画面から手札を読み直すときの、絵の一致度の下限 (記録より画面を信じるのは、はっきり読めたときだけ)
+FRAME_HAND_WIDE = 0.95     # デッキ以外のカードの絵と比べるときの下限 (似た絵に化けないよう、ほぼ同じときだけ)
 START_WITHIN = 6.0         # 試合の開始からこの秒数までに手札 4 枚が読めた試合だけ、開幕のケースにする
 START_CASES = 40
 PER_MATCH = 6              # 1 試合から切り出す場面の数 (試合の始めから終わりまで、等間隔に)
@@ -186,6 +190,59 @@ def deck_of(match):
     return names, (round(sum(CARD_DATA[n]["cost"] for n in names) / len(names), 2) if names else None)
 
 
+_SIGS = {}
+
+
+@functools.lru_cache(maxsize=None)
+def _frame_names(path, deck):
+    """保存してある対戦の画面から、手札 4 枚を読み直す: [カード名 or None] * 4。
+    記録の手札は bot がその場で読んだもので、配られる途中の読み違いや、先に選んだスロットの名前の固定で、
+    画面と食い違うことがある (同じカードが 2 枚、など)。ページに出すのは画面なので、画面から読んだものを正とする。
+    照合するのは、その試合のデッキのカードの絵。どれにも似ていないスロット (選んで持ち上がっているカードなど) は None。"""
+    import numpy as np
+    from crbot import cards
+    from crbot.capture import SCALE as FRAME_SCALE
+    if not _SIGS:
+        for f in sorted((Path(cards.__file__).parent / "templates").glob("*.png")):
+            if f.stem.split("@")[0] in CARD_DATA:
+                _SIGS[f.stem] = cards._signature(np.asarray(Image.open(f).convert("RGB")))
+    im = Image.open(path).convert("RGB")
+    frame = np.asarray(im.resize((round(im.width * FRAME_SCALE), round(im.height * FRAME_SCALE))))
+    out = []
+    for slot in range(4):
+        best, wide = (-1.0, None), (-1.0, None)
+        for dx, dy in cards.SHIFTS:
+            sig = cards._signature(cards.slot_art(frame, slot, dx, dy))
+            for key, t in _SIGS.items():
+                hit = (float(sig @ t), key.split("@")[0])
+                wide = max(wide, hit)
+                if hit[1] in deck:
+                    best = max(best, hit)
+        # デッキは記録の手札から求めているので、bot が 1 度も正しく読めなかったカードは入っていない。
+        # デッキのどの絵にも似ていないスロットは、絵のあるカードぜんぶと比べ、ほぼ同じ絵 (FRAME_HAND_WIDE 以上) のときだけ採る
+        out.append(best[1] if best[0] >= FRAME_HAND_MIN else wide[1] if wide[0] >= FRAME_HAND_WIDE else None)
+    return out
+
+
+def _checked_hand(match, hand, frames, allow_none=False):
+    """記録の手札 hand を、画面 frames (その手札が出ているはずの画面のパス) から読み直したもので確かめて返す。
+    スロットごとに、画面からはっきり読めた名前 (いちばん多く読めたもの) があれば、それを使う。
+    直したあとも、読めないスロットや、同じカードの重なりが残るなら None (その場面は使わない)。"""
+    names = [n for n, _ in hand]
+    if frames:
+        deck = frozenset(deck_of(match)[0])
+        votes = [collections.Counter() for _ in range(4)]
+        for f in frames:
+            for slot, n in enumerate(_frame_names(f, deck)):
+                if n:
+                    votes[slot][n] += 1
+        names = [v.most_common(1)[0][0] if v else n for v, n in zip(votes, names)]
+    known = [n for n in names if n]
+    if (not allow_none and len(known) < len(names)) or len(set(known)) < len(known):
+        return None                              # 読めないスロットがある (開幕では使えない)、または同じカードが 2 枚 (ミラー以外ではありえない)
+    return [[n, ok] for n, (_, ok) in zip(names, hand)]
+
+
 def _next_card(rows, i):
     """記録の i 行目の時点で、「次のカード」に見えているはずのカード。記録に次のカードは無いので、先を見て求める:
     このあと最初に出したカードのスロットに、そのあと入ってきたカードがそれ (盤面の記録で読めたもの、または、
@@ -222,9 +279,14 @@ def scenes_of(match):
             frame = _frame(match, r["t"])
             if not done or (frame is None and not _pic(f"{match}@{r['t']:.2f}").exists()):
                 continue                         # 対戦の画面も、保管した絵も無い
+            # 記録の手札を、その瞬間の画面で確かめる。同じカードが 2 枚になる場面や、bot が出したと記録したカードが
+            # 画面の手札に無い場面 (読み違えたまま別のカードを出している) は、記録が当てにならないので使わない
+            hand = _checked_hand(match, state["hand"], [frame] if frame else [], allow_none=True)
+            if hand is None or (all(n for n, _ in hand) and r["plays"][0][0] not in [n for n, _ in hand]):
+                continue
             out.append({"id": f"{match}@{r['t']:.2f}", "match": match, "t": r["t"], "frame": frame,
                         "elixir": state["elixir"], "enemy_elixir": state.get("enemy_elixir"),
-                        "hand": state["hand"], "next": _next_card(rows, i), "towers": state["towers"],
+                        "hand": hand, "next": _next_card(rows, i), "towers": state["towers"],
                         "enemies": [{"type": u["type"], "pos": u["pos"]} for u in state["units"] if u.get("side") == "enemy"],
                         "plays": r["plays"], "tactic": r.get("tactic"), "reason": r.get("reason", "")})
     return out
@@ -254,8 +316,17 @@ def start_of(match):
             after = [f for t, f in frames if r["t"] <= t < first_play]
             if not after and (not _pic(f"start:{match}").exists() or not any(x["type"] == "state" and r["t"] < x["t"] < first_play for x in rows)):
                 return None
+            # 記録の手札を、最初のカードを出す前の画面ぜんぶで確かめる (手札が読めた 1 秒前の画面から: 先に選んで持ち上がる前の絵が入る)
+            hand = _checked_hand(match, r["hand"], [f for t, f in frames if r["t"] - 1.0 <= t < first_play])
+            if hand is None:
+                return None
+            if after:                             # 絵は、4 枚が配り終わった画面を使う (読み直した手札と食い違わない最初の画面)
+                deck = frozenset(deck_of(match)[0])
+                fits = [f for f in after if sum(1 for a, (b, _) in zip(_frame_names(f, deck), hand) if a == b) >= 3
+                        and all(a in (None, b) for a, (b, _) in zip(_frame_names(f, deck), hand))]
+                after = fits or after
             return {"id": f"start:{match}", "match": match, "t": r["t"], "frame": after[0] if after else None, "kind": "start",
-                    "elixir": r["elixir"], "enemy_elixir": r.get("enemy_elixir"), "hand": r["hand"],
+                    "elixir": r["elixir"], "enemy_elixir": r.get("enemy_elixir"), "hand": hand,
                     "next": _next_card(rows, i), "towers": r["towers"], "enemies": [], "plays": [], "tactic": None, "reason": ""}
     return None
 

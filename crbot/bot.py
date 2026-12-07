@@ -402,7 +402,9 @@ def run(cap, ctl, log=print, match_log=None):
                     want, _ = tactics.decide(dataclasses.replace(
                         ctx, elixir=10, hand=[[n, n is not None] for n, _ in hand]), dry=True)
                     preselect_want = tuple(want.plays[0][:2]) if want is not None and want.plays else None
-                if preselect_want is not None and selected != preselect_want:
+                # 先に選ぶのは、そのスロットの読みが落ち着いてから (配られる途中の読みで選ぶと、選んだスロットは読み直さないので、
+                # 違うカードの名前のまま出してしまう)
+                if preselect_want is not None and selected != preselect_want and hand_reader.stable(preselect_want[0], now):
                     ctl.tap(*card_xy(preselect_want[0]))
                     selected = preselect_want
                 laps.lap("先に選ぶカードの判断 (模擬戦を含む)")

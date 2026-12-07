@@ -132,16 +132,27 @@ class HandReader:
 
     VERIFY_DROP = 0.15      # 前に読んだときより一致度がこれだけ落ちたら、別のカードになったとみなして読み直す
     SETTLE_SEC = 1.0        # カードを出したあと、次のカードが入りきるまでの時間 (この間は毎回読み直す)
+    STABLE_SEC = 0.5        # 同じカードがこの秒数読め続けたら「落ち着いた」とみなす。配られる途中は、滑ってくるカードが
+                            # 隣のスロットの位置を通るので、一瞬だけ別のカードに読める (その読みで先に選ぶと、名前が固定されてしまう)
 
     def __init__(self):
         self._slots = [None] * 4          # スロットごとの、前に読んだ結果 (_match の値)
         self._settle = [0.0] * 4          # この時刻までは毎回読み直す
+        self._since = [None] * 4          # スロットごとの、いまの名前を読み始めた時刻 (読めていなければ None)
         self._turn = 0
 
     def played(self, slot, now):
         """slot のカードを出した (出そうとした): このスロットは読み直す。"""
         self._slots[slot] = None
         self._settle[slot] = now + self.SETTLE_SEC
+
+    def stable(self, slot, now):
+        """slot の読みが落ち着いたか: 同じカードが STABLE_SEC 読め続けていて、ほかのスロットと同じ名前でもない
+        (ミラー以外で、同じカードが手札に 2 枚あることは無い。あれば、どちらかは配られる途中の読み違い)。"""
+        m = self._slots[slot]
+        if m is None or self._since[slot] is None or now - self._since[slot] < self.STABLE_SEC:
+            return False
+        return not any(o is not None and i != slot and o["name"] == m["name"] for i, o in enumerate(self._slots))
 
     def _same(self, frame, slot, m):
         a = slot_art(frame, slot, *m["shift"])
@@ -159,7 +170,10 @@ class HandReader:
                 out.append((m["name"] if m else None, False))     # 出せるかどうかは、呼ぶ側がエリクサーとコストから決める
                 continue
             if m is None or now < self._settle[slot] or (slot == self._turn and not self._same(frame, slot, m)):
+                old = m["name"] if m else None
                 m = self._slots[slot] = _match(frame, slot)
+                if (m["name"] if m else None) != old or self._since[slot] is None:
+                    self._since[slot] = now if m else None
             out.append((m["name"], _ready(frame, slot, m["shift"])) if m else (None, False))
         return out
 
