@@ -158,7 +158,7 @@ textarea { resize: vertical; min-height: 52px; width: 100%; box-sizing: border-b
 const DATA = /*DATA*/null;
 const S = DATA.scenes, G = DATA.geo, NAMES = DATA.names;
 const $ = id => document.getElementById(id);
-const name = k => k === "none" ? "何も出さない" : (NAMES[k] || k);
+const name = k => k === "none" ? "待ち" : (NAMES[k] || k);
 const KEY = "scene-review-draft";
 let answers = {}, at = 0, cur = 0;      // cur: 選択中の「正解の手」(タップした場所が入る先)
 try { answers = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { answers = {}; }
@@ -169,12 +169,16 @@ function rightsOf(a) {                   // 正解の手の一覧。前の形 (�
     delete a.card; delete a.tile; delete a.why;
   }
   if (!a.rights.length) a.rights.push({ card: null, tiles: [], score: 100, why: "" });
-  for (const r of a.rights) if (!r.tiles) { r.tiles = r.tile ? [r.tile] : []; delete r.tile; }     // 前の形 (場所が 1 つ) の下書きを直す
+  for (const r of a.rights) {
+    if (!r.tiles) { r.tiles = r.tile ? [r.tile] : []; delete r.tile; }                               // 前の形 (場所が 1 つ) の下書きを直す
+    if (r.card === "none" && NO_PLAY.length && !(r.tags || []).some(t => NO_PLAY.includes(t))) r.tags = (r.tags || []).concat(NO_PLAY[0]);   // 前の「何も出さない」は「待ち」に
+  }
   return a.rights;
 }
 const filled = r => r.card || (r.tiles && r.tiles.length);
 const sameTile = (a, b) => a[0] === b[0] && a[1] === b[1];
 function addTile(r, t) { if (!r.tiles.some(o => sameTile(o, t))) r.tiles.push(t); }
+const NO_PLAY = DATA.labels.no_play || [];               // 選ぶと「何も出さない」を意味するラベル
 const GOOD = DATA.labels.good, BAD = DATA.labels.bad;     // 理由の選択肢 [[名前, 画面に出す言葉, 説明 (あれば)], ...]
 for (const a of Object.values(answers)) for (const r of a.rights || [])      // 名前を変えた選択肢を、下書きでも新しい名前に直す
   if (r.tags) r.tags = r.tags.map(t => t === "elixir_build" ? "back_deploy" : t);
@@ -281,7 +285,8 @@ function rightRows(note) {               // 「正解の手」の行を描き直
   const cards = s.hand.filter(h => h[0]).map(h => h[0]);
   $("rights").innerHTML = list.map((r, k) => `<div class="right${k === cur ? " cur" : ""}" data-k="${k}">
     <div class="row1">
-      <select data-f="card" id="rcard${k}" aria-label="正解 ${k + 1} のカード"><option value="">カード: 未選択</option>${cards.map(c => `<option value="${esc(c)}"${r.card === c ? " selected" : ""}>${esc(name(c))}</option>`).join("")}<option value="none"${r.card === "none" ? " selected" : ""}>何も出さない</option></select>
+      ${r.card === "none" ? `<select id="rcard${k}" disabled aria-label="正解 ${k + 1} のカード"><option>カード: なし (待ち)</option></select>`
+        : `<select data-f="card" id="rcard${k}" aria-label="正解 ${k + 1} のカード"><option value="">カード: 未選択</option>${cards.map(c => `<option value="${esc(c)}"${r.card === c ? " selected" : ""}>${esc(name(c))}</option>`).join("")}</select>`}
       <span class="tile">${k === cur && note ? esc(note) : r.card === "none" ? "場所: なし" : r.tiles.length ? "場所:" : "場所: 未指定"}</span>
       ${r.card === "none" ? "" : r.tiles.map((t, i) => `<button type="button" class="tg pl" data-f="untile" data-i="${i}" title="この場所を消す" aria-label="場所 (${t[0]}, ${t[1]}) を消す">(${t[0]}, ${t[1]}) ×</button>`).join("")}
       <span class="pts"><input type="number" data-f="score" id="rscore${k}" min="0" max="100" value="${r.score == null ? 100 : esc(r.score)}" aria-label="正解 ${k + 1} の点数">点</span>
@@ -325,6 +330,12 @@ $("rights").onclick = e => {
   if (e.target.dataset.f === "tag") {    // 理由の選択肢: 押すたびに付け外し (行は描き直さない)
     const r = list[k]; r.tags = r.tags || [];
     const on = toggle(r.tags, e.target.dataset.tag);
+    if (NO_PLAY.includes(e.target.dataset.tag)) {      // 「待ち」: 何も出さない。カードと場所を空にする (外したら、カードを選び直せる)
+      r.card = on ? "none" : null;
+      if (on) r.tiles = [];
+      cur = k; rightRows(); save();
+      return;
+    }
     const tiles = on && r.card !== "none" ? (GOOD.find(l => l[0] === e.target.dataset.tag) || [])[3] : null;
     if (tiles && tiles.length) {         // 場所の決まっているラベル: その場所を、この手の場所に足す (要らない場所は 1 つずつ消せる)
       for (const t of tiles) addTile(r, t);
@@ -373,7 +384,7 @@ $("board").onpointerup = e => {
   down = null;
   const t = fromEvent(e);
   const target = rightsOf(answers[S[at].id] || (answers[S[at].id] = {}))[cur];
-  if (target.card === "none") { rightRows("「何も出さない」に場所はありません"); return; }
+  if (target.card === "none") { rightRows("「待ち」に場所はありません"); return; }
   if (!t) { rightRows("場所: アリーナの外です"); return; }
   addTile(target, t);
   rightRows(); save();

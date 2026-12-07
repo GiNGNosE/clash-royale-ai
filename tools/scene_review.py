@@ -41,8 +41,11 @@ GOOD = [   # なぜその手が良いか
     # 相手の様子をうかがう。歩いている間にエリクサーが貯まり直すので溢れず、相手が先に動けばそれを見てから次の手を選べる。
     # 対応する量: 戦う場所に着くまでの時間 × エリクサーの貯まる速さ (溢れずに済むぶん)、相手が先に手を見せること
     ("back_deploy", "ケツ展開", "エリクサーが 10 に貯まる頃に後ろから出して、相手の様子をうかがう。歩く間にエリクサーが貯まり直し、相手の出方を見てから次を選べる",
-     [[8, 31], [9, 31]]),       # このラベルを選ぶと、その手に入る場所 (片側だけにしたいときは、画面で要らない場所を消す)
+     [[8, 31], [9, 31]]),
+    # 待ち (ユーザーの用語、2026-12-07): 何も出さないのが正解。画面の「何も出さない」という選択肢の代わりに、このラベルで表す
+    ("wait", "待ち", "何も出さずに待つ"),       # このラベルを選ぶと、その手に入る場所 (片側だけにしたいときは、画面で要らない場所を消す)
 ]
+NO_PLAY = ["wait"]         # 選ぶと「何も出さない」を意味するラベル (その手にはカードも場所も無い)
 BAD = []   # bot の手の何が良くないか (選択肢はまだ無い。補足の文から、ユーザーが足すと言ったものだけを足す)
 
 
@@ -108,7 +111,7 @@ def build(matches):
             if before and before.get("bot") == s["plays"]:
                 s["before"] = {k: before.get(k) for k in ("score", "bad_tags", "bad", "rights")}
             scenes.append(s)
-    data = {"scenes": scenes, "names": {k: v[1] for k, v in NAMES.items()}, "labels": {"good": GOOD, "bad": BAD},
+    data = {"scenes": scenes, "names": {k: v[1] for k, v in NAMES.items()}, "labels": {"good": GOOD, "bad": BAD, "no_play": NO_PLAY},
             "geo": {"left": ARENA_LEFT, "tile_w": TILE_W, "river_y": RIVER_Y, "tile_h": TILE_H, "cols": COLS, "rows": ROWS,
                     "crop_y": CROP_Y[0], "scale": SCALE}}
     page = (Path(__file__).parent / "scene_review.html").read_text()
