@@ -47,6 +47,8 @@ KING_TILE = (8, 3)                                      # 敵キングタワー
 RIVER_ROW = 16                # これ以上の row は自陣側
 OWN_FIRST_ROW = 17            # 自陣でカードを置ける、いちばん前の row (15 と 16 は川)
 BACK_ROW = 30                 # キングタワーの横 (後ろから出して時間を稼ぐ場所)
+OWN_KING_COLS = (7, 10)       # 自分のキングタワーが占める列 (行 27〜30)。その上には置けない
+BACK_COL = {"left": OWN_KING_COLS[0] - 1, "right": OWN_KING_COLS[1] + 1}      # キングタワーのすぐ横の列 (6 と 11)。後ろから出すときの、いちばん中央寄りの置ける列
 ENEMY_TOWER_ROW = 9           # ユニットが敵プリンセスタワーを殴り始めるあたり
 
 TANK_RATIO = 2.0              # A の体力が B の 2 倍以上なら、A は B の盾になれる
@@ -109,7 +111,7 @@ PLAY_TIMING = json.loads((Path(__file__).parent / "play_timing.json").read_text(
 def full_soon(ctx):
     """満タン、または「今合図を送れば、ちょうど 10 になるところでカードが出る」か。
     バーは 1 目盛りずつ増える。9 に上がった時刻 + 1 個が貯まる秒数 = 10 になる時刻で、合図からエリクサーが減るまでの遅れと
-    判断 1 周の時間のぶんだけ前に送る (どれも実機で測った値。1 倍で、9 に上がってから約 2.5 秒後)。
+    判断 1 周の時間のぶんだけ前に送る (どれも実機で測った値。9 に上がってから、1 倍で約 2.5 秒後、2 倍で約 1.1 秒後)。
     9 に上がる瞬間を見ていなければ、10 になるまで待つ。"""
     if ctx.elixir >= LEAK_ELIXIR:
         return True
@@ -117,7 +119,9 @@ def full_soon(ctx):
         return False
     speed = 3 if ctx.match_time >= TRIPLE_ELIXIR_AT else 2 if ctx.match_time >= DOUBLE_ELIXIR_AT else 1
     lead = PLAY_TIMING["delay_sec"]["median"] + PLAY_TIMING["loop_sec"]["mean"]
-    return ctx.now - ctx.elixir_since >= PLAY_TIMING["regen_sec"]["median"] / speed - lead
+    # 1 個が貯まる秒数は倍率で変わる: 1 倍と 2 倍は実機で測った値、3 倍は測っていないので 1 倍の 1/3 とする
+    regen = {1: PLAY_TIMING["regen_sec"]["median"], 2: PLAY_TIMING["regen_sec_x2"]["median"]}.get(speed, PLAY_TIMING["regen_sec"]["median"] / speed)
+    return ctx.now - ctx.elixir_since >= regen - lead
 
 
 def full_elixir(ctx):
@@ -320,7 +324,7 @@ def attack_options(ctx, cards):
                 out.append((slot, name, (0 if lane == "left" else 17, BRIDGE_ROW)))     # 得が同じなら端を先に
             out.append((slot, name, (LANE_COL[lane], BRIDGE_ROW)))
             if is_soaker(name):
-                out.append((slot, name, (LANE_COL[lane] + (2 if lane == "left" else -2), BACK_ROW)))
+                out.append((slot, name, (BACK_COL[lane], BACK_ROW)))
     return out
 
 
@@ -1394,7 +1398,7 @@ def tank_push(ctx):
     lane = ctx.push_lane()
     if any(n == name and ln == lane for n, ln, _ in ctx.own.active(ctx.now)):
         return None                          # 同じ盾役がもうそのレーンにいる
-    col = LANE_COL[lane] + (2 if lane == "left" else -2)
+    col = BACK_COL[lane]
     quiet = board_quiet(ctx)
     if not quiet:
         return None                          # 敵の攻めが迫っているのに後ろからゆっくり出すのは無意味。守りを優先する
@@ -1694,7 +1698,7 @@ def avoid_leak(ctx):
     if troops and board_quiet(ctx):
         # 相手が何もしてこないなら、遅いユニットを一番後ろから出す。
         # 橋に着くまで時間がかかるぶん、その間にエリクサーが貯まって攻めが厚くなる
-        col = LANE_COL[lane] + (2 if lane == "left" else -2)
+        col = BACK_COL[lane]
         # 相手が何も出していないのに満タン。エリクサーを溢れさせるくらいなら、手札の中で一番「攻めになる」出し方をする:
         # 単体で圧力になるカード (ホグなど) は橋前から、盾役 (ジャイアント) は後ろから展開、どちらも無ければ
         # 一番安いカードを後ろに出して回す。
