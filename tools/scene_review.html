@@ -1,0 +1,277 @@
+<title>クラロワ場面採点</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* 配置: 左に実際の画面 (タップでマスを指定)、右に場面の情報・bot の答え・採点。狭い画面では縦に積む */
+:root {
+  --bg: #f3f5f9; --panel: #ffffff; --ink: #18202e; --muted: #5d6a80; --line: #d5dbe6;
+  --bot: #b86a00; --mine: #b3247f; --good: #1d7f4f; --warn: #a8660a; --bad: #b3322c; --focus: #2b62d9;
+  --font: "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #10151f; --panel: #19212f; --ink: #e7ecf5; --muted: #98a4ba; --line: #2f3a4e;
+  --bot: #f0a83c; --mine: #f06cc0; --good: #4fd093; --warn: #f0b651; --bad: #f2776f; --focus: #7ea6ff; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #10151f; --panel: #19212f; --ink: #e7ecf5; --muted: #98a4ba; --line: #2f3a4e;
+  --bot: #f0a83c; --mine: #f06cc0; --good: #4fd093; --warn: #f0b651; --bad: #f2776f; --focus: #7ea6ff; color-scheme: dark }
+body { background: var(--bg); color: var(--ink); font: 14px/1.6 var(--font);
+  padding-block: 12px 32px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.wrap { max-width: 1080px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.top h1 { font-size: 18px; margin: 0; letter-spacing: .02em; }
+.top .count { color: var(--muted); font-variant-numeric: tabular-nums; }
+.top .nav { margin-left: auto; display: flex; gap: 6px; }
+button, select, input, textarea { font: inherit; color: inherit; }
+button { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
+button:hover { border-color: var(--muted); }
+button.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.chip { min-width: 30px; text-align: center; padding: 2px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel);
+  font: 12px var(--mono); cursor: pointer; }
+.chip.done { border-color: var(--good); color: var(--good); }
+.chip.low { border-color: var(--bad); color: var(--bad); }
+.chip.mid { border-color: var(--warn); color: var(--warn); }
+.chip.now { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.chip.gap { margin-left: 8px; }
+.main { display: grid; grid-template-columns: minmax(0, 400px) minmax(0, 1fr); gap: 18px; align-items: start; }
+@media (max-width: 760px) { .main { grid-template-columns: minmax(0, 1fr); } }
+.board { position: relative; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--panel); cursor: crosshair; user-select: none; }
+.board img { display: block; width: 100%; height: auto; }
+.board svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.readout { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; font-size: 13px; color: var(--muted); margin-top: 6px; }
+.readout b { color: var(--ink); font: 13px var(--mono); }
+.key { display: inline-flex; align-items: center; gap: 5px; }
+.dot { width: 11px; height: 11px; border-radius: 50%; display: inline-block; border: 2px solid currentColor; }
+.panel { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+section { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; }
+section h2 { font-size: 12px; letter-spacing: .08em; color: var(--muted); margin: 0 0 8px; font-weight: 600; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px 14px; }
+.fact span { display: block; font-size: 12px; color: var(--muted); }
+.fact b { font-size: 16px; font-variant-numeric: tabular-nums; }
+.hand { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.card { border: 1px solid var(--line); border-radius: 4px; padding: 2px 8px; font-size: 13px; }
+.card.off { color: var(--muted); border-style: dashed; }
+.answer { font-size: 16px; font-weight: 600; color: var(--bot); }
+.reason { margin: 6px 0 0; color: var(--ink); font-size: 13px; overflow-wrap: anywhere; }
+.tag { font: 12px var(--mono); color: var(--muted); }
+.enemies { margin: 8px 0 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+form { display: flex; flex-direction: column; gap: 12px; }
+label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+label > span b { color: var(--ink); }
+.scoreRow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.scoreRow input[type=range] { flex: 1 1 160px; min-width: 0; accent-color: var(--mine); }
+.scoreRow input[type=number] { width: 72px; }
+input[type=number], select, textarea { background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 5px 8px; color: var(--ink); }
+textarea { resize: vertical; min-height: 52px; width: 100%; box-sizing: border-box; }
+.pick { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.pick .tile { font: 14px var(--mono); color: var(--mine); min-width: 76px; }
+.out textarea { font: 12px var(--mono); min-height: 84px; }
+.out .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+.note { color: var(--muted); font-size: 12px; margin: 0; }
+</style>
+
+<div class="wrap">
+  <div class="top">
+    <h1>クラロワ場面採点</h1>
+    <span class="count" id="count"></span>
+    <div class="nav"><button id="prev" type="button">前の場面</button><button id="next" type="button" class="primary">次の場面</button></div>
+  </div>
+  <div class="chips" id="chips"></div>
+
+  <div class="main">
+    <div>
+      <div class="board" id="board">
+        <img id="shot" alt="この場面の実際の画面">
+        <svg id="marks" preserveAspectRatio="none"></svg>
+      </div>
+      <div class="readout">
+        <span class="key" style="color:var(--bot)"><i class="dot"></i>bot が出した場所</span>
+        <span class="key" style="color:var(--mine)"><i class="dot"></i>あなたの正解</span>
+        <span>カーソルのマス <b id="hover">–</b></span>
+        <label style="flex-direction:row;align-items:center;gap:5px"><input type="checkbox" id="grid" checked>マス目</label>
+      </div>
+      <p class="note">画面をタップすると、そのマスが「正解の場所」に入ります。マスは (列, 行)。列は左から 0〜17、行は上から 0〜31 です。</p>
+    </div>
+
+    <div class="panel">
+      <section>
+        <h2>場面</h2>
+        <div class="facts" id="facts"></div>
+        <div class="hand" id="hand"></div>
+        <p class="enemies" id="enemies"></p>
+      </section>
+      <section>
+        <h2>BOT の答え</h2>
+        <div class="answer" id="answer"></div>
+        <div class="tag" id="tactic"></div>
+        <p class="reason" id="reason"></p>
+      </section>
+      <section>
+        <h2>採点</h2>
+        <form id="form" onsubmit="return false">
+          <label><span><b>点数</b> あなたの思う最善手を 100 点として</span>
+            <div class="scoreRow">
+              <input type="range" id="scoreRange" min="0" max="100" step="5">
+              <input type="number" id="score" min="0" max="100" step="1" placeholder="未採点">
+              <button type="button" id="same">この手が最善 (100 点)</button>
+            </div>
+          </label>
+          <label><span><b>何が良くないか</b></span><textarea id="bad" placeholder="例: 相手のエリクサーが多いのに、橋の前に単体で出している"></textarea></label>
+          <label><span><b>正解のカードと場所</b></span>
+            <div class="pick">
+              <select id="card"></select>
+              <span class="tile" id="tile">場所: 未指定</span>
+              <button type="button" id="clearTile">場所を消す</button>
+            </div>
+          </label>
+          <label><span><b>なぜそれが正解か</b></span><textarea id="why" placeholder="例: 後ろから出せば、橋に着くまでにエリクサーが貯まって後衛を付けられる"></textarea></label>
+        </form>
+      </section>
+    </div>
+  </div>
+
+  <section class="out">
+    <h2>採点の行 (これをコピーして Claude に渡す)</h2>
+    <textarea id="lines" readonly></textarea>
+    <div class="row"><button type="button" id="copy" class="primary">採点をコピー</button><span class="note" id="copied"></span></div>
+    <p class="note">入力はこのブラウザに下書きとして残りますが、消えることもあります。区切りのよいところでコピーして渡してください。</p>
+  </section>
+</div>
+
+<script>
+const DATA = /*DATA*/null;
+const S = DATA.scenes, G = DATA.geo, NAMES = DATA.names;
+const $ = id => document.getElementById(id);
+const name = k => k === "none" ? "何も出さない" : (NAMES[k] || k);
+const KEY = "scene-review-draft";
+let answers = {}, at = 0;
+try { answers = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { answers = {}; }
+for (const s of S) if (s.before && !answers[s.id]) answers[s.id] = Object.assign({}, s.before);
+
+function tileXY(col, row, s) {           // マスの中心 → 画像の中の割合 (0〜1)
+  const x = (G.left + (col + 0.5) * G.tile_w) * G.scale / s.size[0];
+  const y = (G.river_y + (row + 0.5 - G.rows / 2) * G.tile_h - G.crop_y) * G.scale / s.size[1];
+  return [x, y];
+}
+function tileAt(fx, fy, s) {             // 画像の中の割合 → マス。アリーナの外なら null
+  const X = fx * s.size[0] / G.scale, Y = fy * s.size[1] / G.scale + G.crop_y;
+  const col = Math.floor((X - G.left) / G.tile_w), row = Math.floor((Y - G.river_y) / G.tile_h + G.rows / 2);
+  return col >= 0 && col < G.cols && row >= 0 && row < G.rows ? [col, row] : null;
+}
+function clock(s) {
+  const sec = s.overtime ? s.t - 180 : s.left, m = Math.floor(sec / 60), r = Math.floor(sec % 60);
+  return (s.overtime ? "延長 " : "残り ") + m + ":" + String(r).padStart(2, "0");
+}
+function esc(t) { return String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+
+function drawMarks() {
+  const s = S[at], a = answers[s.id] || {}, W = s.size[0], H = s.size[1];
+  let out = "";
+  if ($("grid").checked) {
+    const x0 = G.left * G.scale, y0 = (G.river_y - G.rows / 2 * G.tile_h - G.crop_y) * G.scale, tw = G.tile_w * G.scale, th = G.tile_h * G.scale;
+    for (let c = 0; c <= G.cols; c++) out += `<line x1="${x0 + c * tw}" y1="${y0}" x2="${x0 + c * tw}" y2="${y0 + G.rows * th}" stroke="#fff" stroke-opacity=".22" stroke-width=".6"/>`;
+    for (let r = 0; r <= G.rows; r++) out += `<line x1="${x0}" y1="${y0 + r * th}" x2="${x0 + G.cols * tw}" y2="${y0 + r * th}" stroke="#fff" stroke-opacity="${r === G.rows / 2 ? .7 : .22}" stroke-width=".6"/>`;
+    for (let c = 0; c < G.cols; c += 2) out += `<text x="${x0 + (c + .5) * tw}" y="${y0 + G.rows / 2 * th - 2}" font-size="8" fill="#fff" text-anchor="middle" stroke="#000" stroke-width="2" paint-order="stroke">${c}</text>`;
+    for (let r = 0; r < G.rows; r += 2) out += `<text x="${x0 + 2}" y="${y0 + (r + .5) * th + 3}" font-size="8" fill="#fff" stroke="#000" stroke-width="2" paint-order="stroke">${r}</text>`;
+  }
+  const mark = (tile, color, label) => {
+    const [fx, fy] = tileXY(tile[0], tile[1], s), x = fx * W, y = fy * H;
+    return `<circle cx="${x}" cy="${y}" r="11" fill="none" stroke="#000" stroke-width="5"/><circle cx="${x}" cy="${y}" r="11" fill="none" stroke="${color}" stroke-width="3"/>`
+      + `<text x="${x}" y="${y - 15}" font-size="11" font-weight="700" fill="${color}" text-anchor="middle" stroke="#000" stroke-width="3" paint-order="stroke">${esc(label)}</text>`;
+  };
+  const css = getComputedStyle(document.documentElement);
+  for (const [card, tile] of s.plays) out += mark(tile, css.getPropertyValue("--bot").trim(), name(card));
+  if (a.tile) out += mark(a.tile, css.getPropertyValue("--mine").trim(), a.card ? name(a.card) : "正解");
+  const svg = $("marks");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.innerHTML = out;
+}
+
+function chips() {
+  let html = "", last = null;
+  S.forEach((s, i) => {
+    const a = answers[s.id], sc = a && a.score != null && a.score !== "" ? +a.score : null;
+    const cls = ["chip"]; if (i === at) cls.push("now"); else if (sc != null) cls.push(sc >= 80 ? "done" : sc >= 50 ? "mid" : "low");
+    if (last && last !== s.match) cls.push("gap"); last = s.match;
+    html += `<button type="button" class="${cls.join(" ")}" data-i="${i}" title="${esc(s.id)}">${sc != null ? sc : i + 1}</button>`;
+  });
+  $("chips").innerHTML = html;
+  const done = S.filter(s => answers[s.id] && answers[s.id].score != null && answers[s.id].score !== "").length;
+  $("count").textContent = `場面 ${at + 1} / ${S.length}・採点済み ${done}`;
+}
+
+function lines() {
+  const out = [];
+  for (const s of S) {
+    const a = answers[s.id];
+    if (!a || a.score == null || a.score === "") continue;
+    out.push("scene:" + JSON.stringify({ id: s.id, score: +a.score, card: a.card || null, tile: a.tile || null, bad: a.bad || "", why: a.why || "" }));
+  }
+  $("lines").value = out.join("\n");
+}
+
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(answers)); } catch (e) {}
+  chips(); lines(); drawMarks();
+}
+
+function show(i) {
+  at = Math.max(0, Math.min(S.length - 1, i));
+  const s = S[at], a = answers[s.id] || {};
+  $("shot").src = s.img;
+  const tw = s.towers || {}, hp = k => tw[k] == null ? "–" : tw[k];
+  $("facts").innerHTML = [
+    ["時間", clock(s)], ["自分のエリクサー", s.elixir], ["相手のエリクサー (見積もり)", s.enemy_elixir == null ? "–" : (+s.enemy_elixir).toFixed(1)],
+    ["相手のタワー 左 / 右", hp("enemy_left") + " / " + hp("enemy_right")], ["自分のタワー 左 / 右", hp("own_left") + " / " + hp("own_right")],
+  ].map(([k, v]) => `<div class="fact"><span>${k}</span><b>${esc(v)}</b></div>`).join("");
+  $("hand").innerHTML = s.hand.map(([c, ok]) => `<span class="card${ok ? "" : " off"}">${c ? esc(name(c)) : "読めず"}${ok ? "" : " (エリクサー不足)"}</span>`).join("");
+  const en = {}; for (const u of s.enemies) en[u.type] = (en[u.type] || 0) + 1;
+  $("enemies").textContent = "bot が見ていた敵: " + (Object.keys(en).length ? Object.entries(en).map(([k, n]) => (k === "unknown" ? "不明" : name(k)) + (n > 1 ? " ×" + n : "")).join("、") : "なし");
+  $("answer").textContent = s.plays.map(([c, t]) => `${name(c)} を (${t[0]}, ${t[1]}) に`).join(" → ");
+  $("tactic").textContent = "戦術: " + (s.tactic || "–");
+  $("reason").textContent = s.reason || "(理由の記録なし)";
+  $("card").innerHTML = `<option value="">カード: 未選択</option>` + s.hand.filter(h => h[0]).map(h => `<option value="${esc(h[0])}">${esc(name(h[0]))}</option>`).join("") + `<option value="none">何も出さない</option>`;
+  $("card").value = a.card || "";
+  $("score").value = a.score != null ? a.score : "";
+  $("scoreRange").value = a.score != null && a.score !== "" ? a.score : 50;
+  $("bad").value = a.bad || ""; $("why").value = a.why || "";
+  $("tile").textContent = a.tile ? `場所: (${a.tile[0]}, ${a.tile[1]})` : "場所: 未指定";
+  chips(); lines(); drawMarks();
+}
+
+function edit(patch) {
+  const s = S[at];
+  answers[s.id] = Object.assign({}, answers[s.id] || {}, patch);
+  save();
+}
+
+$("prev").onclick = () => show(at - 1);
+$("next").onclick = () => show(at + 1);
+$("chips").onclick = e => { const b = e.target.closest("[data-i]"); if (b) show(+b.dataset.i); };
+$("grid").onchange = drawMarks;
+$("score").oninput = e => { const v = e.target.value === "" ? null : Math.max(0, Math.min(100, +e.target.value)); if (v != null) $("scoreRange").value = v; edit({ score: v }); };
+$("scoreRange").oninput = e => { $("score").value = e.target.value; edit({ score: +e.target.value }); };
+$("same").onclick = () => { $("score").value = 100; $("scoreRange").value = 100; edit({ score: 100 }); };
+$("bad").oninput = e => edit({ bad: e.target.value });
+$("why").oninput = e => edit({ why: e.target.value });
+$("card").onchange = e => edit({ card: e.target.value || null });
+$("clearTile").onclick = () => { edit({ tile: null }); $("tile").textContent = "場所: 未指定"; };
+function fromEvent(e) {
+  const r = $("shot").getBoundingClientRect();
+  return tileAt((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height, S[at]);
+}
+$("board").onmousemove = e => { const t = fromEvent(e); $("hover").textContent = t ? `(${t[0]}, ${t[1]})` : "–"; };
+$("board").onclick = e => { const t = fromEvent(e); if (!t) return; edit({ tile: t }); $("tile").textContent = `場所: (${t[0]}, ${t[1]})`; };
+$("copy").onclick = () => {
+  const box = $("lines"), done = () => { $("copied").textContent = box.value ? "コピーしました" : "採点済みの場面がまだありません"; };
+  const fallback = () => { box.focus(); box.select(); $("copied").textContent = "選択しました。Ctrl/⌘+C でコピーしてください"; };
+  if (!box.value) return done();
+  try { navigator.clipboard.writeText(box.value).then(done, fallback); } catch (err) { fallback(); }
+};
+document.addEventListener("keydown", e => {
+  if (e.target.matches("textarea, input, select")) return;
+  if (e.key === "ArrowRight") show(at + 1); else if (e.key === "ArrowLeft") show(at - 1);
+});
+show(0);
+</script>

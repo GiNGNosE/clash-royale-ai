@@ -1,0 +1,174 @@
+"""実際の試合の場面を切り出して、bot の答えを人が採点し、正しい答えと理由を教えるための道具。
+
+    .venv/bin/python -m tools.scene_review build [試合 ...]     # 場面を切り出して、採点用のページを作る (sim_view/scenes/)
+    .venv/bin/python -m tools.scene_review take < 貼った行       # ページで付けた採点 ("scene:{...}" の行) を貯める
+    .venv/bin/python -m tools.scene_review check                 # 貯めた場面を、いまの bot に答えさせて点数を出す
+
+場面 1 つ = bot がカードを出すと決めた瞬間。その時の実際の画面、手札、エリクサー、相手のエリクサーの見積もり、
+bot が出したカードと場所、bot の理由を見せる。人は 0〜100 点 (自分の思う最善手を 100 点として、どれだけ離れているか)、
+何が良くないか、正しいカードと場所、その理由を入れる。
+
+採点は feedback/scene_answers.json に貯まる ({場面: {点数, 正解, 理由, 採点したときの bot の答え}})。
+check は、bot が前と全く同じ答えを出した場面には前の点数をそのまま使い、正解と同じ答えなら 100 点、
+それ以外 (新しい答え) は「未採点」として数える (次に build すると、その答えで採点し直せる)。
+試合を指定しなければ、負けた試合から選ぶ。
+"""
+import glob
+import json
+import sys
+from pathlib import Path
+
+from PIL import Image
+
+from crbot.controller import ARENA_LEFT, COLS, RIVER_Y, ROWS, TILE_H, TILE_W
+
+OUT = Path("sim_view/scenes")
+ANSWERS = Path("feedback/scene_answers.json")
+PER_MATCH = 6              # 1 試合から切り出す場面の数 (試合の始めから終わりまで、等間隔に)
+MATCHES = 5                # 試合を指定しないときに使う、負けた試合の数 (新しい順)
+CROP_Y = (170, 2300)       # 画面のうち見せる範囲 (上の相手の名前は切る。下は手札とエリクサーまで)
+SCALE = 0.4
+FRAME_BEFORE = 1.5         # 決めた時刻より、この秒数まで前の画面を使う (出したあとの画面は使わない)
+MATCH_SEC = 180.0
+
+
+def _rows(match):
+    return [json.loads(line) for line in open(f"logs/{match}.jsonl")]
+
+
+def _lost(match):
+    end = [r for r in _rows(match) if r["type"] == "end"]
+    return bool(end) and end[-1]["crowns"][0] < end[-1]["crowns"][1]
+
+
+def _frame(match, t):
+    best = None
+    for f in glob.glob(f"_frames/{match}/*.jpg"):
+        ft = float(Path(f).stem)
+        if t - FRAME_BEFORE <= ft <= t and (best is None or ft > best[0]):
+            best = (ft, f)
+    return best[1] if best else None
+
+
+def scenes_of(match):
+    """その試合で bot がカードを出すと決めた瞬間の一覧 (実際の画面が残っているものだけ)。"""
+    rows, out, state = _rows(match), [], None
+    for i, r in enumerate(rows):
+        if r["type"] == "state":
+            state = r
+        elif r["type"] == "decision" and r.get("plays") and state is not None:
+            done = [a for a in rows[i + 1:i + 6] if a["type"] == "action" and a.get("ok")]
+            frame = _frame(match, r["t"])
+            if not done or frame is None:
+                continue
+            out.append({"id": f"{match}@{r['t']:.2f}", "match": match, "t": r["t"], "frame": frame,
+                        "elixir": state["elixir"], "enemy_elixir": state.get("enemy_elixir"),
+                        "hand": state["hand"], "towers": state["towers"],
+                        "enemies": [{"type": u["type"], "pos": u["pos"]} for u in state["units"] if u.get("side") == "enemy"],
+                        "plays": r["plays"], "tactic": r.get("tactic"), "reason": r.get("reason", "")})
+    return out
+
+
+def build(matches):
+    from tools.sim_view import NAMES
+    if not matches:
+        logs = sorted(Path(p).stem for p in glob.glob("logs/*.jsonl"))
+        matches = [m for m in reversed(logs) if Path(f"_frames/{m}").is_dir() and _lost(m)][:MATCHES][::-1]
+    (OUT / "img").mkdir(parents=True, exist_ok=True)
+    for old in (OUT / "img").glob("*.jpg"):
+        old.unlink()
+    answers = json.loads(ANSWERS.read_text()) if ANSWERS.exists() else {}
+    scenes = []
+    for m in matches:
+        found = scenes_of(m)
+        step = max(len(found) / PER_MATCH, 1.0)
+        for s in [found[int(k * step)] for k in range(min(PER_MATCH, len(found)))]:
+            im = Image.open(s.pop("frame")).convert("RGB").crop((0, CROP_Y[0], 1080, CROP_Y[1]))
+            im = im.resize((int(im.width * SCALE), int(im.height * SCALE)))
+            s["img"] = f"img/{len(scenes):03d}.jpg"
+            im.save(OUT / s["img"], quality=72)
+            s["size"] = [im.width, im.height]
+            s["left"] = max(MATCH_SEC - s["t"], 0.0)
+            s["overtime"] = s["t"] > MATCH_SEC
+            before = answers.get(s["id"])
+            if before and before.get("bot") == s["plays"]:
+                s["before"] = {k: before.get(k) for k in ("score", "card", "tile", "bad", "why")}
+            scenes.append(s)
+    data = {"scenes": scenes, "names": {k: v[1] for k, v in NAMES.items()},
+            "geo": {"left": ARENA_LEFT, "tile_w": TILE_W, "river_y": RIVER_Y, "tile_h": TILE_H, "cols": COLS, "rows": ROWS,
+                    "crop_y": CROP_Y[0], "scale": SCALE}}
+    page = (Path(__file__).parent / "scene_review.html").read_text()
+    (OUT / "index.html").write_text(page.replace("/*DATA*/null", json.dumps(data, ensure_ascii=False)))
+    print(f"{len(matches)} 試合から場面 {len(scenes)} 個 → {OUT / 'index.html'}")
+
+
+def _logged(scene_id):
+    match, t = scene_id.split("@")
+    for r in _rows(match):
+        if r["type"] == "decision" and abs(r["t"] - float(t)) < 0.01:
+            return r
+    return None
+
+
+def take(lines):
+    answers = json.loads(ANSWERS.read_text()) if ANSWERS.exists() else {}
+    n = 0
+    for line in lines:
+        line = line.strip()
+        if not line.startswith("scene:"):
+            continue
+        a = json.loads(line[len("scene:"):])
+        logged = _logged(a["id"])
+        if logged is None:
+            print(f"記録に無い場面: {a['id']}")
+            continue
+        answers[a["id"]] = {"score": a.get("score"), "card": a.get("card"), "tile": a.get("tile"),
+                            "bad": a.get("bad", ""), "why": a.get("why", ""), "bot": logged["plays"],
+                            "bot_reason": logged.get("reason", ""), "tactic": logged.get("tactic")}
+        n += 1
+    ANSWERS.parent.mkdir(exist_ok=True)
+    ANSWERS.write_text(json.dumps(answers, ensure_ascii=False, indent=1) + "\n")
+    scored = [a["score"] for a in answers.values() if a.get("score") is not None]
+    print(f"受け取った採点 {n} 件。貯まった場面 {len(answers)} 個、平均 {sum(scored) / max(len(scored), 1):.0f} 点")
+
+
+def check():
+    """貯めた場面を、いまの bot に答えさせる。前と同じ答えには前の点数、正解と同じ答えには 100 点を付ける。"""
+    from tools import feedback as F, think_bench as B
+    answers = json.loads(ANSWERS.read_text()) if ANSWERS.exists() else {}
+    total, known, fresh = 0.0, 0, []
+    for scene_id, a in sorted(answers.items()):
+        match, t = scene_id.split("@")
+        ctx = F._context(match, float(t))
+        if ctx is None:
+            continue
+        import pickle
+        choice = B.think({"ctx": pickle.dumps(ctx)})[0]
+        plays = [[name, list(tile)] for _, name, tile in choice.plays] if choice is not None else []
+        right = [[a["card"], list(a["tile"])]] if a.get("card") and a.get("tile") else None
+        if plays == a["bot"] and a.get("score") is not None:
+            score, how = a["score"], "前と同じ答え"
+        elif right is not None and plays[:1] == right:
+            score, how = 100, "正解と同じ答え"
+        elif a.get("card") == "none" and not plays:
+            score, how = 100, "正解と同じ (出さない)"
+        else:
+            fresh.append((scene_id, plays))
+            print(f"{scene_id}: 未採点の新しい答え {plays} (前は {a['bot']} で {a.get('score')} 点、正解 {right})")
+            continue
+        total += score
+        known += 1
+        print(f"{scene_id}: {score} 点 ({how}) {plays}")
+    print(f"場面 {len(answers)} 個: 点数の付いた {known} 個の平均 {total / max(known, 1):.0f} 点、未採点の新しい答え {len(fresh)} 個")
+
+
+if __name__ == "__main__":
+    cmd = sys.argv[1] if len(sys.argv) > 1 else ""
+    if cmd == "build":
+        build(sys.argv[2:])
+    elif cmd == "take":
+        take(sys.argv[2:] or sys.stdin.read().splitlines())
+    elif cmd == "check":
+        check()
+    else:
+        print(__doc__)
