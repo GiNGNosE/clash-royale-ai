@@ -34,6 +34,8 @@ MATCHES = 5                # 試合を指定しないときに使う、負けた
 CROP_Y = (170, 2300)       # 画面のうち見せる範囲 (上の相手の名前は切る。下は手札とエリクサーまで)
 SCALE = 0.75             # 見せる画面の縮め方 (表示は 400px 幅ほど。高精細の画面でもぼやけない大きさ)
 FRAME_BEFORE = 1.5         # 決めた時刻より、この秒数まで前の画面を使う (出したあとの画面は使わない)
+OWN_FIRST_ROW = 17         # 自陣でユニットを置ける、いちばん前の行 (15 と 16 は川)。実機で確かめた
+POCKET_ROW = 11            # 相手のプリンセスタワーを壊した側で、置けるようになるいちばん前の行 (bot がこの行に出して通っている。細かい形は未確認)
 MATCH_SEC = 180.0
 NEXT_SETTLE = 2.0          # カードを出してから、次のカードが手札に入りきるまでの秒数
 DOUBLE_SEC = 120.0         # エリクサーが 2 倍になる時刻 (残り 1 分から)
@@ -100,9 +102,11 @@ PLACES = {
     # (ホグライダーなど) は、さらに端。理由: 橋を通らずに渡れるので、端から出すほうが中央へ釣られにくく、タワーに届いて
     # ダメージを与えやすい。カードごとではなく「飛べるか・川を越えられるか」という性質で決める
     # タンクも同じ (ユーザーの指示、同日): ホグライダーのように橋を通らずに渡れるユニットは、いちばん端 ("air")
-    "bridge_push": {"default": [[2, 16], [15, 16]], "buildings_only": [[2, 16], [15, 16]], "air": [[0, 16], [17, 16]], "support": True,
+    # 実機で確かめた置き場所 (2026-12-08、訓練): (2, 16) を押したジャイアントは (2, 17) に、(0, 16) を押したコウモリの群れは
+    # (1, 17) のあたりに出た。行 15・16 は川で置けず、ゲームがいちばん近い置けるマスにずらす。ここには、実際に出るマスを書く
+    "bridge_push": {"default": [[2, 17], [15, 17]], "buildings_only": [[2, 17], [15, 17]], "air": [[1, 17], [16, 17]], "support": True,
                     "why": {"default": "橋の前", "buildings_only": "橋の前", "air": "橋を通らずに渡れるユニット → いちばん端"},
-                    "support_places": {"default": [[2, 16], [15, 16]], "air": [[0, 16], [17, 16]]},
+                    "support_places": {"default": [[2, 17], [15, 17]], "air": [[1, 17], [16, 17]]},
                     "support_why": {"default": "タンクと同じ橋の前", "air": "橋を通らずに渡れるユニット → さらに端 (中央へ釣られにくい)"}},
     # 先置き (ユーザーの指示、2026-12-08): 建物を (8, 21) か (9, 21) に。選べるのは建物だけ
     "pre_place": {"building": [[8, 21], [9, 21]], "why": {"building": "建物 → 自陣の中央"}},
@@ -258,13 +262,16 @@ def build(matches):
         if st["id"] in judged:
             st["before"] = {"hands": [dict(it) for it in judged[st["id"]].get("items", [])]}
         starts.append(st)
-    cards = {name: {"type": CARD_DATA[name]["type"], "cost": CARD_DATA[name].get("cost"), "count": CARD_DATA[name].get("count", 1), "bonly": bool(CARD_DATA[name].get("buildings_only")),
+    cards = {name: {"type": CARD_DATA[name]["type"], "cost": CARD_DATA[name].get("cost"), "count": CARD_DATA[name].get("count", 1), "own_side": bool(CARD_DATA[name].get("own_side")), "bonly": bool(CARD_DATA[name].get("buildings_only")),
                     "air": bool(CARD_DATA[name].get("flying") or CARD_DATA[name].get("jumps_river"))}     # 橋を通らずに川を渡れるか
              for s in scenes + starts for name in [h[0] for h in s["hand"]] + [s.get("next")] + s.get("deck", []) if name in CARD_DATA}
     data = {"cards": cards, "scenes": scenes, "starts": starts, "names": {k: v[1] for k, v in NAMES.items()}, "labels": {"good": GOOD, "bad": BAD, "no_play": NO_PLAY, "sub": SUB, "sub_default": SUB_DEFAULT, "sub_title": SUB_TITLE, "places": PLACES, "points": POINTS},
             "geo": {"left": ARENA_LEFT, "tile_w": TILE_W, "river_y": RIVER_Y, "tile_h": TILE_H, "cols": COLS, "rows": ROWS,
                     "crop_y": CROP_Y[0], "scale": SCALE,
-                    "slots": [list(card_xy(i)) for i in range(4)]}}     # 画面の下に並ぶ手札 4 枚の中心 (実画面の座標)。絵を押してカードを選べるように
+                    "slots": [list(card_xy(i)) for i in range(4)],
+                    # 置けるマスの決まり (画面で、押したマスを実際に出るマスへずらすのに使う): ユニットと建物は自陣 (own_first_row 以降) だけ。
+                    # 相手のプリンセスタワーを壊した側は pocket_row まで前に置ける。呪文はどこにでも置ける
+                    "own_first_row": OWN_FIRST_ROW, "pocket_row": POCKET_ROW}}     # 画面の下に並ぶ手札 4 枚の中心 (実画面の座標)。絵を押してカードを選べるように
     page = (Path(__file__).parent / "scene_review.html").read_text()
     (OUT / "index.html").write_text(page.replace("/*DATA*/null", json.dumps(data, ensure_ascii=False)))
     print(f"{len(matches)} 試合から場面 {len(scenes)} 個、開幕の手札 {len(starts)} 個 → {OUT / 'index.html'}")

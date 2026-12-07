@@ -201,14 +201,26 @@ function rightsOf(a) {                   // 正解の手の一覧。前の形 (�
   }
   if (!a.rights.length) a.rights.push({ card: null, tiles: [], score: 100, why: "" });
   for (const r of a.rights) {
-    if (!r.tiles) { r.tiles = r.tile ? [r.tile] : []; delete r.tile; }                               // 前の形 (場所が 1 つ) の下書きを直す
+    if (!r.tiles) { r.tiles = r.tile ? [r.tile] : []; delete r.tile; }
+    if (r.card !== "none" && DATA.cards) {                                                          // 置けないマス (川の上など) が入っている前の下書きを、実際に出るマスへ直す
+      const fix = (card, tiles) => (tiles || []).map(t => legalTile(card, t)).filter((t, i, all) => all.findIndex(o => o[0] === t[0] && o[1] === t[1]) === i);
+      r.tiles = fix(r.card, r.tiles);
+      for (const sp of r.supports || []) sp.tiles = fix(sp.card, sp.tiles);
+    }                               // 前の形 (場所が 1 つ) の下書きを直す
     if (r.card === "none" && NO_PLAY.length && !(r.tags || []).some(t => NO_PLAY.includes(t))) r.tags = (r.tags || []).concat(NO_PLAY[0]);   // 前の「何も出さない」は「待ち」に
   }
   return a.rights;
 }
 const filled = r => r.card || (r.tiles && r.tiles.length);
 const sameTile = (a, b) => a[0] === b[0] && a[1] === b[1];
-function addTile(r, t) { if (!r.tiles.some(o => sameTile(o, t))) r.tiles.push(t); }
+function legalTile(card, t) {            // 押したマスを、ゲームが実際に置くマスへずらす。ユニットと建物は自陣だけ (川や相手の陣地を押すと、いちばん前の行になる)
+  const c = DATA.cards[card], s = S[at];
+  if (c && c.type === "spell" && !c.own_side) return t;                  // 呪文はどこにでも置ける
+  const side = t[0] < G.cols / 2 ? "enemy_left" : "enemy_right";
+  const first = (s.towers || {})[side] === 0 ? G.pocket_row : G.own_first_row;      // 相手のタワーを壊した側は、前まで置ける
+  return [t[0], Math.max(t[1], first)];
+}
+function addTile(r, t) { t = legalTile(r.card, t); if (!r.tiles.some(o => sameTile(o, t))) r.tiles.push(t); }
 const SUB = DATA.labels.sub || {};                        // ラベルを選んだときに、その下で選べる理由 {ラベル: [[名前, 言葉], ...]}
 const PLACES = DATA.labels.places || {}, CARDS = DATA.cards || {};   // ラベルから推測する場所と、カードの性質 (種類、建物だけを狙うか)
 function placeKind(card, tag) {          // そのラベルで、このカードがどの性質として扱われるか (扱えないカードなら null)
@@ -664,7 +676,7 @@ $("board").onpointerup = e => {
   if (target.card === "none") { rightRows("「待ち」に場所はありません"); return; }
   if (!t) { rightRows("場所: アリーナの外です"); return; }
   const sp = target._to && target._to[0] === "s" ? supportsOf(target)[+target._to.slice(1)] : null;
-  if (sp && sp.card) { sp.tiles = sp.tiles || []; if (!sp.tiles.some(o => sameTile(o, t))) sp.tiles.push(t); }
+  if (sp && sp.card) { const lt = legalTile(sp.card, t); sp.tiles = sp.tiles || []; if (!sp.tiles.some(o => sameTile(o, lt))) sp.tiles.push(lt); }
   else addTile(target, t);
   rightRows(); save();
 };
