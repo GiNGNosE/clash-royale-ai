@@ -1,0 +1,19 @@
+{
+ "_about": "実機で測った値 (tools/measure_play_delay.py、訓練 2 試合、2026-12-07、1 倍の間)。10 になるちょうどで出すには、目盛りが 9 に上がった画面から regen_sec - delay_sec 秒後に合図を送る",
+ "delay_sec": {
+  "n": 10,
+  "min": 0.218,
+  "median": 0.228,
+  "max": 0.358
+ },
+ "regen_sec": {
+  "n": 14,
+  "min": 2.726,
+  "median": 2.807,
+  "max": 2.868
+ },
+ "loop_sec": {
+  "mean": 0.041,
+  "max": 0.138
+ }
+}
