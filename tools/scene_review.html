@@ -564,6 +564,8 @@ $("rights").onclick = e => {
     const r = list[k]; r.points = r.points || [];
     const on = toggle(r.points, e.target.dataset.tag);
     e.target.classList.toggle("on", on); e.target.setAttribute("aria-pressed", on);
+    const pair = { cheap: "costly", costly: "cheap" }[e.target.dataset.tag];      // 「安い」と「高い」は両立しない: 片方を付けたら、もう片方を外す
+    if (on && pair && r.points.includes(pair)) { r.points = r.points.filter(x => x !== pair); cur = k; rightRows(); }
     if (e.target.dataset.tag === "prepare") { cur = k; rightRows(); }      // 攻め準備: 「どのタンクの攻めの準備か」の行を出す・消す
     save();
   } else if (e.target.dataset.f === "prepfor") {       // 攻め準備の相手 (次の攻めのタンク): 押して選ぶ、もう一度押すと外れる
