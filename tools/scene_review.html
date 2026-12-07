@@ -267,12 +267,17 @@ const pointButtons = r => pointsFor(r).map(o => `<button type="button" class="tg
 const TIMINGS = [["after_tank", "タンクが先に狙われるように", "援護がタンクより先にタワーの射程に入らないよう、遅らせて出す (遅らせる長さは、両方の出現の待ち時間・速さ・場所から決まる)"],
                  ["same", "同時", "タンクと同時に出す"]];
 const CENTER_COLS = [DATA.geo.cols / 2 - 1, DATA.geo.cols / 2];      // 中央の列 (8 と 9)
-function syncAuto(r) {                   // 自動で付くタグを、カードと場所に合わせて付け外しする (いまは「セパレート」だけ)
-  const fits = !!(r.card && CARDS[r.card] && CARDS[r.card].type === "troop" && CARDS[r.card].count >= 2
-    && (r.tiles || []).length && r.tiles.every(t => CENTER_COLS.includes(t[0])));     // 場所の候補が全部中央のときだけ。中央でない場所が 1 つでも混ざる手は、分かれることが要点ではないとみなす
-  if (fits === !!r._sep) return;         // 条件が変わったときだけ動かす (手で外したものを、何度も付け直さない)
-  r._sep = fits; r.points = (r.points || []).filter(x => x !== "separate");
-  if (fits) r.points.push("separate");
+function syncAuto(r) {                   // 自動で付くタグを、ラベル・カード・場所に合わせて付け外しする
+  const auto = (key, flag, fits) => {
+    if (fits === !!r[flag]) return;        // 条件が変わったときだけ動かす (手で外したものを、何度も付け直さない)
+    r[flag] = fits; r.points = (r.points || []).filter(x => x !== key);
+    if (fits) r.points.push(key);
+  };
+  // セパレート: 場所の候補が全部中央のときだけ。中央でない場所が 1 つでも混ざる手は、分かれることが要点ではないとみなす
+  auto("separate", "_sep", !!(r.card && CARDS[r.card] && CARDS[r.card].type === "troop" && CARDS[r.card].count >= 2
+    && (r.tiles || []).length && r.tiles.every(t => CENTER_COLS.includes(t[0]))));
+  // 牽制: 先置きは牽制のうち (ユーザーの整理)。先置きのラベルが付いている間は点灯する
+  auto("deter", "_det", (r.tags || []).includes("pre_place"));
 }
 const sideOf = t => t[0] < DATA.geo.cols / 2 ? "L" : "R";
 function supportsOf(r) {                 // 援護の一覧 [{card, tiles}]。前の形 (援護 1 枚) の下書きは、ここで一覧の形に直す
