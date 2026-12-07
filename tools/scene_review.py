@@ -20,7 +20,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from crbot.controller import ARENA_LEFT, COLS, RIVER_Y, ROWS, TILE_H, TILE_W
+from crbot.controller import ARENA_LEFT, COLS, RIVER_Y, ROWS, TILE_H, TILE_W, card_xy
 
 CARD_DATA = json.loads(Path("crbot/carddata.json").read_text())
 OUT = Path("sim_view/scenes")
@@ -258,7 +258,8 @@ def build(matches):
              for s in scenes + starts for name in [h[0] for h in s["hand"]] + [s.get("next")] + s.get("deck", []) if name in CARD_DATA}
     data = {"cards": cards, "scenes": scenes, "starts": starts, "names": {k: v[1] for k, v in NAMES.items()}, "labels": {"good": GOOD, "bad": BAD, "no_play": NO_PLAY, "sub": SUB, "sub_default": SUB_DEFAULT, "places": PLACES, "points": POINTS},
             "geo": {"left": ARENA_LEFT, "tile_w": TILE_W, "river_y": RIVER_Y, "tile_h": TILE_H, "cols": COLS, "rows": ROWS,
-                    "crop_y": CROP_Y[0], "scale": SCALE}}
+                    "crop_y": CROP_Y[0], "scale": SCALE,
+                    "slots": [list(card_xy(i)) for i in range(4)]}}     # 画面の下に並ぶ手札 4 枚の中心 (実画面の座標)。絵を押してカードを選べるように
     page = (Path(__file__).parent / "scene_review.html").read_text()
     (OUT / "index.html").write_text(page.replace("/*DATA*/null", json.dumps(data, ensure_ascii=False)))
     print(f"{len(matches)} 試合から場面 {len(scenes)} 個、開幕の手札 {len(starts)} 個 → {OUT / 'index.html'}")

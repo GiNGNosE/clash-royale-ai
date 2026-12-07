@@ -126,7 +126,7 @@ textarea { resize: vertical; min-height: 52px; width: 100%; box-sizing: border-b
         <span>カーソルのマス <b id="hover">–</b></span>
         <label style="flex-direction:row;align-items:center;gap:5px"><input type="checkbox" id="grid" checked>マス目</label>
       </div>
-      <p class="note">画面をタップすると、選択中の候補手にそのマスが入ります。マスは (列, 行)。列は左から 0〜17、行は上から 0〜31 です。</p>
+      <p class="note">画面をタップすると、選択中の候補手にそのマスが入ります。画面の下の手札の絵を押すと、そのカードが選ばれます。マスは (列, 行)。列は左から 0〜17、行は上から 0〜31 です。</p>
     </div>
 
     <div class="panel">
@@ -631,6 +631,13 @@ function fromEvent(e) {
   const r = $("shot").getBoundingClientRect();
   return tileAt((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height, S[at]);
 }
+function slotAt(e) {                     // 押した所が、画面の下の手札のどのスロットか (手札の絵の上でなければ null)
+  const r = $("shot").getBoundingClientRect(), s = S[at];
+  const X = (e.clientX - r.left) / r.width * s.size[0] / G.scale, Y = (e.clientY - r.top) / r.height * s.size[1] / G.scale + G.crop_y;
+  const slots = G.slots || [], half = slots.length > 1 ? (slots[1][0] - slots[0][0]) / 2 : 100;
+  const i = slots.findIndex(([x, y]) => Math.abs(X - x) <= half && Math.abs(Y - y) <= half * 1.3);
+  return i < 0 ? null : i;
+}
 $("board").onmousemove = e => { const t = fromEvent(e); $("hover").textContent = t ? `(${t[0]}, ${t[1]})` : "–"; };
 // 押した場所と離した場所が少しずれてもタップとして扱う (click は、押している間に少し動くと出ないことがある)
 let down = null;
@@ -640,6 +647,19 @@ $("board").onpointerup = e => {
   down = null;
   const t = fromEvent(e);
   const target = rightsOf(answers[S[at].id] || (answers[S[at].id] = {}))[cur];
+  const slot = slotAt(e);
+  if (slot != null) {                    // 画面の下の手札の絵を押した: そのカードを、選択中の手のカードにする (もう一度押すと外れる)
+    const card = S[at].hand[slot][0], place = (target.tags || []).find(x => PLACES[x]);
+    if (!card) { rightRows("そのカードは読めていません"); return; }
+    if (target.card === "none") { rightRows("「待ち」ではカードを選べません"); return; }
+    if (mode === "start" && !target.kind) { rightRows("先に、待ち・回す・出すを選んでください"); return; }
+    if (place && !placeKind(card, place)) { rightRows("このラベルでは出せないカードです"); return; }
+    target.card = target.card === card ? null : card;
+    for (const sp of supportsOf(target)) if (sp.card === target.card) { sp.card = null; sp.tiles = []; }
+    applyPlaces(target);
+    rightRows(); save();
+    return;
+  }
   if (target.card === "none") { rightRows("「待ち」に場所はありません"); return; }
   if (!t) { rightRows("場所: アリーナの外です"); return; }
   const sp = target._to && target._to[0] === "s" ? supportsOf(target)[+target._to.slice(1)] : null;
