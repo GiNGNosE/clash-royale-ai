@@ -6,6 +6,8 @@
 指定の秒数のあとに援護を出して、その後 SEC 秒の画面を細かく保存する
 (measure/<タンク>+<援護>_<遅らせた秒>/<タンクを出してからの秒>.jpg)。両方が手札にそろうまでは、ほかの読めているカードを
 反対のレーンのいちばん後ろに出して、手札を回す (測るレーンには何も出さない)。計測が終わったら、残りは bot に任せる。
+相手のユニットが場にいる間は測らず、測っている間に同じレーンへ相手のユニットが来た回は使わずに取り直す
+(相手に妨害された場面は参考にならない)。
 どちらが先に狙われたかは、保存した画面で見る (体力ゲージは、ダメージを受けたユニットにだけ出る)。
 """
 import json
@@ -20,12 +22,30 @@ from crbot.capture import Capture
 from crbot.cards import read_hand
 from crbot.controller import COLS, Controller
 from crbot.state import read_elixir
+from crbot.units import find_units
 
 OUT = Path("measure")
 SEC = 14.0                 # タンクを出してから、画面を保存し続ける秒数
 WAIT = 150.0               # 両方が手札にそろうのを待つ上限
 CYCLE_ELIXIR = 10          # 手札を回すカードを出すのは、エリクサーがここまで貯まったとき (測るぶんを使い込まない)
 CARDS = json.loads(Path("crbot/carddata.json").read_text())
+
+
+def clean(folder, tank_tile, until=9.0):
+    """測っている間 (タンクを出してから until 秒まで)、測るレーンに相手のユニットが出ていなかったか。
+    保存した画面を 0.5 秒おきに見て、そのレーンの相手のレベル表示を探す。1 回でも見つかれば、その回は使わない。"""
+    import numpy as np
+    left = tank_tile[0] < COLS / 2
+    last = -1.0
+    for f in sorted(folder.glob("*.jpg")):
+        t = float(f.stem)
+        if t > until or t - last < 0.5:
+            continue
+        last = t
+        for u in find_units(np.asarray(Image.open(f).convert("RGB")), classify=False):
+            if u["side"] == "enemy" and (u["pos"][0] < COLS / 2) == left:
+                return False
+    return True
 
 
 def measure(cap, ctl, tank, tank_tile, support, support_tile, delay):
@@ -43,7 +63,9 @@ def measure(cap, ctl, tank, tank_tile, support, support_tile, delay):
             time.sleep(0.1)
             continue
         if tank in names and support in names:
-            if elixir >= need:
+            # 相手のユニットが場にいる間は測らない (同じレーンで戦いになったり、呪文を撃たれたりして、参考にならない)
+            quiet = not [u for u in find_units(cap.full_frame(), classify=False) if u["side"] == "enemy"]
+            if elixir >= need and quiet:
                 for old in folder.glob("*.jpg"):
                     old.unlink()
                 ctl.play_card(names.index(tank), *tank_tile)
@@ -61,7 +83,10 @@ def measure(cap, ctl, tank, tank_tile, support, support_tile, delay):
                         Image.fromarray(cap.full_frame()).save(folder / f"{time.time() - t0:06.2f}.jpg", quality=85)
                     time.sleep(0.01)
                 print(f"{tank} + {support} 遅らせ {delay} 秒: 画面 {len(list(folder.glob('*.jpg')))} 枚を {folder} に保存", flush=True)
-                done = True
+                done = clean(folder, tank_tile)
+                if not done:
+                    print("測っている間に、同じレーンに相手のユニットが来ました。この回は使わず、取り直します", flush=True)
+                    folder.rename(folder.with_name(folder.name + f"_spoiled{int(time.time())}"))
                 break
         elif elixir >= CYCLE_ELIXIR:
             spare = [(CARDS[name]["cost"], i) for i, (name, _) in enumerate(hand) if name in CARDS and name not in (tank, support)]
@@ -86,7 +111,7 @@ if __name__ == "__main__":
         with Capture() as cap, Controller() as ctl:
             cap.wait_frame()
             for delay in [float(v) for v in sys.argv[5:]]:
-                for attempt in range(3):
+                for attempt in range(5):
                     if menu.is_replay(cap.full_frame()):
                         raise SystemExit("リプレイの再生画面です。何も押さずに止まります")
                     if measure(cap, ctl, tank, tank_tile, support, support_tile, delay):
