@@ -441,6 +441,12 @@ function drawMarks() {
       out += `<rect x="${x - h}" y="${y - h}" width="${2 * h}" height="${2 * h}" fill="none" stroke="#000" stroke-width="${w ? 5 : 3}"/>`
         + `<rect x="${x - h}" y="${y - h}" width="${2 * h}" height="${2 * h}" fill="none" stroke="${col}" stroke-width="${w ? 3.5 : 1.5}"${w ? "" : ' stroke-dasharray="4 2"'}/>`
         + `<text x="${x}" y="${y + h + 7}" font-size="6.5" font-weight="700" fill="${col}" text-anchor="middle" stroke="#000" stroke-width="2" paint-order="stroke">${esc(label)}${w ? " ✕" : ""}</text>`;
+      const fix = (a.bot_misplace || {})[u.k];                // 「場所が違う」で選んだ正しい場所: bot の認識の場所から線を引いて、丸で示す
+      if (w && fix && fix.pos) {
+        const [gx, gy] = tileXY(fix.pos[0], fix.pos[1], s), X = gx * W, Y = gy * H;
+        out += `<line x1="${x}" y1="${y}" x2="${X}" y2="${Y}" stroke="#000" stroke-width="4"/><line x1="${x}" y1="${y}" x2="${X}" y2="${Y}" stroke="#ffe14f" stroke-width="2"/>`
+          + `<circle cx="${X}" cy="${Y}" r="8" fill="none" stroke="#000" stroke-width="5"/><circle cx="${X}" cy="${Y}" r="8" fill="none" stroke="#ffe14f" stroke-width="3"/>`;
+      }
     }
   }
   // 候補手の場所: 選択中の手ははっきり、ほかの手は薄く描く (選んでいる手と画面が連動する)
@@ -510,7 +516,7 @@ function lines() {
     if (!a || a.score == null || a.score === "") continue;
     const rights = (a.rights || []).filter(filled).map(r => ({ card: r.card || null, tiles: r.card === "none" ? [] : (r.tiles || []), score: r.score == null || r.score === "" ? 100 : +r.score, supports: (r.supports || []).filter(sp => sp.card).map(sp => ({ card: sp.card, tiles: sp.tiles || [], timing: timingOf(sp) })), tags: r.tags || [], subs: r.subs || [], points: (r.points || []).filter(x => pointsFor(r).some(o => o[0] === x)), prepare_for: isPrep(r) ? r.prep_for || null : null, prepare_tiles: isPrep(r) && r.prep_for ? r.prep_tiles || [] : [], why: r.why || "" }));
     out.push("scene:" + JSON.stringify({ id: s.id, score: +a.score, bad_tags: a.bad_tags || [], bad: a.bad || "", bot_tags: a.bot_tags || [], bot_subs: a.bot_subs || [], bot_points: a.bot_points || [],
-      bot_misread: !a.bot_misread_on ? [] : (a.bot_misread || []).map(k => { const u = (s.seen || []).find(x => x.k === k); return u ? { what: "unit", side: u.side, type: u.type, pos: u.pos } : { what: k }; }).concat((a.bot_misread || []).length ? [] : [{ what: "unspecified" }]),
+      bot_misread: !a.bot_misread_on ? [] : (a.bot_misread || []).map(k => { const u = (s.seen || []).find(x => x.k === k); const w = (a.bot_misplace || {})[k]; return u ? Object.assign({ what: "unit", side: u.side, type: u.type, pos: u.pos }, w ? { place_wrong: true, correct_pos: w.pos || null } : {}) : { what: k }; }).concat((a.bot_misread || []).length ? [] : [{ what: "unspecified" }]),
       rights }));
   }
   $("lines").value = out.join("\n");
@@ -548,6 +554,7 @@ $("around").oninput = aroundShow;
 $("aroundBase").onclick = () => { const ar = S[at].around || []; $("around").value = Math.max(0, ar.findIndex(x => x[0] === 0)); aroundShow(); };
 function show(i) {
   at = Math.max(0, Math.min(S.length - 1, i));
+  placing = null;                          // 別の場面へ移ったら、正しい場所の選びかけはやめる
   if (!S.length) { chips(); return; }
   const s = S[at], a = answers[s.id] || {};
   $("shot").src = s.img;
@@ -805,14 +812,25 @@ function botLab() {
 function misreadRows(a) {
   if ((a.bot_misread || []).some(x => typeof x === "object")) {      // 取り込み済みの採点 (対象がコマの中身で入っている) を、画面の形に戻す
     a.bot_misread_on = true;
-    a.bot_misread = a.bot_misread.map(x => x.what !== "unit" ? x.what : ((S[at].seen || []).find(u => u.type === x.type && u.side === x.side && u.pos[0] === x.pos[0] && u.pos[1] === x.pos[1]) || {}).k).filter(k => k && k !== "unspecified");
+    const keyOf = x => ((S[at].seen || []).find(u => u.type === x.type && u.side === x.side && u.pos[0] === x.pos[0] && u.pos[1] === x.pos[1]) || {}).k;
+    a.bot_misplace = {};
+    for (const x of a.bot_misread) if (x.what === "unit" && x.place_wrong && keyOf(x)) a.bot_misplace[keyOf(x)] = { pos: x.correct_pos || null };
+    a.bot_misread = a.bot_misread.map(x => x.what !== "unit" ? x.what : keyOf(x)).filter(k => k && k !== "unspecified");
   }
   const on = !!a.bot_misread_on, picked = a.bot_misread || [], s = S[at];
   const b = (key, text, tip) => `<button type="button" class="tg cd${picked.includes(key) ? " on" : ""}" data-f="misread" data-tag="${key}" aria-pressed="${picked.includes(key)}"${tip ? ` title="${tip}"` : ""}>${esc(text)}</button>`;
   const units = (s.seen || []).map(u => b(u.k, (u.side === "enemy" ? "相手の" : "自分の") + (u.type === "unknown" ? "不明" : name(u.type)) + ` (${Math.round(u.pos[0])}, ${Math.round(u.pos[1])})`));
   return `<div class="tags"><button type="button" class="tg pt minus${on ? " on" : ""}" data-f="misreadOn" data-tag="misread" aria-pressed="${on}" title="bot の認識 (コマ・手札) が、実際の画面と違っている">− 認識違い</button></div>`
-    + (on ? `<div class="tags sub"><span>どの認識が違うか</span>${units.join("")}${b("missed", "見落とし", "画面にいるのに、bot が認識していないコマがある")}${b("hand", "手札", "手札の読みが違う")}</div>` : "");
+    + (on ? `<div class="tags sub"><span>どの認識が違うか</span>${units.join("")}${b("missed", "見落とし", "画面にいるのに、bot が認識していないコマがある")}${b("hand", "手札", "手札の読みが違う")}</div>` : "")
+    // 選んだコマごとに「場所が違う」を付けられる。付けたら、画面をタップして正しい場所を選ぶ (選び直すときは「選び直す」)
+    + (on ? (s.seen || []).filter(u => picked.includes(u.k)).map(u => {
+        const w = (a.bot_misplace || {})[u.k], nm = (u.side === "enemy" ? "相手の" : "自分の") + (u.type === "unknown" ? "不明" : name(u.type));
+        return `<div class="tags sub"><span>${esc(nm)}</span><button type="button" class="tg pt minus${w ? " on" : ""}" data-f="misplace" data-tag="${u.k}" aria-pressed="${!!w}" title="bot が認識している場所が、実際の場所と違う">− 場所が違う</button>`
+          + (!w ? "" : w.pos ? `<span>正しい場所 <b>(${w.pos[0]}, ${w.pos[1]})</b></span><button type="button" class="tg" data-f="replace" data-tag="${u.k}">選び直す</button>`
+                             : "")
+          + (w && placing === u.k ? `<span class="quiet">画面をタップして、正しい場所を選んでください</span>` : "") + `</div>`; }).join("") : "");
 }
+let placing = null;                      // 正しい場所をタップで選んでいる途中のコマ (認識違いの「場所が違う」)
 $("botLab").onclick = e => {
   const f = e.target.dataset.f, tag = e.target.dataset.tag;
   if (!f || !tag) return;
@@ -823,8 +841,15 @@ $("botLab").onclick = e => {
     a.bot_points = (a.bot_points || []).filter(x => pointsFor(botView(a)).some(o => o[0] === x));
   } else if (f === "sub") { a.bot_subs = a.bot_subs || []; toggle(a.bot_subs, tag); }
   else if (f === "point") { a.bot_points = a.bot_points || []; toggle(a.bot_points, tag); }
-  else if (f === "misreadOn") { a.bot_misread_on = !a.bot_misread_on; if (!a.bot_misread_on) a.bot_misread = []; }
-  else if (f === "misread") { a.bot_misread = a.bot_misread || []; toggle(a.bot_misread, tag); }
+  else if (f === "misreadOn") { a.bot_misread_on = !a.bot_misread_on; if (!a.bot_misread_on) { a.bot_misread = []; a.bot_misplace = {}; placing = null; } }
+  else if (f === "misread") {
+    a.bot_misread = a.bot_misread || [];
+    if (!toggle(a.bot_misread, tag)) { if (a.bot_misplace) delete a.bot_misplace[tag]; if (placing === tag) placing = null; }
+  } else if (f === "misplace") {           // 場所が違う: 付けたら、次に画面をタップした所が正しい場所になる
+    a.bot_misplace = a.bot_misplace || {};
+    if (a.bot_misplace[tag]) { delete a.bot_misplace[tag]; if (placing === tag) placing = null; }
+    else { a.bot_misplace[tag] = { pos: null }; placing = tag; }
+  } else if (f === "replace") { placing = tag; }
   botLab(); save();
 };
 $("badTags").onclick = e => {
@@ -919,6 +944,14 @@ $("board").onpointerup = e => {
   if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 12) { down = null; return; }
   down = null;
   const t = fromEvent(e);
+  if (placing && mode !== "start") {       // 認識違いの「場所が違う」: このタップは、そのコマの正しい場所
+    const a = answers[S[at].id] || (answers[S[at].id] = {});
+    if (!t) return;
+    (a.bot_misplace = a.bot_misplace || {})[placing] = { pos: t };
+    placing = null;
+    botLab(); save();
+    return;
+  }
   const target = rightsOf(answers[S[at].id] || (answers[S[at].id] = {}))[cur];
   const slot = slotAt(e);
   if (slot != null) {                    // 画面の下の手札の絵を押した: そのカードの候補手を新しく足して、選択中にする
