@@ -234,6 +234,28 @@ def _frame_names(path, deck):
     return out
 
 
+def _pic_matches(pic, match, hand, elixir):
+    """保管してある絵 (縮めて切り出したもの) が、その場面の記録と同じ瞬間のものか。
+    絵から手札とエリクサーを読み直して、記録と比べる。はっきり読めたスロットが記録と違う、またはエリクサーが 2 以上違うなら、
+    別の瞬間の絵 (絵と記録の取り違え)。対戦の画面が消えた古い場面は、絵しか残っていないので、これで確かめる。"""
+    import numpy as np
+    from crbot.capture import SCALE as FRAME_SCALE
+    from crbot.state import read_elixir
+    im = Image.open(pic).convert("RGB")
+    full = Image.new("RGB", (1080, 2340))
+    full.paste(im.resize((1080, round(im.height / SCALE))), (0, CROP_Y[0]))
+    tmp = OUT / "_check.png"
+    OUT.mkdir(parents=True, exist_ok=True)
+    full.save(tmp)
+    _frame_names.cache_clear()
+    names = _frame_names(str(tmp), frozenset(deck_of(match)[0]))
+    seen = read_elixir(np.asarray(full.resize((round(1080 * FRAME_SCALE), round(2340 * FRAME_SCALE)))))
+    tmp.unlink()
+    if any(a and b and a != b for a, (b, _) in zip(names, hand)):
+        return False
+    return seen is None or elixir is None or abs(seen - elixir) <= 1
+
+
 def _checked_hand(match, hand, frames, allow_none=False):
     """記録の手札 hand を、画面 frames (その手札が出ているはずの画面のパス) から読み直したもので確かめて返す。
     スロットごとに、画面からはっきり読めた名前 (いちばん多く読めたもの) があれば、それを使う。
@@ -289,6 +311,8 @@ def scenes_of(match):
             frame = _frame(match, r["t"])
             if not done or (frame is None and not _pic(f"{match}@{r['t']:.2f}").exists()):
                 continue                         # 対戦の画面も、保管した絵も無い
+            if frame is None and not _pic_matches(_pic(f"{match}@{r['t']:.2f}"), match, state["hand"], state["elixir"]):
+                continue                         # 保管した絵が、この場面の記録と別の瞬間のもの (取り違え): 採点できないので出さない
             # 記録の手札を、その瞬間の画面で確かめる。同じカードが 2 枚になる場面や、bot が出したと記録したカードが
             # 画面の手札に無い場面 (読み違えたまま別のカードを出している) は、記録が当てにならないので使わない
             hand = _checked_hand(match, state["hand"], [frame] if frame else [], allow_none=True)
