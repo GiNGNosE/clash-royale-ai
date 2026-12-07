@@ -214,6 +214,7 @@ const PLACES = DATA.labels.places || {}, CARDS = DATA.cards || {};   // ラベ�
 function placeKind(card, tag) {          // そのラベルで、このカードがどの性質として扱われるか (扱えないカードなら null)
   const c = CARDS[card];
   let kind = !c ? null : c.type === "building" ? "building" : c.type === "troop" ? (c.bonly ? "buildings_only" : "default") : null;
+  if (kind && kind !== "building" && c.air && PLACES[tag] && PLACES[tag].air) kind = "air";     // 橋を通らずに渡れるユニットに、別の場所を決めているラベル
   const from = kind && PLACES[tag] && (PLACES[tag].from_rate || {})[kind];      // その性質の場所を使い始めるエリクサーの倍率 (それより前は、ふつうのユニットと同じ扱い)
   if (from && (S[at].rate || 1) < from) kind = "default";
   return kind && PLACES[tag] && PLACES[tag][kind] ? kind : null;
