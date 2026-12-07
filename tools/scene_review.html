@@ -283,6 +283,11 @@ function syncAuto(r) {                   // 自動で付くタグを、ラベル
     && (r.tiles || []).length && r.tiles.every(t => CENTER_COLS.includes(t[0]))));
   // 牽制: 先置きは牽制のうち (ユーザーの整理)。先置きのラベルが付いている間は点灯する
   auto("deter", "_det", (r.tags || []).includes("pre_place"));
+  // 特攻: 足が速いユニット (ホグライダーなど) の橋前攻めには必ず付く。条件が合う間は外せない。合わなくなったら、自動で付けたぶんだけ外す
+  const rush = (r.tags || []).includes("bridge_push") && !!(r.card && CARDS[r.card] && CARDS[r.card].fast);
+  r.subs = (r.subs || []).filter(x => (r.tags || []).some(t => (SUB[t] || []).some(o => o[0] === x)));      // 付いていないラベルの下の理由は残さない
+  if (rush && !r.subs.includes("all_in")) { r.subs.push("all_in"); r._rush = true; }
+  else if (!rush && r._rush) { r.subs = r.subs.filter(x => x !== "all_in"); r._rush = false; }
 }
 const sideOf = t => t[0] < DATA.geo.cols / 2 ? "L" : "R";
 function supportsOf(r) {                 // 援護の一覧 [{card, tiles}]。前の形 (援護 1 枚) の下書きは、ここで一覧の形に直す
@@ -587,6 +592,9 @@ $("rights").onclick = e => {
     if (Object.values(SUB).some(list => list.some(o => o[0] === e.target.dataset.tag && o[3]))) {   // 場所をずらす変化形: 場所を入れ直す
       applyPlaces(r);
       cur = k; rightRows();
+    } else if (e.target.dataset.tag === "all_in") {      // 特攻: 足が速いユニットの橋前攻めでは外せない (外しても付け直す)
+      syncAuto(r);
+      cur = k; rightRows(!on && r.subs.includes("all_in") ? "足が速いユニットの橋前攻めには、特攻が必ず付きます" : undefined);
     } else {
       e.target.classList.toggle("on", on); e.target.setAttribute("aria-pressed", on);
     }

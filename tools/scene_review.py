@@ -297,7 +297,7 @@ def build(matches):
         if st["id"] in judged:
             st["before"] = {"hands": [dict(it) for it in judged[st["id"]].get("items", [])]}
         starts.append(st)
-    cards = {name: {"type": CARD_DATA[name]["type"], "cost": CARD_DATA[name].get("cost"), "count": CARD_DATA[name].get("count", 1), "own_side": bool(CARD_DATA[name].get("own_side")), "bonly": bool(CARD_DATA[name].get("buildings_only")),
+    cards = {name: {"type": CARD_DATA[name]["type"], "cost": CARD_DATA[name].get("cost"), "count": CARD_DATA[name].get("count", 1), "own_side": bool(CARD_DATA[name].get("own_side")), "fast": (CARD_DATA[name].get("speed") or 0) >= FAST_SPEED, "bonly": bool(CARD_DATA[name].get("buildings_only")),
                     "air": bool(CARD_DATA[name].get("flying") or CARD_DATA[name].get("jumps_river"))}     # 橋を通らずに川を渡れるか
              for s in scenes + starts for name in [h[0] for h in s["hand"]] + [s.get("next")] + s.get("deck", []) if name in CARD_DATA}
     data = {"cards": cards, "scenes": scenes, "starts": starts, "names": {k: v[1] for k, v in NAMES.items()}, "labels": {"good": GOOD, "bad": BAD, "no_play": NO_PLAY, "sub": SUB, "sub_default": SUB_DEFAULT, "sub_title": SUB_TITLE, "places": PLACES, "points": POINTS},
@@ -335,6 +335,10 @@ def _logged(scene_id):
 #   ケツ展開と、開幕の手札の「回す」「出す」は、必ず「10 になるちょうどのところで出す手」として学習させる
 #   ("before_full"。合図を送る時刻は実機で測った値から決まる: crbot/play_timing.json、tactics.full_soon)。
 # それ以外は、その場面の時点で出す手 ("now")。待ちにはタイミングが無い (None)
+# 足が速いユニット (ユーザーの指示、2026-12-08): ホグライダーのように足が速いユニットの橋前攻めには、必ず「特攻」が付く。
+# 「速い」の線は、ゲームの速さの区分で「とても速い」(2.34 マス/秒: ホグライダー、ゴブリン、コウモリ) と
+# 「速い」(1.755 マス/秒: ベビードラゴン、ミニペッカ) の間に置く
+FAST_SPEED = 2.0
 WHEN_FULL_TAGS = ["back_deploy"]
 
 
