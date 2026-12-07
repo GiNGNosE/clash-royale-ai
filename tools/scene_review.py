@@ -6,10 +6,10 @@
 
 場面 1 つ = bot がカードを出すと決めた瞬間。その時の実際の画面、手札、エリクサー、相手のエリクサーの見積もり、
 bot が出したカードと場所、bot の理由を見せる。人は 0〜100 点 (自分の思う最善手を 100 点として、どれだけ離れているか)、
-何が良くないか、正しいカードと場所、その理由を入れる。
+何が良くないか、正しい手 (カードと場所。いくつでも、それぞれに点数と理由) を入れる。
 
-採点は feedback/scene_answers.json に貯まる ({場面: {点数, 正解, 理由, 採点したときの bot の答え}})。
-check は、bot が前と全く同じ答えを出した場面には前の点数をそのまま使い、正解と同じ答えなら 100 点、
+採点は feedback/scene_answers.json に貯まる ({場面: {点数, 良くない点, 正解の手の一覧, 採点したときの bot の答え}})。
+check は、bot が前と全く同じ答えを出した場面には前の点数をそのまま使い、正解の手のどれかと同じ答えならその手の点数、
 それ以外 (新しい答え) は「未採点」として数える (次に build すると、その答えで採点し直せる)。
 試合を指定しなければ、負けた試合から選ぶ。
 """
@@ -92,7 +92,7 @@ def build(matches):
             s["overtime"] = s["t"] > MATCH_SEC
             before = answers.get(s["id"])
             if before and before.get("bot") == s["plays"]:
-                s["before"] = {k: before.get(k) for k in ("score", "card", "tile", "bad", "why")}
+                s["before"] = {k: before.get(k) for k in ("score", "bad", "rights")}
             scenes.append(s)
     data = {"scenes": scenes, "names": {k: v[1] for k, v in NAMES.items()},
             "geo": {"left": ARENA_LEFT, "tile_w": TILE_W, "river_y": RIVER_Y, "tile_h": TILE_H, "cols": COLS, "rows": ROWS,
@@ -122,8 +122,10 @@ def take(lines):
         if logged is None:
             print(f"記録に無い場面: {a['id']}")
             continue
-        answers[a["id"]] = {"score": a.get("score"), "card": a.get("card"), "tile": a.get("tile"),
-                            "bad": a.get("bad", ""), "why": a.get("why", ""), "bot": logged["plays"],
+        rights = a.get("rights")
+        if rights is None:                     # 前の形の行 (正解が 1 つ)
+            rights = [{"card": a.get("card"), "tile": a.get("tile"), "score": 100, "why": a.get("why", "")}] if a.get("card") or a.get("tile") else []
+        answers[a["id"]] = {"score": a.get("score"), "bad": a.get("bad", ""), "rights": rights, "bot": logged["plays"],
                             "bot_reason": logged.get("reason", ""), "tactic": logged.get("tactic")}
         n += 1
     ANSWERS.parent.mkdir(exist_ok=True)
@@ -145,16 +147,17 @@ def check():
         import pickle
         choice = B.think({"ctx": pickle.dumps(ctx)})[0]
         plays = [[name, list(tile)] for _, name, tile in choice.plays] if choice is not None else []
-        right = [[a["card"], list(a["tile"])]] if a.get("card") and a.get("tile") else None
+        rights = a.get("rights") or []
+        same = [r for r in rights if (r.get("card") == "none" and not plays)
+                or (r.get("card") and r.get("tile") and plays[:1] == [[r["card"], list(r["tile"])]])]
         if plays == a["bot"] and a.get("score") is not None:
             score, how = a["score"], "前と同じ答え"
-        elif right is not None and plays[:1] == right:
-            score, how = 100, "正解と同じ答え"
-        elif a.get("card") == "none" and not plays:
-            score, how = 100, "正解と同じ (出さない)"
+        elif same:                                 # 正解がいくつもあるときは、それぞれに付いた点数 (付けていなければ 100)
+            score, how = max(r.get("score", 100) if r.get("score") is not None else 100 for r in same), "正解の手と同じ答え"
         else:
             fresh.append((scene_id, plays))
-            print(f"{scene_id}: 未採点の新しい答え {plays} (前は {a['bot']} で {a.get('score')} 点、正解 {right})")
+            shown = [[r.get("card"), r.get("tile"), r.get("score")] for r in rights]
+            print(f"{scene_id}: 未採点の新しい答え {plays} (前は {a['bot']} で {a.get('score')} 点、正解 {shown})")
             continue
         total += score
         known += 1

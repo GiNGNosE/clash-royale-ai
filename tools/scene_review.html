@@ -65,8 +65,16 @@ label > span b { color: var(--ink); }
 .scoreRow input[type=number] { width: 72px; }
 input[type=number], select, textarea { background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 5px 8px; color: var(--ink); }
 textarea { resize: vertical; min-height: 52px; width: 100%; box-sizing: border-box; }
-.pick { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.pick .tile { font: 14px var(--mono); color: var(--mine); min-width: 76px; }
+.rights { display: flex; flex-direction: column; gap: 8px; font-size: 13px; color: var(--muted); }
+.rights .rlabel b { color: var(--ink); }
+#rights { display: flex; flex-direction: column; gap: 8px; }
+.right { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; cursor: pointer; }
+.right.cur { border-color: var(--mine); box-shadow: inset 0 0 0 1px var(--mine); }
+.right .row1 { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.right .tile { font: 14px var(--mono); color: var(--mine); min-width: 92px; }
+.right input[type=number] { width: 64px; }
+.right .pts { display: inline-flex; align-items: center; gap: 4px; }
+.right .del { margin-left: auto; }
 .out textarea { font: 12px var(--mono); min-height: 84px; }
 .out .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
 .note { color: var(--muted); font-size: 12px; margin: 0; }
@@ -119,14 +127,11 @@ textarea { resize: vertical; min-height: 52px; width: 100%; box-sizing: border-b
             </div>
           </label>
           <label><span><b>何が良くないか</b></span><textarea id="bad" placeholder="例: 相手のエリクサーが多いのに、橋の前に単体で出している"></textarea></label>
-          <label><span><b>正解のカードと場所</b></span>
-            <div class="pick">
-              <select id="card"></select>
-              <span class="tile" id="tile">場所: 未指定</span>
-              <button type="button" id="clearTile">場所を消す</button>
-            </div>
-          </label>
-          <label><span><b>なぜそれが正解か</b></span><textarea id="why" placeholder="例: 後ろから出せば、橋に着くまでにエリクサーが貯まって後衛を付けられる"></textarea></label>
+          <div class="rights">
+            <span class="rlabel"><b>正解の手</b> いくつでも。画面のタップは、選択中 (枠が濃い) の手の場所に入ります</span>
+            <div id="rights"></div>
+            <div><button type="button" id="addRight">正解をもう 1 つ足す</button></div>
+          </div>
         </form>
       </section>
     </div>
@@ -146,9 +151,18 @@ const S = DATA.scenes, G = DATA.geo, NAMES = DATA.names;
 const $ = id => document.getElementById(id);
 const name = k => k === "none" ? "何も出さない" : (NAMES[k] || k);
 const KEY = "scene-review-draft";
-let answers = {}, at = 0;
+let answers = {}, at = 0, cur = 0;      // cur: 選択中の「正解の手」(タップした場所が入る先)
 try { answers = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { answers = {}; }
 for (const s of S) if (s.before && !answers[s.id]) answers[s.id] = Object.assign({}, s.before);
+function rightsOf(a) {                   // 正解の手の一覧。前の形 (正解 1 つ) の下書きは、ここで一覧の形に直す
+  if (!a.rights) {
+    a.rights = [{ card: a.card || null, tile: a.tile || null, score: 100, why: a.why || "" }];
+    delete a.card; delete a.tile; delete a.why;
+  }
+  if (!a.rights.length) a.rights.push({ card: null, tile: null, score: 100, why: "" });
+  return a.rights;
+}
+const filled = r => r.card || r.tile;
 
 function tileXY(col, row, s) {           // マスの中心 → 画像の中の割合 (0〜1)
   const x = (G.left + (col + 0.5) * G.tile_w) * G.scale / s.size[0];
@@ -183,7 +197,9 @@ function drawMarks() {
   };
   const css = getComputedStyle(document.documentElement);
   for (const [card, tile] of s.plays) out += mark(tile, css.getPropertyValue("--bot").trim(), name(card));
-  if (a.tile) out += mark(a.tile, css.getPropertyValue("--mine").trim(), a.card ? name(a.card) : "正解");
+  (a.rights || []).forEach((r, k) => {
+    if (r.tile) out += mark(r.tile, css.getPropertyValue("--mine").trim(), (r.card ? name(r.card) : "正解") + (a.rights.length > 1 ? " " + (k + 1) : ""));
+  });
   const svg = $("marks");
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   svg.innerHTML = out;
@@ -207,7 +223,8 @@ function lines() {
   for (const s of S) {
     const a = answers[s.id];
     if (!a || a.score == null || a.score === "") continue;
-    out.push("scene:" + JSON.stringify({ id: s.id, score: +a.score, card: a.card || null, tile: a.tile || null, bad: a.bad || "", why: a.why || "" }));
+    const rights = (a.rights || []).filter(filled).map(r => ({ card: r.card || null, tile: r.tile || null, score: r.score == null || r.score === "" ? 100 : +r.score, why: r.why || "" }));
+    out.push("scene:" + JSON.stringify({ id: s.id, score: +a.score, bad: a.bad || "", rights }));
   }
   $("lines").value = out.join("\n");
 }
@@ -232,13 +249,26 @@ function show(i) {
   $("answer").textContent = s.plays.map(([c, t]) => `${name(c)} を (${t[0]}, ${t[1]}) に`).join(" → ");
   $("tactic").textContent = "戦術: " + (s.tactic || "–");
   $("reason").textContent = s.reason || "(理由の記録なし)";
-  $("card").innerHTML = `<option value="">カード: 未選択</option>` + s.hand.filter(h => h[0]).map(h => `<option value="${esc(h[0])}">${esc(name(h[0]))}</option>`).join("") + `<option value="none">何も出さない</option>`;
-  $("card").value = a.card || "";
   $("score").value = a.score != null ? a.score : "";
   $("scoreRange").value = a.score != null && a.score !== "" ? a.score : 50;
-  $("bad").value = a.bad || ""; $("why").value = a.why || "";
-  $("tile").textContent = a.tile ? `場所: (${a.tile[0]}, ${a.tile[1]})` : "場所: 未指定";
-  chips(); lines(); drawMarks();
+  $("bad").value = a.bad || "";
+  cur = 0;
+  rightRows(); chips(); lines(); drawMarks();
+}
+
+function rightRows(note) {               // 「正解の手」の行を描き直す (足す・消す・選ぶ・場所が入る、のときだけ。文字を打つたびには描き直さない)
+  const s = S[at], list = rightsOf(answers[s.id] || (answers[s.id] = {}));
+  cur = Math.min(cur, list.length - 1);
+  const cards = s.hand.filter(h => h[0]).map(h => h[0]);
+  $("rights").innerHTML = list.map((r, k) => `<div class="right${k === cur ? " cur" : ""}" data-k="${k}">
+    <div class="row1">
+      <select data-f="card" id="rcard${k}" aria-label="正解 ${k + 1} のカード"><option value="">カード: 未選択</option>${cards.map(c => `<option value="${esc(c)}"${r.card === c ? " selected" : ""}>${esc(name(c))}</option>`).join("")}<option value="none"${r.card === "none" ? " selected" : ""}>何も出さない</option></select>
+      <span class="tile">${k === cur && note ? esc(note) : r.tile ? `場所: (${r.tile[0]}, ${r.tile[1]})` : "場所: 未指定"}</span>
+      <span class="pts"><input type="number" data-f="score" id="rscore${k}" min="0" max="100" value="${r.score == null ? 100 : esc(r.score)}" aria-label="正解 ${k + 1} の点数">点</span>
+      <button type="button" class="del" data-f="del">${list.length > 1 ? "この手を消す" : "空にする"}</button>
+    </div>
+    <textarea data-f="why" id="rwhy${k}" placeholder="なぜこの手が良いか (例: 後ろから出せば、橋に着くまでにエリクサーが貯まって後衛を付けられる)">${esc(r.why || "")}</textarea>
+  </div>`).join("");
 }
 
 function edit(patch) {
@@ -255,9 +285,35 @@ $("score").oninput = e => { const v = e.target.value === "" ? null : Math.max(0,
 $("scoreRange").oninput = e => { $("score").value = e.target.value; edit({ score: +e.target.value }); };
 $("same").onclick = () => { $("score").value = 100; $("scoreRange").value = 100; edit({ score: 100 }); };
 $("bad").oninput = e => edit({ bad: e.target.value });
-$("why").oninput = e => edit({ why: e.target.value });
-$("card").onchange = e => edit({ card: e.target.value || null });
-$("clearTile").onclick = () => { edit({ tile: null }); $("tile").textContent = "場所: 未指定"; };
+const rowOf = e => { const row = e.target.closest(".right"); return row ? +row.dataset.k : null; };
+$("rights").oninput = e => {             // カード・点数・理由: 中身だけ直す (行は描き直さないので、打っている途中で入力が切れない)
+  const k = rowOf(e), f = e.target.dataset.f;
+  if (k == null || !f || f === "del") return;
+  const r = rightsOf(answers[S[at].id])[k];
+  r[f] = f === "card" ? (e.target.value || null) : f === "score" ? (e.target.value === "" ? null : Math.max(0, Math.min(100, +e.target.value))) : e.target.value;
+  save();
+};
+$("rights").onclick = e => {
+  const k = rowOf(e);
+  if (k == null) return;
+  const list = rightsOf(answers[S[at].id]);
+  if (e.target.dataset.f === "del") {
+    if (list.length > 1) list.splice(k, 1); else list[0] = { card: null, tile: null, score: 100, why: "" };
+    cur = Math.min(cur, list.length - 1);
+    rightRows(); save();
+  } else if (k !== cur && !e.target.matches("select, input, textarea")) {
+    cur = k; rightRows();
+  } else if (k !== cur) {                // 入力欄を触った行を選択中にする (描き直さず、枠だけ移す)
+    cur = k;
+    document.querySelectorAll("#rights .right").forEach((el, i) => el.classList.toggle("cur", i === cur));
+  }
+};
+$("addRight").onclick = () => {
+  const list = rightsOf(answers[S[at].id] || (answers[S[at].id] = {}));
+  list.push({ card: null, tile: null, score: 100, why: "" });
+  cur = list.length - 1;
+  rightRows(); save();
+};
 function fromEvent(e) {
   const r = $("shot").getBoundingClientRect();
   return tileAt((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height, S[at]);
@@ -270,9 +326,9 @@ $("board").onpointerup = e => {
   if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 12) { down = null; return; }
   down = null;
   const t = fromEvent(e);
-  if (!t) { $("tile").textContent = "場所: アリーナの外です"; return; }
-  edit({ tile: t });
-  $("tile").textContent = `場所: (${t[0]}, ${t[1]})`;
+  if (!t) { rightRows("場所: アリーナの外です"); return; }
+  rightsOf(answers[S[at].id] || (answers[S[at].id] = {}))[cur].tile = t;
+  rightRows(); save();
 };
 $("copy").onclick = () => {
   const box = $("lines"), done = () => { $("copied").textContent = box.value ? "コピーしました" : "採点済みの場面がまだありません"; };
