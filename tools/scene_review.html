@@ -275,7 +275,7 @@ function rightRows(note) {               // 「正解の手」の行を描き直
   $("rights").innerHTML = list.map((r, k) => `<div class="right${k === cur ? " cur" : ""}" data-k="${k}">
     <div class="row1">
       <select data-f="card" id="rcard${k}" aria-label="正解 ${k + 1} のカード"><option value="">カード: 未選択</option>${cards.map(c => `<option value="${esc(c)}"${r.card === c ? " selected" : ""}>${esc(name(c))}</option>`).join("")}<option value="none"${r.card === "none" ? " selected" : ""}>何も出さない</option></select>
-      <span class="tile">${k === cur && note ? esc(note) : r.tile ? `場所: (${r.tile[0]}, ${r.tile[1]})` : "場所: 未指定"}</span>
+      <span class="tile">${k === cur && note ? esc(note) : r.card === "none" ? "場所: なし" : r.tile ? `場所: (${r.tile[0]}, ${r.tile[1]})` : "場所: 未指定"}</span>
       <span class="pts"><input type="number" data-f="score" id="rscore${k}" min="0" max="100" value="${r.score == null ? 100 : esc(r.score)}" aria-label="正解 ${k + 1} の点数">点</span>
       <button type="button" class="del" data-f="del">${list.length > 1 ? "この手を消す" : "空にする"}</button>
     </div>
@@ -304,6 +304,10 @@ $("rights").oninput = e => {             // カード・点数・理由: 中身�
   if (k == null || !f || f === "del") return;
   const r = rightsOf(answers[S[at].id])[k];
   r[f] = f === "card" ? (e.target.value || null) : f === "score" ? (e.target.value === "" ? null : Math.max(0, Math.min(100, +e.target.value))) : e.target.value;
+  if (f === "card") {                    // 「何も出さない」には場所が無い: 入っていた場所を消して、行を描き直す
+    if (r.card === "none") r.tile = null;
+    cur = k; rightRows();
+  }
   save();
 };
 $("rights").onclick = e => {
@@ -351,8 +355,10 @@ $("board").onpointerup = e => {
   if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 12) { down = null; return; }
   down = null;
   const t = fromEvent(e);
+  const target = rightsOf(answers[S[at].id] || (answers[S[at].id] = {}))[cur];
+  if (target.card === "none") { rightRows("「何も出さない」に場所はありません"); return; }
   if (!t) { rightRows("場所: アリーナの外です"); return; }
-  rightsOf(answers[S[at].id] || (answers[S[at].id] = {}))[cur].tile = t;
+  target.tile = t;
   rightRows(); save();
 };
 $("copy").onclick = () => {
