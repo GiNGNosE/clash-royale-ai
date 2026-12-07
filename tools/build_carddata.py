@@ -255,9 +255,12 @@ def main():
     tower = buildings["PrincessTower"]
     hit = projs[tower["projectile"]]["damage_per_level"][KING_LEVEL - 1]
     path = Path(__file__).parent.parent / "crbot" / "towerdata.json"
-    path.write_text(json.dumps({"level": KING_LEVEL, "princess_damage": hit, "princess_hit_speed": tower["hit_speed"] / 1000,
-                                "princess_dps": round(hit / (tower["hit_speed"] / 1000), 1),
-                                "princess_range": tower["range"] / 1000}, indent=2) + "\n")
+    kept = json.loads(path.read_text()).get("tower_troops") if path.exists() else None      # 手で登録したタワーユニットの性能 (ブラスターなど) は残す
+    out = {"level": KING_LEVEL, "princess_damage": hit, "princess_hit_speed": tower["hit_speed"] / 1000,
+           "princess_dps": round(hit / (tower["hit_speed"] / 1000), 1), "princess_range": tower["range"] / 1000}
+    if kept:
+        out["tower_troops"] = kept
+    path.write_text(json.dumps(out, indent=2, ensure_ascii=False) + "\n")
     print(f"wrote {path}")
 
 

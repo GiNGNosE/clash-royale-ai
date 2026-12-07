@@ -50,9 +50,11 @@ class MatchLog:
         self._last = dict(towers)
         self._write("state", elixir=elixir, hand=hand, towers=towers, units=units or [], **extra)
 
-    def decision(self, chosen, candidates):
-        """採用した案と、そのとき出ていた全案 (tactics.Proposal) を記録する。"""
-        self._write("decision", tactic=chosen.tactic, reason=chosen.reason,
+    def decision(self, chosen, candidates, elixir=None, since_tick=None):
+        """採用した案と、そのとき出ていた全案 (tactics.Proposal) を記録する。
+        elixir: そのとき読んだエリクサー。since_tick: その目盛りに上がってからの秒数 (上がる瞬間を見ていなければ None)。"""
+        self._write("decision", tactic=chosen.tactic, reason=chosen.reason, elixir=elixir,
+                    since_tick=None if since_tick is None else round(since_tick, 3),
                     plays=[[name, list(tile)] for _, name, tile in chosen.plays],
                     candidates=[{"tactic": p.tactic, "score": round(p.score, 3), "reason": p.reason}
                                 for p in candidates])

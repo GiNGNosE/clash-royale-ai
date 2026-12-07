@@ -414,7 +414,7 @@ def run(cap, ctl, log=print, match_log=None):
         tactics.commit(ctx, choice)
         log(f"{now - start:5.1f}s  [{choice.tactic}] {choice.reason}")
         if match_log:
-            match_log.decision(choice, candidates)
+            match_log.decision(choice, candidates, elixir=elixir, since_tick=None if tick_since is None else now - tick_since)
         for i, (slot, name, (col, row)) in enumerate(choice.plays):
             before = read_elixir(cap.frame) or elixir
             if selected == (slot, name):

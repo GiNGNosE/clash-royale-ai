@@ -3,5 +3,38 @@
   "princess_damage": 106,
   "princess_hit_speed": 0.8,
   "princess_dps": 132.5,
-  "princess_range": 7.5
+  "princess_range": 7.5,
+  "tower_troops": {
+    "_about": "タワーユニットごとの性能 (レベル 11 の値)。まだ記録だけで、bot の計算には使っていない (相手のタワーはどれもプリンセスとして計算している)。出どころは攻略サイト (2025-09-01 の調整まで載っている)。ゲーム内のカード説明で確かめ直すこと",
+    "princess": {
+      "name": "タワープリンセス",
+      "hp_lv11": 3052,
+      "dps_lv11": 136,
+      "hit_speed": 0.8,
+      "range": 7.5,
+      "targets": "air+ground",
+      "checked": "hp はゲーム画面で確認 (自分のタワー)。ほかは攻略サイトと公開データ"
+    },
+    "blaster": {
+      "name": "ブラスター",
+      "name_en": "Cannoneer",
+      "hp_lv11": 2616,
+      "damage_lv11": 320,
+      "dps_lv11": 145,
+      "hit_speed": 2.2,
+      "first_hit": 0.8,
+      "range": 7.5,
+      "targets": "air+ground",
+      "trait": "1 発が重く、撃つ間隔が長い。体力の多いユニットを早く倒せるが、数の多い小型ユニットを倒すのは遅い。タワーの体力はプリンセスより約 15% 少ない",
+      "checked": "攻略サイトの値 (wikiwiki.jp/c-r、clashroyale.last-dragon.work、2025-09-01 の調整後)。レベル別の表は見つからず",
+      "seen": [
+        {
+          "match": "20261207-204718",
+          "level_badge": 7,
+          "hp": 1872,
+          "note": "レベル 11 の 2616 から数えた見込み (約 1799) と合わない。その後に調整が入ったか、レベルの読みが違う可能性"
+        }
+      ]
+    }
+  }
 }
