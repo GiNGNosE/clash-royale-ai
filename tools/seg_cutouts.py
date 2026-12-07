@@ -151,8 +151,148 @@ def cut(match):
     return n
 
 
-def sheet(per=14, size=64):
-    kinds = sorted(p for p in OUT.iterdir() if p.is_dir())
+REC = Path("seg/rec")
+REC_OUT = Path("seg/cutouts_rec")
+SINGLE_R = 2.4               # 1 体で出るカードを追う窓の半分の大きさ (マス)
+TRACK_FROM = 0.9             # 出してからこの秒数で追い始める (速いユニットは、保存を始める頃にはもう動いている)
+DEPLOY_SKIP = 2.6          # 出してからこの秒数までは使わない (出現の時計の表示が出ている)
+GROUP_R = 3.2              # 追っている一団の中心から、このマス数以内のかたまりを、その一団のものとする
+MULTI = {"bats": ("bat", 40, 900), "goblin_gang": ("gang_goblin", 60, 1500)}     # 何体かで出るカード: (切り抜きの名前, 1 体の画素数の下限, 上限)
+SINGLE_MIN = 250           # 1 体で出るカードの、かたまりの画素数の下限 (それより小さいのは、召喚されたスケルトンなど)
+
+
+def components(mask, min_area):
+    """つながったかたまりを全部取る: [(画素数, かたまりの mask), ...]。"""
+    left, out = mask.copy(), []
+    while left.any():
+        ys, xs = np.nonzero(left)
+        b = blob(left, (ys[0], xs[0]))
+        left &= ~b
+        if b.sum() >= min_area:
+            out.append((int(b.sum()), b))
+    return out
+
+
+def rec_background():
+    """録画ぜんぶから、訓練のアリーナの背景を作る (どの場所も、たいていの画面では何もいない)。"""
+    path = REC_OUT.parent / "bg_training.png"
+    if path.exists():
+        return np.asarray(Image.open(path).convert("RGB"), dtype=np.int16)
+    files = sorted(glob.glob(str(REC / "*/*/*.jpg")))
+    step = max(len(files) // 160, 1)
+    bg = np.median(np.stack([np.asarray(Image.open(f).convert("RGB"), dtype=np.int16) for f in files[::step]]), axis=0).astype(np.int16)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(bg.astype(np.uint8)).save(path)
+    return bg
+
+
+# タワーのまわり (列 0, 行 0, 列 1, 行 1)。体力の表示・王冠・大砲の動きが背景と違って見えるので、切り抜きには使わない
+TOWER_ZONES = [(5.5, 25.5, 12.5, 32.5), (1.0, 21.5, 6.0, 27.5), (12.0, 21.5, 17.0, 27.5),
+               (5.5, -1.0, 12.5, 6.5), (1.0, 3.5, 6.0, 10.5), (12.0, 3.5, 17.0, 10.5)]
+
+
+def zone_mask(shape):
+    m = np.zeros(shape[:2], bool)
+    for c0, r0, c1, r1 in TOWER_ZONES:
+        (x0, y0), (x1, y1) = to_px((c0, r0)), to_px((c1, r1))
+        m[max(int(y0), 0):max(int(y1), 0), max(int(x0), 0):max(int(x1), 0)] = True
+    return m
+
+
+def cut_rec(every=1, multi=False):
+    """録画 (tools/seg_record.py) から切り抜く。出したカードと場所が分かっているので、出した場所から動き出すかたまりを追う。
+    1 体で出るカードは、追っている位置にいちばん近いかたまり 1 つ。何体かで出るカードは、大きさの合うかたまりを 1 体ずつ。
+    窓の端にかかるかたまり (ほかの物とつながっている) と、タワーのまわりは使わない。大きさが急に変わったコマも捨てる。"""
+    bg = rec_background()
+    y0, y1 = round(ARENA_Y[0] * SCALE), round(ARENA_Y[1] * SCALE)
+    tw, th = TILE_W * SCALE, TILE_H * SCALE
+    zones = zone_mask(bg.shape)
+    total = {}
+    for folder in sorted(REC.glob("*/*")):
+        meta = json.loads((folder / "meta.json").read_text())
+        card = meta["card"]
+        if card in MULTI and not multi:
+            continue                              # 何体かで出るカードは、まだきれいに切り抜けない (エフェクトや細かいかたまりが混ざる)
+        name, lo, hi = MULTI.get(card, (card, SINGLE_MIN, 99999))
+        radius = GROUP_R if card in MULTI else SINGLE_R
+        cx, cy = to_px((meta["tile"][0] + 0.5, meta["tile"][1] + 0.5))
+        centre, sizes = (cy - th, cx), []
+        for f in sorted(folder.glob("*.jpg"))[::every]:
+            t = float(f.stem)
+            if t < TRACK_FROM:
+                continue
+            frame = np.asarray(Image.open(f).convert("RGB"), dtype=np.int16)
+            ya, yb = max(int(centre[0] - radius * th), y0), min(int(centre[0] + radius * th), y1)
+            xa, xb = max(int(centre[1] - radius * tw), 0), min(int(centre[1] + radius * tw), frame.shape[1])
+            if yb - ya < 20 or xb - xa < 20:
+                break
+            fg = foreground(frame[ya:yb, xa:xb], bg[ya:yb, xa:xb])
+            comps = [(a, b) for a, b in components(fg, lo) if a <= hi]
+            if card not in MULTI:                 # いちばん近いかたまり
+                def dist(c):
+                    yy, xx = np.nonzero(c[1])
+                    return (ya + yy.mean() - centre[0]) ** 2 + (xa + xx.mean() - centre[1]) ** 2
+                comps = sorted(comps, key=dist)[:1]
+            if not comps:
+                continue
+            ys = np.concatenate([np.nonzero(b)[0] for _, b in comps])
+            xs = np.concatenate([np.nonzero(b)[1] for _, b in comps])
+            centre = (ya + ys.mean(), xa + xs.mean())          # 追う位置は、使えないコマでも更新する
+            if t < DEPLOY_SKIP:
+                continue                              # 出現の時計が出ている間は、追うだけで、切り抜きは保存しない
+            out = REC_OUT / f"own_{name}"
+            out.mkdir(parents=True, exist_ok=True)
+            for k, (a, b) in enumerate(comps):
+                if b[0].any() or b[-1].any() or b[:, 0].any() or b[:, -1].any():
+                    continue                          # 窓の端にかかる: ほかの物とつながっている
+                if (b & zones[ya:yb, xa:xb]).any():
+                    continue                          # タワーのまわり
+                if card not in MULTI:
+                    sizes.append(a)
+                    if len(sizes) >= 4 and not 0.6 < a / float(np.median(sizes)) < 1.6:
+                        continue                      # 大きさが急に変わった: エフェクトや別の物が混ざっている
+                b = fill(b)
+                yy, xx = np.nonzero(b)
+                box = (xx.min(), yy.min(), xx.max() + 1, yy.max() + 1)
+                rgba = np.dstack([frame[ya:yb, xa:xb].astype(np.uint8), (b * 255).astype(np.uint8)])[box[1]:box[3], box[0]:box[2]]
+                Image.fromarray(rgba).save(out / f"{folder.parent.name}_{folder.name}_{t:06.3f}_{k}.png")
+                total[name] = total.get(name, 0) + 1
+    print(total)
+    prune()
+
+
+def _hist(path):
+    """切り抜きの色の分布 (透明でない画素の、赤緑青を 4 段ずつに分けた 64 個の割合)。"""
+    a = np.asarray(Image.open(path))
+    px = a[..., :3][a[..., 3] > 0] // 64
+    h = np.bincount(px[:, 0] * 16 + px[:, 1] * 4 + px[:, 2], minlength=64).astype(np.float32)
+    return h / max(h.sum(), 1.0), int((a[..., 3] > 0).sum())
+
+
+def prune(sim_min=0.75, size=(0.6, 1.6)):
+    """種類ごとに、ほかと色の分布や大きさがかけ離れた切り抜きを外す (出現の時計、画面の文字、エフェクト、別の物)。
+    種類の代表は、色の分布の中央値と、画素数の中央値。外したものは _rejected/ に移す (消さない)。"""
+    for folder in sorted(p for p in REC_OUT.iterdir() if p.is_dir() and not p.name.startswith("_")):
+        files = sorted(folder.glob("*.png"))
+        if len(files) < 8:
+            continue
+        hs = [_hist(f) for f in files]
+        ref = np.median(np.stack([h for h, _ in hs]), axis=0)
+        area = float(np.median([a for _, a in hs]))
+        bad = REC_OUT / "_rejected" / folder.name
+        n = 0
+        for f, (h, a) in zip(files, hs):
+            sim = float(h @ ref / (np.linalg.norm(h) * np.linalg.norm(ref) + 1e-9))
+            if sim < sim_min or not size[0] < a / area < size[1]:
+                bad.mkdir(parents=True, exist_ok=True)
+                f.rename(bad / f.name)
+                n += 1
+        print(f"{folder.name}: {len(files)} 個のうち {n} 個を外した")
+
+
+def sheet(per=14, size=64, root=None):
+    root = root or OUT
+    kinds = sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith("_"))
     W = Image.new("RGB", (120 + per * size, len(kinds) * size), (40, 44, 52))
     from PIL import ImageDraw
     d = ImageDraw.Draw(W)
@@ -163,13 +303,16 @@ def sheet(per=14, size=64):
             im = Image.open(f)
             im.thumbnail((size - 4, size - 4))
             W.paste(im, (120 + c * size + 2, r * size + 2), im)
-    W.save(OUT.parent / "sheet.png")
+    W.save(root.parent / f"sheet_{root.name}.png")
     print({p.name: len(list(p.glob("*.png"))) for p in kinds})
 
 
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "sheet":
-        sheet()
+        sheet(root=Path(sys.argv[2]) if len(sys.argv) > 2 else None)
+    elif len(sys.argv) > 1 and sys.argv[1] == "rec":
+        cut_rec()
+        sheet(size=72, per=18, root=REC_OUT)
     elif len(sys.argv) > 1:
         for m in sys.argv[1:]:
             print(m, cut(m), "個", flush=True)

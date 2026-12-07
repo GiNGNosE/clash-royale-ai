@@ -24,6 +24,7 @@ from crbot.units import find_units
 
 OUT = Path("seg/rec")
 REC = 9.0                  # 1 回の録画の長さ (秒)
+FAR = 10                   # 出す場所から、いちばん近い相手のユニットまでの距離の下限 (列の差 + 行の差、マス)
 EVERY = 2                  # 届いた画面の何枚に 1 枚を保存するか (30 枚/秒 → 15 枚/秒)
 MATCH_SEC = 165.0          # 1 試合で録画を続ける時間
 CARDS = json.loads(Path("crbot/carddata.json").read_text())
@@ -81,12 +82,16 @@ def match(cap, ctl):
         hand = read_hand(cap.frame)
         ready = [(have.get(c, 0), CARDS[c]["cost"], i, c) for i, (c, ok) in enumerate(hand)
                  if c in CARDS and CARDS[c]["type"] != "spell" and CARDS[c]["cost"] <= elixir]
-        quiet = not any(u["side"] == "enemy" for u in find_units(cap.full_frame(), classify=False))
-        if ready and quiet:
+        foes = [u["pos"] for u in find_units(cap.full_frame(), classify=False) if u["side"] == "enemy"]
+        tile = None
+        if ready:
             _, _, slot, card = min(ready)        # 録画のいちばん少ないカードから
-            tile = TILES[have.get(card, 0) % len(TILES)]
-            if CARDS[card]["type"] == "building":
-                tile = [(8, 21), (9, 21), (5, 22), (12, 22)][have.get(card, 0) % 4]
+            spots = [(8, 21), (9, 21), (5, 22), (12, 22)] if CARDS[card]["type"] == "building" else TILES
+            # 相手のユニットから FAR マス以上離れた場所だけ使う (場のどこかに相手がいても、遠ければ録画する)。順番は録画の数で回す
+            k = have.get(card, 0)
+            order = spots[k % len(spots):] + spots[:k % len(spots)]
+            tile = next((t for t in order if all(abs(t[0] - f[0]) + abs(t[1] - f[1]) >= FAR for f in foes)), None)
+        if tile:
             frames = record(cap, ctl, OUT / name / f"{n:02d}_{card}", slot, card, tile)
             have[card] = have.get(card, 0) + 1
             n += 1
