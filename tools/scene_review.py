@@ -212,10 +212,20 @@ def scenes_of(match):
 
 
 def start_of(match):
-    """試合が始まった瞬間の手札 (4 枚とも読めた最初の状態) と、そのときの画面。「待ちに向いた手札か」だけを採点するケース用。"""
+    """試合が始まった瞬間の手札 (4 枚とも読めて、次の記録でも変わらなかった最初の状態) と、そのときの画面。「待ちに向いた手札か」だけを採点するケース用。"""
     rows = _rows(match)
     for i, r in enumerate(rows):
         if r["type"] == "state" and all(name for name, _ in r["hand"]):
+            # 配られる途中は、滑ってくるカードが隣のスロットの位置を通るので、一瞬だけ別のカードに読める
+            # (例: ホグライダーが 2 枚)。次の記録でも同じ 4 枚だったときだけ、開幕の手札として使う
+            later = next((x for x in rows[i + 1:] if x["type"] in ("state", "action")), None)
+            names = [n for n, _ in r["hand"]]
+            same = later is not None and later["type"] == "state" and [n for n, _ in later["hand"]] == names
+            played = later is not None and later["type"] == "action" and later.get("ok") and names[later["slot"]] == later.get("card")   # すぐ出して、そのとおり出た: 読みは合っていた
+            if not same and not played:
+                if later is not None and later["type"] == "action":
+                    return None                  # 手札が落ち着く前にもう何か出している: 開幕の手札としては使わない
+                continue
             if r["t"] > START_WITHIN:
                 return None                      # 始まってしばらく手札が読めなかった試合は使わない (もう何か出したあとかもしれない)
             frames = sorted((float(Path(f).stem), f) for f in glob.glob(f"_frames/{match}/*.jpg"))
