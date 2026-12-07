@@ -99,9 +99,19 @@ LEAK_ELIXIR = 10
 LEAK_MIN = 1.0                # 「あふれて損をする」とみなす、相手より多くあふれる量の下限 (自分のエリクサーは 1 刻みでしか読めないので、それ未満の差は区別できない)
 
 
+WAIT_UNTIL_SEC = 116.0        # 「相手もあふれているなら待つ」を使うのは、試合開始からこの秒数まで (残り 1 分 4 秒まで)。ユーザーの指示 (2026-12-08):
+                              # それ以降は、こちらが出して相手が応じる頃に 2 倍タイムに入るので、待たずに出す。出さないまま止まる不具合への歯止めでもある
+
+
+def leak_free(ctx):
+    """待つとあふれて損になるエリクサー。試合開始から WAIT_UNTIL_SEC までは、相手との差で数える (相手も同じだけ
+    あふれていれば損ではない)。それ以降は、自分があふれるぶんをそのまま損とする。"""
+    return threat.leak(ctx.elixir, ctx.enemy_elixir if ctx.match_time < WAIT_UNTIL_SEC else None)
+
+
 def leaking(ctx):
-    """満タンで、待つと相手より多くあふれるか。相手も同じだけあふれているなら (お互い出していない序盤など)、待っても損ではない。"""
-    return ctx.elixir >= LEAK_ELIXIR and threat.leak(ctx.elixir, ctx.enemy_elixir) >= LEAK_MIN
+    """満タンで、待つと損になるか。序盤 (WAIT_UNTIL_SEC まで) は、相手も同じだけあふれているなら待っても損ではない。"""
+    return ctx.elixir >= LEAK_ELIXIR and leak_free(ctx) >= LEAK_MIN
 DEFEND_COOLDOWN = 1.5         # 同じレーンに守りを出してから、次を出すまでの秒数 (出した結果が画面に出るのを待つ)
 
 # 敵ユニットの種類ごとの値 (enemydata.json、tools/build_carddata.py が公開データから作る)。
@@ -399,7 +409,7 @@ def attack_gain(ctx, plays):
                 gain, after, follow = plan_gain, planned, follow + extra
         total += gain
         main = after if main is None or after["value"] > main["value"] else main
-    free = threat.leak(ctx.elixir, ctx.enemy_elixir)
+    free = leak_free(ctx)
     out = dict(main, gain=round(total - max(0.0, cost - free), 2), follow=follow)
     out["note"] = (f"脅威の見積もり: 得 {out['gain']:+.1f} (相手のエリクサー {main['elixir']:.0f} の想定で、相手が "
                    f"{GUARD_NAMES[main['guard']]}{'に ' + str(main['spend']) + ' 使う' if main['spend'] else ''}と、"
