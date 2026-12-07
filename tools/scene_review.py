@@ -22,6 +22,7 @@ from PIL import Image
 
 from crbot.controller import ARENA_LEFT, COLS, RIVER_Y, ROWS, TILE_H, TILE_W
 
+CARD_DATA = json.loads(Path("crbot/carddata.json").read_text())
 OUT = Path("sim_view/scenes")
 ANSWERS = Path("feedback/scene_answers.json")
 PER_MATCH = 6              # 1 試合から切り出す場面の数 (試合の始めから終わりまで、等間隔に)
@@ -32,7 +33,7 @@ FRAME_BEFORE = 1.5         # 決めた時刻より、この秒数まで前の画
 MATCH_SEC = 180.0
 
 
-# 理由の選択肢 (名前, 画面に出す言葉[, 説明[, 選ぶと入る場所の一覧]])。説明は、その言葉だけで通じる用語に付ける (画面では、選択肢に重ねると出る)。
+# 理由の選択肢 (名前, 画面に出す言葉[, 説明])。説明は、その言葉だけで通じる用語に付ける (画面では、選択肢に重ねると出る)。
 # 1 つ 1 つが「どのカード・どの場面でも計算できる量」に対応する (右の説明)。採点が貯まったら、
 # 選択肢ごとに場面を集めて、その量の重みを合わせる。選択肢は、ユーザーが足すと言ったものだけを 1 つずつ足す
 # (2026-12-07 の指示。こちらの案で増やさない)。それ以外の理由は補足の文に書いてもらう
@@ -40,11 +41,21 @@ GOOD = [   # なぜその手が良いか
     # ケツ展開 (ユーザーの用語、2026-12-07): エリクサーが 10 に貯まる頃に、自陣のいちばん後ろ (キングタワーの後ろ) から出して、
     # 相手の様子をうかがう。歩いている間にエリクサーが貯まり直すので溢れず、相手が先に動けばそれを見てから次の手を選べる。
     # 対応する量: 戦う場所に着くまでの時間 × エリクサーの貯まる速さ (溢れずに済むぶん)、相手が先に手を見せること
-    ("back_deploy", "ケツ展開", "エリクサーが 10 に貯まる頃に後ろから出して、相手の様子をうかがう。歩く間にエリクサーが貯まり直し、相手の出方を見てから次を選べる",
-     [[8, 31], [9, 31]]),
+    ("back_deploy", "ケツ展開", "エリクサーが 10 に貯まる頃に後ろから出して、相手の様子をうかがう。歩く間にエリクサーが貯まり直し、相手の出方を見てから次を選べる"),
     # 待ち (ユーザーの用語、2026-12-07): 何も出さないのが正解。画面の「何も出さない」という選択肢の代わりに、このラベルで表す
-    ("wait", "待ち", "何も出さずに待つ"),       # このラベルを選ぶと、その手に入る場所 (片側だけにしたいときは、画面で要らない場所を消す)
+    ("wait", "待ち", "何も出さずに待つ"),
 ]
+# ラベルから推測して入れる場所。ラベルを選ぶと「どのユニットで?」を手札から聞き (建物と呪文は選べない)、ユニットの性質で場所を決める。
+# 入った場所は画面で 1 つずつ消せる (片側だけにしたいとき)
+# ケツ展開 (ユーザーの指示、2026-12-07): 建物だけを狙うユニット (ジャイアントなど) はマップの端、守りにも使えるユニット
+# (ネクロマンサーなど) はキングタワーの後ろ。端にする理由は、ユーザーの見立てでは「キングタワーの後ろからだと、より釣られやすい」。
+# 模擬戦で測った川までの時間 (レベル 9): ジャイアントは後ろ 20.6 秒・端 18.0 秒、ネクロマンサーは 14.1・12.7、ベビードラゴンは 10.2・9.5。
+# 後ろのほうが遅い (貯まるエリクサーは多い)。この数字は bot の模擬戦のもので、実機ではまだ測っていない
+PLACES = {
+    "back_deploy": {"default": [[8, 31], [9, 31]], "buildings_only": [[0, 30], [17, 30]],
+                    "why": {"default": "守りにも使えるユニット → キングタワーの後ろ", "buildings_only": "建物だけを狙うユニット → マップの端"}},
+}
+
 # ラベルを選んだときに、その下で選べる理由 (いくつでも)。ユーザーが挙げたものだけを入れる
 SUB = {
     "wait": [("late_game", "2・3 倍タイムで有利なデッキ"),      # 終盤のほうが強いデッキなので、いまは使わずに持ち越す
@@ -116,7 +127,9 @@ def build(matches):
             if before and before.get("bot") == s["plays"]:
                 s["before"] = {k: before.get(k) for k in ("score", "bad_tags", "bad", "rights")}
             scenes.append(s)
-    data = {"scenes": scenes, "names": {k: v[1] for k, v in NAMES.items()}, "labels": {"good": GOOD, "bad": BAD, "no_play": NO_PLAY, "sub": SUB},
+    cards = {name: {"type": CARD_DATA[name]["type"], "bonly": bool(CARD_DATA[name].get("buildings_only"))}
+             for s in scenes for name, _ in s["hand"] if name in CARD_DATA}
+    data = {"cards": cards, "scenes": scenes, "names": {k: v[1] for k, v in NAMES.items()}, "labels": {"good": GOOD, "bad": BAD, "no_play": NO_PLAY, "sub": SUB, "places": PLACES},
             "geo": {"left": ARENA_LEFT, "tile_w": TILE_W, "river_y": RIVER_Y, "tile_h": TILE_H, "cols": COLS, "rows": ROWS,
                     "crop_y": CROP_Y[0], "scale": SCALE}}
     page = (Path(__file__).parent / "scene_review.html").read_text()

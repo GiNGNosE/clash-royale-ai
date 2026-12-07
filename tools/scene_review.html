@@ -181,6 +181,18 @@ const filled = r => r.card || (r.tiles && r.tiles.length);
 const sameTile = (a, b) => a[0] === b[0] && a[1] === b[1];
 function addTile(r, t) { if (!r.tiles.some(o => sameTile(o, t))) r.tiles.push(t); }
 const SUB = DATA.labels.sub || {};                        // ラベルを選んだときに、その下で選べる理由 {ラベル: [[名前, 言葉], ...]}
+const PLACES = DATA.labels.places || {}, CARDS = DATA.cards || {};   // ラベルから推測する場所と、カードの性質 (種類、建物だけを狙うか)
+const placeKind = card => CARDS[card] && CARDS[card].type === "troop" ? (CARDS[card].bonly ? "buildings_only" : "default") : null;
+function applyPlaces(r) {                // 付いているラベルとカードから、場所を推測して入れ直す (ユニット以外のカードなら何もしない)
+  for (const t of r.tags || []) {
+    const kind = PLACES[t] && placeKind(r.card);
+    if (kind) r.tiles = PLACES[t][kind].map(x => x.slice());
+  }
+}
+const pickRows = r => (r.tags || []).filter(t => PLACES[t]).map(t => {
+  const cards = S[at].hand.map(h => h[0]).filter(c => placeKind(c)), kind = placeKind(r.card);
+  return `<div class="tags sub"><span>どのユニットで?</span>${cards.map(c => `<button type="button" class="tg${r.card === c ? " on" : ""}" data-f="pick" data-card="${esc(c)}" aria-pressed="${r.card === c}">${esc(name(c))}</button>`).join("") || "<span>手札に出せるユニットがありません</span>"}${kind ? `<span>${esc(PLACES[t].why[kind])}</span>` : ""}</div>`;
+}).join("");
 const subRows = r => (r.tags || []).filter(t => SUB[t]).map(t => `<div class="tags sub"><span>${esc((GOOD.find(l => l[0] === t) || [0, t])[1])}の理由</span>${tagButtons(SUB[t], r.subs, "sub")}</div>`).join("");
 const NO_PLAY = DATA.labels.no_play || [];               // 選ぶと「何も出さない」を意味するラベル
 const GOOD = DATA.labels.good, BAD = DATA.labels.bad;     // 理由の選択肢 [[名前, 画面に出す言葉, 説明 (あれば)], ...]
@@ -297,7 +309,7 @@ function rightRows(note) {               // 「正解の手」の行を描き直
       <button type="button" class="del" data-f="del">${list.length > 1 ? "この手を消す" : "空にする"}</button>
     </div>
     <div class="tags" aria-label="なぜこの手が良いか">${tagButtons(GOOD, r.tags, "tag")}</div>
-    ${subRows(r)}
+    ${pickRows(r)}${subRows(r)}
     <textarea data-f="why" id="rwhy${k}" aria-label="なぜこの手が良いか (補足)" placeholder="なぜこの手が良いか (ラベルで足りるなら空でよい)">${esc(r.why || "")}</textarea>
   </div>`).join("");
 }
@@ -324,6 +336,7 @@ $("rights").oninput = e => {             // カード・点数・理由: 中身�
   r[f] = f === "card" ? (e.target.value || null) : f === "score" ? (e.target.value === "" ? null : Math.max(0, Math.min(100, +e.target.value))) : e.target.value;
   if (f === "card") {                    // 「何も出さない」には場所が無い: 入っていた場所を消して、行を描き直す
     if (r.card === "none") r.tiles = [];
+    applyPlaces(r);                      // ラベルが付いていれば、選び直したカードに合わせて場所を入れ直す
     cur = k; rightRows();
   }
   save();
@@ -332,7 +345,12 @@ $("rights").onclick = e => {
   const k = rowOf(e);
   if (k == null) return;
   const list = rightsOf(answers[S[at].id]);
-  if (e.target.dataset.f === "sub") {    // ラベルの下の理由: 押すたびに付け外し
+  if (e.target.dataset.f === "pick") {   // 「どのユニットで?」: カードを決めて、場所を推測して入れる
+    const r = list[k];
+    r.card = e.target.dataset.card;
+    applyPlaces(r);
+    cur = k; rightRows(); save();
+  } else if (e.target.dataset.f === "sub") {    // ラベルの下の理由: 押すたびに付け外し
     const r = list[k]; r.subs = r.subs || [];
     const on = toggle(r.subs, e.target.dataset.tag);
     e.target.classList.toggle("on", on); e.target.setAttribute("aria-pressed", on);
@@ -354,13 +372,8 @@ $("rights").onclick = e => {
       r.subs = [];
       r.card = null;
     }
-    const tiles = on && r.card !== "none" ? (GOOD.find(l => l[0] === e.target.dataset.tag) || [])[3] : null;
-    if (tiles && tiles.length) {         // 場所の決まっているラベル: その場所を、この手の場所に足す (要らない場所は 1 つずつ消せる)
-      for (const t of tiles) addTile(r, t);
-      cur = k; rightRows();
-    } else {
-      cur = k; rightRows();
-    }
+    if (on) applyPlaces(r);              // 場所を推測できるラベル: カードが決まっていれば、その性質から場所を入れる
+    cur = k; rightRows();
     save();
   } else if (e.target.dataset.f === "untile") {
     list[k].tiles.splice(+e.target.dataset.i, 1);
