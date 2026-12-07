@@ -365,7 +365,36 @@ def start_of(match):
     return None
 
 
-def _picture(s, name):
+AROUND_BEFORE, AROUND_AFTER = 4.5, 3.5      # 基準の画面の前後、この秒数ぶんの画面も見られるようにする (保存してある画面は 1 秒に 1 枚ほど)
+
+
+def _around(s, name, frame):
+    """基準の画面の前後の画面を、ページ用に置く。エフェクトでユニットが隠れた 1 枚だけでは、何がいるか判定できないことがある
+    (ユーザーの指摘、2026-12-08)。基準の絵はそのままで、前後へ送って確かめられるようにする。
+    s["around"] = [[基準からの秒, 絵のパス], ...] (時刻順。基準そのものも 0 秒として入る)。
+    切り出した絵は feedback/scene_pics/around/ にも保管し、対戦の画面が消えたあとも使う。"""
+    store = PICS / "around"
+    key = s["id"].replace(":", "_").replace("@", "_")
+    if frame:
+        store.mkdir(parents=True, exist_ok=True)
+        t0 = float(Path(frame).stem)
+        for f in glob.glob(str(Path(frame).parent / "*.jpg")):
+            dt = float(Path(f).stem) - t0
+            kept = store / f"{key}_{round(dt):+d}.jpg"
+            if f == frame or not -AROUND_BEFORE <= dt <= AROUND_AFTER or kept.exists():
+                continue
+            im = Image.open(f).convert("RGB").crop((0, CROP_Y[0], 1080, CROP_Y[1]))
+            im.resize((int(im.width * SCALE), int(im.height * SCALE))).save(kept, quality=72)
+    out = [[0, s["img"]]]
+    for kept in store.glob(f"{key}_*.jpg") if store.is_dir() else []:
+        dt = int(kept.stem.rsplit("_", 1)[1])
+        path = f"img/{name}_{'m' if dt < 0 else 'p'}{abs(dt)}.jpg"
+        (OUT / path).write_bytes(kept.read_bytes())
+        out.append([dt, path])
+    s["around"] = sorted(out)
+
+
+def _picture(s, name, around=False):
     """場面の絵をページ用に置く。保管した絵があればそれを使い、無ければ対戦の画面から切り出して保管もする。"""
     frame, kept = s.pop("frame"), _pic(s["id"])
     if kept.exists():
@@ -378,6 +407,8 @@ def _picture(s, name):
     s["img"] = f"img/{name}.jpg"
     im.save(OUT / s["img"], quality=88)
     s["size"] = [im.width, im.height]
+    if around:
+        _around(s, name, frame)
 
 
 def build(matches):
@@ -394,7 +425,7 @@ def build(matches):
         found = scenes_of(m)
         step = max(len(found) / PER_MATCH, 1.0)
         for s in [found[int(k * step)] for k in range(min(PER_MATCH, len(found)))]:
-            _picture(s, f"{len(scenes):03d}")
+            _picture(s, f"{len(scenes):03d}", around=True)
             s["deck"], s["deck_avg"] = deck_of(m)
             s["rate"] = 1 if s["t"] < DOUBLE_SEC else 2 if s["t"] < TRIPLE_SEC else 3     # エリクサーの倍率
             s["left"] = max(MATCH_SEC - s["t"], 0.0)

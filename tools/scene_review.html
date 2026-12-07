@@ -44,6 +44,7 @@ button.primary { background: var(--ink); color: var(--bg); border-color: var(--i
 .board { position: relative; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--panel); cursor: crosshair; user-select: none; }
 .board img { display: block; width: 100%; height: auto; }
 .board img { -webkit-user-drag: none; pointer-events: none; }
+.board.off-base { outline: 3px solid var(--warn); outline-offset: -3px; }      /* 基準でない画面 (前後の画面) を見ている間 */
 .board svg { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: manipulation; }  /* タップは画像ではなくこの重ね絵が受ける (画像が受けると、少し動いただけで「画像のドラッグ」になりタップが消える) */
 .readout { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; font-size: 13px; color: var(--muted); margin-top: 6px; }
 .readout b { color: var(--ink); font: 13px var(--mono); }
@@ -119,6 +120,12 @@ textarea { resize: vertical; min-height: 52px; width: 100%; box-sizing: border-b
       <div class="board" id="board">
         <img id="shot" alt="この場面の実際の画面" draggable="false">
         <svg id="marks" preserveAspectRatio="none"></svg>
+      </div>
+      <div class="readout" id="aroundRow" hidden>
+        <label style="flex-direction:row;align-items:center;gap:8px;flex:1"><span>前後の画面</span>
+          <input type="range" id="around" min="0" max="0" step="1" style="flex:1" aria-label="基準の画面の前後へ送る"></label>
+        <b id="aroundAt">基準</b>
+        <button type="button" id="aroundBase">基準に戻す</button>
       </div>
       <div class="readout">
         <span class="key" style="color:var(--bot)"><i class="dot"></i>bot が出した場所</span>
@@ -509,11 +516,27 @@ function setMode(m) {
   show(0);
 }
 
+function aroundShow() {                  // スライダーの位置の画面を出す。基準でない画面を見ている間は、そのことが分かるようにする
+  const ar = S[at].around || [], x = ar[+$("around").value];
+  if (!x) return;
+  $("shot").src = x[1];
+  $("aroundAt").textContent = x[0] === 0 ? "基準の画面" : (x[0] < 0 ? `${-x[0]} 秒前` : `${x[0]} 秒後`);
+  $("board").classList.toggle("off-base", x[0] !== 0);
+  $("aroundBase").disabled = x[0] === 0;
+}
+$("around").oninput = aroundShow;
+$("aroundBase").onclick = () => { const ar = S[at].around || []; $("around").value = Math.max(0, ar.findIndex(x => x[0] === 0)); aroundShow(); };
 function show(i) {
   at = Math.max(0, Math.min(S.length - 1, i));
   if (!S.length) { chips(); return; }
   const s = S[at], a = answers[s.id] || {};
   $("shot").src = s.img;
+  // 前後の画面: 基準の絵 (採点の対象) はそのままで、スライダーで前後の画面へ送って、隠れたユニットなどを確かめられる
+  const ar = s.around || [];
+  $("aroundRow").hidden = ar.length < 2;
+  $("around").max = Math.max(0, ar.length - 1);
+  $("around").value = Math.max(0, ar.findIndex(x => x[0] === 0));
+  aroundShow();
   const tw = s.towers || {}, hp = k => tw[k] == null ? "–" : tw[k];
   $("facts").innerHTML = [
     ["時間", clock(s) + (s.rate > 1 ? "・" + s.rate + " 倍" : "")], ["自分のエリクサー", s.elixir], ["相手のエリクサー (見積もり)", s.enemy_elixir == null ? "–" : (+s.enemy_elixir).toFixed(1)],
