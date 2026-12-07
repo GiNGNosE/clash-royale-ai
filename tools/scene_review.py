@@ -239,7 +239,7 @@ def build(matches):
         st["rate"], st["left"], st["overtime"] = 1, MATCH_SEC - st["t"], False
         st["deck"], st["deck_avg"] = deck_of(m)
         if st["id"] in judged:
-            st["before"] = {"hand": judged[st["id"]].get("hand"), "hand_card": judged[st["id"]].get("card"), "hand_note": judged[st["id"]].get("note", "")}
+            st["before"] = {"hands": [dict(it) for it in judged[st["id"]].get("items", [])]}
         starts.append(st)
     cards = {name: {"type": CARD_DATA[name]["type"], "cost": CARD_DATA[name].get("cost"), "bonly": bool(CARD_DATA[name].get("buildings_only")),
                     "air": bool(CARD_DATA[name].get("flying") or CARD_DATA[name].get("jumps_river"))}     # 橋を通らずに川を渡れるか
@@ -283,8 +283,13 @@ def take(lines):
                 print(f"記録に無い開幕: {a['id']}")
                 continue
             deck, avg = deck_of(st["match"])
-            # hand: "wait" (待ち) / "cycle" (回す) / "play" (攻めのカードを出す)。card は、回す・出すカード (選んでいれば)
-            starts[a["id"]] = {"hand": a.get("hand"), "card": a.get("card"), "note": a.get("hand_note", ""), "cards": [h[0] for h in st["hand"]],
+            # items: 考えられる手の一覧 [{kind, card, score, note}]。kind は "wait" (待ち) / "cycle" (回す) / "play" (攻めのカードを出す)、
+            # card は回す・出すカード (選んでいれば)。hand は、いちばん点の高い手の kind (集計用)
+            items = a.get("items")
+            if items is None:                  # 前の形の行 (手が 1 つ)
+                items = [{"kind": a.get("hand"), "card": a.get("card"), "score": 100, "note": a.get("hand_note", "")}] if a.get("hand") else []
+            best = max(items, key=lambda it: it.get("score", 100), default=None)
+            starts[a["id"]] = {"hand": best["kind"] if best else None, "items": items, "cards": [h[0] for h in st["hand"]],
                                "next": st["next"], "deck": deck, "deck_avg_elixir": avg}
             n += 1
             continue
