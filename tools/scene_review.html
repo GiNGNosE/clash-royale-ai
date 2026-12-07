@@ -26,6 +26,8 @@ button { background: var(--panel); border: 1px solid var(--line); border-radius:
 button:hover { border-color: var(--muted); }
 button.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.modes { display: flex; gap: 6px; }
+.modes button.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .chip { min-width: 30px; text-align: center; padding: 2px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel);
   font: 12px var(--mono); cursor: pointer; }
@@ -107,6 +109,7 @@ textarea { resize: vertical; min-height: 52px; width: 100%; box-sizing: border-b
     <span class="count" id="count"></span>
     <div class="nav"><button id="prev" type="button">前の場面</button><button id="next" type="button" class="primary">次の場面</button></div>
   </div>
+  <div class="modes"><button type="button" id="modeScene">場面の採点</button><button type="button" id="modeStart">開幕の手札</button></div>
   <div class="chips" id="chips"></div>
 
   <div class="main">
@@ -131,7 +134,7 @@ textarea { resize: vertical; min-height: 52px; width: 100%; box-sizing: border-b
         <div class="hand" id="hand"></div>
         <p class="enemies" id="enemies"></p>
       </section>
-      <section>
+      <section id="secBot">
         <h2>BOT の答え</h2>
         <div class="answer" id="answer"></div>
         <div class="tag" id="tactic"></div>
@@ -140,22 +143,22 @@ textarea { resize: vertical; min-height: 52px; width: 100%; box-sizing: border-b
       <section>
         <h2>採点</h2>
         <form id="form" onsubmit="return false">
-          <label><span><b>点数</b> あなたの思う最善手を 100 点として</span>
+          <label id="partScore"><span><b>点数</b> あなたの思う最善手を 100 点として</span>
             <div class="scoreRow">
               <input type="range" id="scoreRange" min="0" max="100" step="5">
               <input type="number" id="score" min="0" max="100" step="1" placeholder="未採点">
               <button type="button" id="same">この手が最善 (100 点)</button>
             </div>
           </label>
-          <div class="field"><span><b>何が良くないか</b></span>
+          <div class="field" id="partBad"><span><b>何が良くないか</b></span>
             <div class="tags" id="badTags"></div>
             <textarea id="bad" aria-label="何が良くないか (補足)" placeholder="例: 相手のエリクサーが多いのに、橋の前に単体で出している"></textarea>
           </div>
-          <div class="field"><span><b>手札</b> いまの手札で、相手の攻めを受けられるか</span>
+          <div class="field" id="partHand"><span><b>手札</b> この手札は、出さずに待つのに向いているか</span>
             <div class="tags" id="handOk"></div>
             <textarea id="handNote" aria-label="手札についての補足" placeholder="例: 対空できるカードが無い / 呪文が多すぎる"></textarea>
           </div>
-          <div class="rights">
+          <div class="rights" id="partRights">
             <span class="rlabel"><b>候補手</b> 考えられる手を、いくつでも。それぞれに点数を付けます (最善手が 100)。ラベルを選ぶと場所まで入ります</span>
             <div id="rights"></div>
             <div><button type="button" id="addRight">候補手を足す</button></div>
@@ -175,13 +178,14 @@ textarea { resize: vertical; min-height: 52px; width: 100%; box-sizing: border-b
 
 <script>
 const DATA = /*DATA*/null;
-const S = DATA.scenes, G = DATA.geo, NAMES = DATA.names;
+const SCENES = DATA.scenes, STARTS = DATA.starts || [], G = DATA.geo, NAMES = DATA.names;
+let S = SCENES, mode = "scene";          // mode: "scene" = 試合の途中の場面を採点する / "start" = 開幕の手札が待ちに向いているかだけを採点する
 const $ = id => document.getElementById(id);
 const name = k => k === "none" ? "待ち" : (NAMES[k] || k);
 const KEY = "scene-review-draft";
 let answers = {}, at = 0, cur = 0;      // cur: 選択中の「正解の手」(タップした場所が入る先)
 try { answers = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { answers = {}; }
-for (const s of S) if (s.before && !answers[s.id]) answers[s.id] = Object.assign({}, s.before);
+for (const s of SCENES.concat(STARTS)) if (s.before && !answers[s.id]) answers[s.id] = Object.assign({}, s.before);
 function rightsOf(a) {                   // 正解の手の一覧。前の形 (正解 1 つ) の下書きは、ここで一覧の形に直す
   if (!a.rights) {
     a.rights = [{ card: a.card || null, tiles: a.tile ? [a.tile] : [], score: 100, why: a.why || "" }];
@@ -287,22 +291,35 @@ function chips() {
   let html = "", last = null;
   S.forEach((s, i) => {
     const a = answers[s.id], sc = a && a.score != null && a.score !== "" ? +a.score : null;
-    const cls = ["chip"]; if (i === at) cls.push("now"); else if (sc != null) cls.push(sc >= 80 ? "done" : sc >= 50 ? "mid" : "low");
-    if (last && last !== s.match) cls.push("gap"); last = s.match;
-    html += `<button type="button" class="${cls.join(" ")}" data-i="${i}" title="${esc(s.id)}${sc != null ? "・" + sc + " 点" : ""}">${i + 1}${sc != null ? `<small>${sc}点</small>` : ""}</button>`;
+    const cls = ["chip"];
+    let small = "";
+    if (mode === "start") {              // 開幕の手札: OK / NG を出す
+      if (i === at) cls.push("now"); else if (a && a.hand) cls.push(a.hand === "ok" ? "done" : "low");
+      small = a && a.hand ? `<small>${a.hand === "ok" ? "OK" : "NG"}</small>` : "";
+    } else {
+      if (i === at) cls.push("now"); else if (sc != null) cls.push(sc >= 80 ? "done" : sc >= 50 ? "mid" : "low");
+      if (last && last !== s.match) cls.push("gap"); last = s.match;
+      small = sc != null ? `<small>${sc}点</small>` : "";
+    }
+    html += `<button type="button" class="${cls.join(" ")}" data-i="${i}" title="${esc(s.id)}">${i + 1}${small}</button>`;
   });
   $("chips").innerHTML = html;
-  const done = S.filter(s => answers[s.id] && answers[s.id].score != null && answers[s.id].score !== "").length;
-  $("count").textContent = `場面 ${at + 1} / ${S.length}・採点済み ${done}`;
+  const done = mode === "start" ? S.filter(s => answers[s.id] && answers[s.id].hand).length
+    : S.filter(s => answers[s.id] && answers[s.id].score != null && answers[s.id].score !== "").length;
+  $("count").textContent = S.length ? `${mode === "start" ? "開幕" : "場面"} ${at + 1} / ${S.length}・採点済み ${done}` : "ケースがありません";
 }
 
 function lines() {
   const out = [];
-  for (const s of S) {
+  for (const s of STARTS) {             // 開幕の手札の採点
+    const a = answers[s.id];
+    if (a && a.hand) out.push("start:" + JSON.stringify({ id: s.id, hand: a.hand, hand_note: a.hand_note || "" }));
+  }
+  for (const s of SCENES) {
     const a = answers[s.id];
     if (!a || a.score == null || a.score === "") continue;
     const rights = (a.rights || []).filter(filled).map(r => ({ card: r.card || null, tiles: r.card === "none" ? [] : (r.tiles || []), score: r.score == null || r.score === "" ? 100 : +r.score, supports: (r.supports || []).filter(sp => sp.card).map(sp => ({ card: sp.card, tiles: sp.tiles || [] })), tags: r.tags || [], subs: r.subs || [], points: r.points || [], why: r.why || "" }));
-    out.push("scene:" + JSON.stringify({ id: s.id, score: +a.score, bad_tags: a.bad_tags || [], bad: a.bad || "", hand: a.hand || null, hand_note: a.hand_note || "", rights }));
+    out.push("scene:" + JSON.stringify({ id: s.id, score: +a.score, bad_tags: a.bad_tags || [], bad: a.bad || "", rights }));
   }
   $("lines").value = out.join("\n");
 }
@@ -312,15 +329,25 @@ function save() {
   chips(); lines(); drawMarks();
 }
 
+function setMode(m) {
+  mode = m; S = m === "start" ? STARTS : SCENES;
+  $("modeScene").classList.toggle("on", m === "scene"); $("modeStart").classList.toggle("on", m === "start");
+  for (const id of ["secBot", "partScore", "partBad", "partRights"]) $(id).hidden = m === "start";    // 開幕では、手札の採点だけを出す
+  $("partHand").hidden = m !== "start";
+  $("prev").textContent = m === "start" ? "前の開幕" : "前の場面"; $("next").textContent = m === "start" ? "次の開幕" : "次の場面";
+  show(0);
+}
+
 function show(i) {
   at = Math.max(0, Math.min(S.length - 1, i));
+  if (!S.length) { chips(); return; }
   const s = S[at], a = answers[s.id] || {};
   $("shot").src = s.img;
   const tw = s.towers || {}, hp = k => tw[k] == null ? "–" : tw[k];
   $("facts").innerHTML = [
     ["時間", clock(s) + (s.rate > 1 ? "・" + s.rate + " 倍" : "")], ["自分のエリクサー", s.elixir], ["相手のエリクサー (見積もり)", s.enemy_elixir == null ? "–" : (+s.enemy_elixir).toFixed(1)],
     ["相手のタワー 左 / 右", hp("enemy_left") + " / " + hp("enemy_right")], ["自分のタワー 左 / 右", hp("own_left") + " / " + hp("own_right")],
-  ].map(([k, v]) => `<div class="fact"><span>${k}</span><b>${esc(v)}</b></div>`).join("");
+  ].concat(s.deck_avg ? [["デッキの平均エリクサー", s.deck_avg]] : []).map(([k, v]) => `<div class="fact"><span>${k}</span><b>${esc(v)}</b></div>`).join("");
   $("hand").innerHTML = s.hand.map(([c, ok]) => `<span class="card${ok ? "" : " off"}">${c ? esc(name(c)) : "読めず"}${ok ? "" : " (エリクサー不足)"}</span>`).join("")
     + (s.next ? `<span class="card off">次: ${esc(name(s.next))}</span>` : "");
   const en = {}; for (const u of s.enemies) en[u.type] = (en[u.type] || 0) + 1;
@@ -549,5 +576,7 @@ document.addEventListener("keydown", e => {
   if (e.target.matches("textarea, input, select")) return;
   if (e.key === "ArrowRight") show(at + 1); else if (e.key === "ArrowLeft") show(at - 1);
 });
-show(0);
+$("modeScene").onclick = () => setMode("scene");
+$("modeStart").onclick = () => setMode("start");
+setMode("scene");
 </script>

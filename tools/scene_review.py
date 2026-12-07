@@ -25,6 +25,9 @@ from crbot.controller import ARENA_LEFT, COLS, RIVER_Y, ROWS, TILE_H, TILE_W
 CARD_DATA = json.loads(Path("crbot/carddata.json").read_text())
 OUT = Path("sim_view/scenes")
 ANSWERS = Path("feedback/scene_answers.json")
+STARTS = Path("feedback/start_hands.json")       # 開幕の手札の採点 {start:<試合>: {hand: "ok"/"ng", note, cards, next, deck, deck_avg_elixir}}
+START_WITHIN = 6.0         # 試合の開始からこの秒数までに手札 4 枚が読めた試合だけ、開幕のケースにする
+START_CASES = 40
 PER_MATCH = 6              # 1 試合から切り出す場面の数 (試合の始めから終わりまで、等間隔に)
 MATCHES = 5                # 試合を指定しないときに使う、負けた試合の数 (新しい順)
 CROP_Y = (170, 2300)       # 画面のうち見せる範囲 (上の相手の名前は切る。下は手札とエリクサーまで)
@@ -163,13 +166,38 @@ def scenes_of(match):
     return out
 
 
+def start_of(match):
+    """試合が始まった瞬間の手札 (4 枚とも読めた最初の状態) と、そのときの画面。「待ちに向いた手札か」だけを採点するケース用。"""
+    rows = _rows(match)
+    for i, r in enumerate(rows):
+        if r["type"] == "state" and all(name for name, _ in r["hand"]):
+            if r["t"] > START_WITHIN:
+                return None                      # 始まってしばらく手札が読めなかった試合は使わない (もう何か出したあとかもしれない)
+            frames = sorted((float(Path(f).stem), f) for f in glob.glob(f"_frames/{match}/*.jpg"))
+            after = [f for t, f in frames if t >= r["t"]]
+            if not after:
+                return None
+            return {"id": f"start:{match}", "match": match, "t": r["t"], "frame": after[0], "kind": "start",
+                    "elixir": r["elixir"], "enemy_elixir": r.get("enemy_elixir"), "hand": r["hand"],
+                    "next": _next_card(rows, i), "towers": r["towers"], "enemies": [], "plays": [], "tactic": None, "reason": ""}
+    return None
+
+
+def _picture(s, name):
+    im = Image.open(s.pop("frame")).convert("RGB").crop((0, CROP_Y[0], 1080, CROP_Y[1]))
+    im = im.resize((int(im.width * SCALE), int(im.height * SCALE)))
+    s["img"] = f"img/{name}.jpg"
+    im.save(OUT / s["img"], quality=88)
+    s["size"] = [im.width, im.height]
+
+
 def build(matches):
     from tools.sim_view import NAMES
     if not matches:
         logs = sorted(Path(p).stem for p in glob.glob("logs/*.jsonl"))
         matches = [m for m in reversed(logs) if Path(f"_frames/{m}").is_dir() and _lost(m)][:MATCHES][::-1]
     (OUT / "img").mkdir(parents=True, exist_ok=True)
-    for old in (OUT / "img").glob("*.jpg"):
+    for old in (OUT / "img").glob("*.jpg"):      # 前に作った絵は消す
         old.unlink()
     answers = json.loads(ANSWERS.read_text()) if ANSWERS.exists() else {}
     scenes = []
@@ -177,27 +205,38 @@ def build(matches):
         found = scenes_of(m)
         step = max(len(found) / PER_MATCH, 1.0)
         for s in [found[int(k * step)] for k in range(min(PER_MATCH, len(found)))]:
-            im = Image.open(s.pop("frame")).convert("RGB").crop((0, CROP_Y[0], 1080, CROP_Y[1]))
-            im = im.resize((int(im.width * SCALE), int(im.height * SCALE)))
-            s["img"] = f"img/{len(scenes):03d}.jpg"
-            im.save(OUT / s["img"], quality=88)
-            s["size"] = [im.width, im.height]
+            _picture(s, f"{len(scenes):03d}")
             s["rate"] = 1 if s["t"] < DOUBLE_SEC else 2 if s["t"] < TRIPLE_SEC else 3     # エリクサーの倍率
             s["left"] = max(MATCH_SEC - s["t"], 0.0)
             s["overtime"] = s["t"] > MATCH_SEC
             before = answers.get(s["id"])
             if before and before.get("bot") == s["plays"]:
-                s["before"] = {k: before.get(k) for k in ("score", "bad_tags", "bad", "hand", "hand_note", "rights")}
+                s["before"] = {k: before.get(k) for k in ("score", "bad_tags", "bad", "rights")}
             scenes.append(s)
+    # 開幕の手札のケース: 画面の残っている試合すべてから 1 つずつ (新しい順に START_CASES 個まで)。同じ 4 枚の手札は 1 つにまとめる
+    judged = json.loads(STARTS.read_text()) if STARTS.exists() else {}
+    starts, seen_hands = [], set()
+    for m in sorted((Path(p).stem for p in glob.glob("logs/*.jsonl")), reverse=True):
+        st = start_of(m) if Path(f"_frames/{m}").is_dir() else None
+        key = None if st is None else (tuple(sorted(h[0] for h in st["hand"])), tuple(deck_of(m)[0]))
+        if st is None or key in seen_hands or len(starts) >= START_CASES:
+            continue
+        seen_hands.add(key)
+        _picture(st, f"s{len(starts):03d}")
+        st["rate"], st["left"], st["overtime"] = 1, MATCH_SEC - st["t"], False
+        st["deck"], st["deck_avg"] = deck_of(m)
+        if st["id"] in judged:
+            st["before"] = {"hand": judged[st["id"]].get("hand"), "hand_note": judged[st["id"]].get("note", "")}
+        starts.append(st)
     cards = {name: {"type": CARD_DATA[name]["type"], "bonly": bool(CARD_DATA[name].get("buildings_only")),
                     "air": bool(CARD_DATA[name].get("flying") or CARD_DATA[name].get("jumps_river"))}     # 橋を通らずに川を渡れるか
-             for s in scenes for name in [h[0] for h in s["hand"]] + [s.get("next")] if name in CARD_DATA}
-    data = {"cards": cards, "scenes": scenes, "names": {k: v[1] for k, v in NAMES.items()}, "labels": {"good": GOOD, "bad": BAD, "no_play": NO_PLAY, "sub": SUB, "sub_default": SUB_DEFAULT, "places": PLACES, "points": POINTS},
+             for s in scenes + starts for name in [h[0] for h in s["hand"]] + [s.get("next")] if name in CARD_DATA}
+    data = {"cards": cards, "scenes": scenes, "starts": starts, "names": {k: v[1] for k, v in NAMES.items()}, "labels": {"good": GOOD, "bad": BAD, "no_play": NO_PLAY, "sub": SUB, "sub_default": SUB_DEFAULT, "places": PLACES, "points": POINTS},
             "geo": {"left": ARENA_LEFT, "tile_w": TILE_W, "river_y": RIVER_Y, "tile_h": TILE_H, "cols": COLS, "rows": ROWS,
                     "crop_y": CROP_Y[0], "scale": SCALE}}
     page = (Path(__file__).parent / "scene_review.html").read_text()
     (OUT / "index.html").write_text(page.replace("/*DATA*/null", json.dumps(data, ensure_ascii=False)))
-    print(f"{len(matches)} 試合から場面 {len(scenes)} 個 → {OUT / 'index.html'}")
+    print(f"{len(matches)} 試合から場面 {len(scenes)} 個、開幕の手札 {len(starts)} 個 → {OUT / 'index.html'}")
 
 
 def _state_at(scene_id):
@@ -221,8 +260,20 @@ def _logged(scene_id):
 def take(lines):
     answers = json.loads(ANSWERS.read_text()) if ANSWERS.exists() else {}
     n = 0
+    starts = json.loads(STARTS.read_text()) if STARTS.exists() else {}
     for line in lines:
         line = line.strip()
+        if line.startswith("start:"):           # 開幕の手札の採点 (「待ちに向いた手札か」だけ)
+            a = json.loads(line[len("start:"):])
+            st = start_of(a["id"].split(":", 1)[1])
+            if st is None:
+                print(f"記録に無い開幕: {a['id']}")
+                continue
+            deck, avg = deck_of(st["match"])
+            starts[a["id"]] = {"hand": a.get("hand"), "note": a.get("hand_note", ""), "cards": [h[0] for h in st["hand"]],
+                               "next": st["next"], "deck": deck, "deck_avg_elixir": avg}
+            n += 1
+            continue
         if not line.startswith("scene:"):
             continue
         a = json.loads(line[len("scene:"):])
@@ -237,12 +288,15 @@ def take(lines):
             if "tiles" not in r:
                 r["tiles"] = [r["tile"]] if r.get("tile") else []
             r.pop("tile", None)
-        answers[a["id"]] = {"score": a.get("score"), "bad_tags": a.get("bad_tags", []), "bad": a.get("bad", ""), "hand": a.get("hand"), "hand_note": a.get("hand_note", ""),
+        answers[a["id"]] = {"score": a.get("score"), "bad_tags": a.get("bad_tags", []), "bad": a.get("bad", ""),
                             "hand_cards": [h[0] for h in _state_at(a["id"])["hand"]], "rights": rights, "bot": logged["plays"],
                             "bot_reason": logged.get("reason", ""), "tactic": logged.get("tactic"),
                             "deck": deck_of(a["id"].split("@")[0])[0], "deck_avg_elixir": deck_of(a["id"].split("@")[0])[1]}
         n += 1
     ANSWERS.parent.mkdir(exist_ok=True)
+    STARTS.write_text(json.dumps(starts, ensure_ascii=False, indent=1) + "\n")
+    if starts:
+        print(f"開幕の手札: {len(starts)} 個 (OK {sum(v['hand'] == 'ok' for v in starts.values())}、NG {sum(v['hand'] == 'ng' for v in starts.values())})")
     ANSWERS.write_text(json.dumps(answers, ensure_ascii=False, indent=1) + "\n")
     scored = [a["score"] for a in answers.values() if a.get("score") is not None]
     print(f"受け取った採点 {n} 件。貯まった場面 {len(answers)} 個、平均 {sum(scored) / max(len(scored), 1):.0f} 点")
