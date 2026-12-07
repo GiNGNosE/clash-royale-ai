@@ -308,7 +308,7 @@ def build(matches):
     cards = {name: {"type": CARD_DATA[name]["type"], "cost": CARD_DATA[name].get("cost"), "count": CARD_DATA[name].get("count", 1), "own_side": bool(CARD_DATA[name].get("own_side")), "fast": (CARD_DATA[name].get("speed") or 0) >= FAST_SPEED, "ranged": CARD_DATA[name]["type"] == "troop" and (CARD_DATA[name].get("range") or 0) >= RANGED_MIN, "bonly": bool(CARD_DATA[name].get("buildings_only")),
                     "air": bool(CARD_DATA[name].get("flying") or CARD_DATA[name].get("jumps_river"))}     # 橋を通らずに川を渡れるか
              for s in scenes + starts for name in [h[0] for h in s["hand"]] + [s.get("next")] + s.get("deck", []) if name in CARD_DATA}
-    data = {"cards": cards, "scenes": scenes, "starts": starts, "names": {k: v[1] for k, v in NAMES.items()}, "labels": {"good": GOOD, "bad": BAD, "no_play": NO_PLAY, "sub": SUB, "sub_default": SUB_DEFAULT, "sub_title": SUB_TITLE, "places": PLACES, "points": POINTS},
+    data = {"cards": cards, "scenes": scenes, "starts": starts, "names": {k: v[1] for k, v in NAMES.items()}, "labels": {"good": GOOD, "bad": BAD, "no_play": NO_PLAY, "sub": SUB, "sub_default": SUB_DEFAULT, "cheap_max": CHEAP_MAX, "costly_min": COSTLY_MIN, "sub_title": SUB_TITLE, "places": PLACES, "points": POINTS},
             "geo": {"left": ARENA_LEFT, "tile_w": TILE_W, "river_y": RIVER_Y, "tile_h": TILE_H, "cols": COLS, "rows": ROWS,
                     "crop_y": CROP_Y[0], "scale": SCALE,
                     "slots": [list(card_xy(i)) for i in range(4)],
@@ -350,6 +350,8 @@ FAST_SPEED = 2.0
 # 遠距離攻撃ユニット (ユーザーの指示、2026-12-08): ネクロマンサーなどの遠距離攻撃ユニットをケツ展開に選ぶと、牽制が最初から付く (画面で外せる)。
 # 「遠距離」の線は射程 3 マス: 近接は 1.6 マス以下 (ガーゴイルまで)、遠距離は 3.5 マス以上 (ベビードラゴン、アーチャー、ネクロマンサーなど)
 RANGED_MIN = 3.0
+# 回すカードの「安い / 高い」(ユーザーの指示、2026-12-08): コスト 2 以下は「安い」、5 以上は「高い」が最初から付く (画面で外せる)
+CHEAP_MAX, COSTLY_MIN = 2, 5
 WHEN_FULL_TAGS = ["back_deploy"]
 
 
