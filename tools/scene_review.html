@@ -238,7 +238,8 @@ const TIMINGS = [["after_tank", "タンクが先に狙われるように", "援�
                  ["same", "同時", "タンクと同時に出す"]];
 const CENTER_COLS = [DATA.geo.cols / 2 - 1, DATA.geo.cols / 2];      // 中央の列 (8 と 9)
 function syncAuto(r) {                   // 自動で付くタグを、カードと場所に合わせて付け外しする (いまは「セパレート」だけ)
-  const fits = !!(r.card && CARDS[r.card] && CARDS[r.card].type === "troop" && CARDS[r.card].count >= 2 && (r.tiles || []).some(t => CENTER_COLS.includes(t[0])));
+  const fits = !!(r.card && CARDS[r.card] && CARDS[r.card].type === "troop" && CARDS[r.card].count >= 2
+    && (r.tiles || []).length && r.tiles.every(t => CENTER_COLS.includes(t[0])));     // 場所の候補が全部中央のときだけ。中央でない場所が 1 つでも混ざる手は、分かれることが要点ではないとみなす
   if (fits === !!r._sep) return;         // 条件が変わったときだけ動かす (手で外したものを、何度も付け直さない)
   r._sep = fits; r.points = (r.points || []).filter(x => x !== "separate");
   if (fits) r.points.push("separate");
