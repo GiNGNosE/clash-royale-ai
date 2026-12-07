@@ -70,7 +70,7 @@ GOOD = [   # なぜその手が良いか
     # 先置き (ユーザーの用語、2026-12-08): 墓石のような建物を、先に置いておく
     ("pre_place", "先置き", "建物を先に置いておく"),
     # 待ち (ユーザーの用語、2026-12-07): 何も出さないのが正解。画面の「何も出さない」という選択肢の代わりに、このラベルで表す
-    # 攻め準備 (ユーザーの指示、2026-12-08): 前は良い点だったが、ラベルにした。場所のラベル (ケツ展開・橋前攻め) と一緒に付けられる。
+    # 攻め準備 (ユーザーの指示、2026-12-08): 前は良い点だったが、ラベルにした。ラベルは 1 つしか付けられない (ユーザーの指示)。
     # 付けると、準備する攻めのタンクを選べる
     ("prepare", "攻め準備", "次に来るカードを使った攻めの助けになる (今出したユニットが場に残って、その攻めに加わる)"),
     ("wait", "待ち", "何も出さずに待つ"),
@@ -148,6 +148,13 @@ PLACES = {
                     "why": {"default": "橋の前", "buildings_only": "橋の前", "air": "橋を通らずに渡れるユニット → いちばん端"},
                     "support_places": {"default": [[2, 17], [15, 17]], "air": [[0, 17], [17, 17]]},
                     "support_why": {"default": "タンクと同じ橋の前", "air": "橋を通らずに渡れるユニット → さらに端 (中央へ釣られにくい)"}},
+    # 攻め準備 (ユーザーの指示、2026-12-08): ラベルは 1 つだけなので、攻め準備も自分の場所の決まりを持つ。
+    # この手で出すカードは、準備する攻めのタンクの援護: 橋前の援護の場所 (橋を通らずに渡れるユニットはさらに端)。
+    # タンクが次のカードなら、先に出すぶん後ろへ下げる (画面側の prepBack)。追加の援護の欄は出さない
+    "prepare": {"default": [[2, 17], [15, 17]], "buildings_only": [[2, 17], [15, 17]], "air": [[0, 17], [17, 17]],
+                "why": {"default": "橋の前", "buildings_only": "橋の前", "air": "橋を通らずに渡れるユニット → いちばん端"},
+                "support_places": {"default": [[2, 17], [15, 17]], "air": [[0, 17], [17, 17]]},
+                "support_why": {"default": "タンクと同じ橋の前", "air": "橋を通らずに渡れるユニット → さらに端 (中央へ釣られにくい)"}},
     # 先置き (ユーザーの指示、2026-12-08): 建物を (8, 21) か (9, 21) に。選べるのは建物だけ
     "pre_place": {"building": [[8, 21], [9, 21]], "why": {"building": "建物 → 自陣の中央"}},
 }
@@ -460,6 +467,16 @@ def when_of(tags=(), kind=None, card=None):
     return "now"
 
 
+def one_label(r):
+    """ラベルは 1 つだけ (ユーザーの指示、2026-12-08)。前に 2 つ付けていた手は 1 つに絞る:
+    橋前攻め + 攻め準備 → 攻め準備 (場所の決まりが同じ)。それ以外で攻め準備と重なっていたら、場所のラベルを残す (場所がそのラベルのものなので)。"""
+    tags = r.get("tags") or []
+    if len(tags) > 1 and "prepare" in tags:
+        r["tags"] = ["prepare"] if set(tags) == {"prepare", "bridge_push"} else [t for t in tags if t != "prepare"][:1]
+    elif len(tags) > 1:
+        r["tags"] = tags[:1]
+
+
 def _wait_points(r):
     """前の形 (待ちの理由を subs に持つ) を、良い点 (points) に読み替える。"""
     old = [x for x in r.get("subs") or [] if x in WAIT_OLD_SUBS]
@@ -469,6 +486,7 @@ def _wait_points(r):
     if "prepare" in (r.get("points") or []):      # 攻め準備は、良い点からラベルへ
         r["points"] = [x for x in r["points"] if x != "prepare"]
         r["tags"] = (r.get("tags") or []) + (["prepare"] if "prepare" not in (r.get("tags") or []) else [])
+    one_label(r)
 
 
 def _stamp_when(answers, starts):

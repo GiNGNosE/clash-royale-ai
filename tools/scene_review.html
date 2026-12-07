@@ -213,6 +213,10 @@ function rightsOf(a) {                   // 正解の手の一覧。前の形 (�
     if ((r.points || []).includes("prepare")) {      // 前の形の下書き: 攻め準備は、良い点からラベルへ
       r.points = r.points.filter(x => x !== "prepare"); r.tags = (r.tags || []).concat((r.tags || []).includes("prepare") ? [] : ["prepare"]);
     }
+    if ((r.tags || []).length > 1) {       // ラベルは 1 つだけ: 前に 2 つ付けていた下書きは絞る (橋前攻め + 攻め準備 → 攻め準備。ほかは場所のラベルを残す)
+      const both = r.tags.includes("prepare") && r.tags.includes("bridge_push") && r.tags.length === 2;
+      r.tags = both ? ["prepare"] : r.tags.filter(t => t !== "prepare").slice(0, 1);
+    }
     if (r.card !== "none" && DATA.cards) {                                                          // 置けないマス (川の上など) が入っている前の下書きを、実際に出るマスへ直す
       const fix = (card, tiles) => (tiles || []).map(t => legalTile(card, t)).filter((t, i, all) => all.findIndex(o => o[0] === t[0] && o[1] === t[1]) === i);
       r.tiles = fix(r.card, r.tiles);
@@ -713,7 +717,7 @@ $("rights").onclick = e => {
       r.card = null;
     }
     if (on && PLACES[e.target.dataset.tag]) {          // 場所を推測するラベルどうしは両立しない (場所の決め方が違う): 前のものを外す
-      r.tags = r.tags.filter(t => t === e.target.dataset.tag || !PLACES[t]);
+      r.tags = [e.target.dataset.tag];     // ラベルは 1 つだけ
       if (!placeKind(r.card, e.target.dataset.tag)) { r.card = null; r.tiles = []; }     // このラベルで選べないカードが入っていたら、選び直してもらう
     }
     if (!r.tags.some(t => PLACES[t] && PLACES[t].support)) { r.supports = []; r._to = null; }      // 援護は、援護のあるラベルが付いている間だけ
@@ -757,8 +761,7 @@ $("botLab").onclick = e => {
   if (!f || !tag) return;
   const a = answers[S[at].id] || (answers[S[at].id] = {});
   if (f === "tag") {                     // ラベルは 1 つ。替えたら、前のラベルの下の理由と、そのラベルだけの良い点悪い点は外す
-    const had = (a.bot_tags || []).includes(tag);      // 場所のラベル (ケツ展開・橋前攻め・先置き) は 1 つだけ。攻め準備は一緒に付けられる
-    a.bot_tags = (a.bot_tags || []).filter(t => t !== tag && !(PLACES[tag] && PLACES[t])).concat(had ? [] : [tag]);
+    a.bot_tags = (a.bot_tags || []).includes(tag) ? [] : [tag];
     a.bot_subs = (a.bot_subs || []).filter(x => a.bot_tags.some(t => (SUB[t] || []).some(o => o[0] === x)));
     a.bot_points = (a.bot_points || []).filter(x => pointsFor(botView(a)).some(o => o[0] === x));
   } else if (f === "sub") { a.bot_subs = a.bot_subs || []; toggle(a.bot_subs, tag); }
