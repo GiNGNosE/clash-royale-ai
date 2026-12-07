@@ -376,6 +376,10 @@ $("rights").onclick = e => {
       r.subs = [];
       r.card = null;
     }
+    if (on && PLACES[e.target.dataset.tag]) {          // 場所を推測するラベルどうしは両立しない (場所の決め方が違う): 前のものを外す
+      r.tags = r.tags.filter(t => t === e.target.dataset.tag || !PLACES[t]);
+      if (!placeKind(r.card, e.target.dataset.tag)) { r.card = null; r.tiles = []; }     // このラベルで選べないカードが入っていたら、選び直してもらう
+    }
     if (on) applyPlaces(r);              // 場所を推測できるラベル: カードが決まっていれば、その性質から場所を入れる
     cur = k; rightRows();
     save();
