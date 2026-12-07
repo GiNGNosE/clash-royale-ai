@@ -28,7 +28,8 @@ DEV = torch.device("mps" if torch.backends.mps.is_available() else "cpu")
 # 学習する種類: (切り抜きのフォルダ, 名前)。自分のユニットは録画から、相手のユニットは保存済みの試合から
 SOURCES = [("cutouts_rec/own_baby_dragon", "own_baby_dragon"), ("cutouts_rec/own_giant", "own_giant"),
            ("cutouts_rec/own_hog_rider", "own_hog_rider"), ("cutouts_rec/own_knight", "own_knight"),
-           ("cutouts_rec/own_witch", "own_witch"), ("cutouts_rec/own_bat", "own_bat"), ("cutouts/enemy_goblin", "enemy_goblin"),
+           ("cutouts_rec/own_witch", "own_witch"), ("cutouts_rec/own_bat", "own_bat"), ("cutouts_rec/own_archer", "own_archer"),
+           ("cutouts_rec/own_tombstone", "own_tombstone"), ("cutouts/enemy_goblin", "enemy_goblin"),
            ("cutouts/enemy_skeleton", "enemy_skeleton"), ("cutouts/enemy_wizard", "enemy_wizard")]
 CLASSES = [name for _, name in SOURCES]
 
@@ -61,11 +62,20 @@ class Net(nn.Module):
 
 
 def held_out():
-    """種類ごとに、確かめる用に取り分ける録画 (いちばん新しい 1 つ)。"""
-    out = {}
-    for folder in sorted((ROOT / "rec").glob("*/*")):
-        out[json.loads((folder / "meta.json").read_text())["card"]] = folder
-    return {str(f.parent.name) + "_" + f.name for f in out.values()}
+    """種類ごとに、確かめる用に取り分ける録画: 切り抜きが 8 個以上取れた録画のうち、いちばん新しい 1 つ。
+    (切り抜きが取れなかった録画を取り分けても、正解が無くて確かめられない。)"""
+    out = set()
+    for folder, _ in SOURCES:
+        if not folder.startswith("cutouts_rec"):
+            continue
+        counts = {}
+        for f in (ROOT / folder).glob("*.png"):
+            key = f.name.rsplit("_", 2)[0]            # 録画の名前 (試合_通し番号_カード)
+            counts[key] = counts.get(key, 0) + 1
+        good = sorted(k for k, n in counts.items() if n >= 8)
+        if len(good) >= 2:                          # 録画が 1 つしか無い種類は、取り分けない (学習に使う)
+            out.add(good[-1])
+    return out
 
 
 def load_cutouts():
@@ -97,9 +107,26 @@ def synth(cuts, junk, bgs, rng):
     items += [(0, rng.choice(junk)) for _ in range(rng.randrange(0, 4))] if junk else []
     rng.shuffle(items)
     for cls, a in items:
+        # 貼り付けの跡 (切り抜きの縁に残った元の背景) を手がかりに覚えないように: 縁を 1〜2 画素削り、大きさを少し揺らす
+        if rng.random() < 0.8:
+            scale = rng.uniform(0.88, 1.12)
+            im = Image.fromarray(a).resize((max(int(a.shape[1] * scale), 4), max(int(a.shape[0] * scale), 4)), Image.BILINEAR)
+            a = np.asarray(im)
+        if rng.random() < 0.5:
+            a = a[:, ::-1]                        # 左右反転: 右のレーンへ歩く姿は、左のレーンへ歩く姿の鏡写し (録画に片方の向きしか無い種類のため)
+        alpha = a[..., 3] > 128
+        for _ in range(rng.choice([1, 1, 2])):
+            inner = alpha.copy()
+            inner[1:] &= alpha[:-1]
+            inner[:-1] &= alpha[1:]
+            inner[:, 1:] &= alpha[:, :-1]
+            inner[:, :-1] &= alpha[:, 1:]
+            alpha = inner
         h, w = a.shape[:2]
+        if h >= 816 or w >= W:
+            continue
         y, x = rng.randrange(0, 816 - h), rng.randrange(0, W - w)
-        m = a[..., 3:4] > 0
+        m = alpha[..., None]
         img[y:y + h, x:x + w] = np.where(m, a[..., :3].astype(np.float32) * rng.uniform(0.9, 1.1), img[y:y + h, x:x + w])
         lab[y:y + h, x:x + w] = np.where(m[..., 0], cls, lab[y:y + h, x:x + w])
     return np.clip(img, 0, 255), lab
@@ -109,7 +136,7 @@ def to_tensor(img):
     return torch.from_numpy(np.ascontiguousarray(img.transpose(2, 0, 1))).float().div(255.0)
 
 
-def train(steps=1800, batch=8):
+def train(steps=2400, batch=8):
     rng = random.Random(0)
     cuts, junk, bgs = *load_cutouts(), backgrounds()
     print(f"背景 {len(bgs)} 枚、外した切り抜き {len(junk)} 個", flush=True)
