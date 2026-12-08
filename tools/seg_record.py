@@ -102,6 +102,11 @@ def match(cap, ctl):
 
 
 if __name__ == "__main__":
+    if "calib" in sys.argv:
+        # 位置の基準を決めるための録画: 出した瞬間から全部の画面を残す (出現している 1 秒のあいだ、ユニットは出したマスに立っている)。
+        # 出す場所は、タワーのまわりを避けたマス。短く撮って、1 試合で回数をかせぐ
+        OUT, REC, EVERY = Path("seg/cal"), 3.5, 1
+        TILES = [(3, 20), (14, 20), (8, 22), (9, 23), (5, 19), (12, 19), (8, 19), (10, 21)]
     total = int(sys.argv[1]) if len(sys.argv) > 1 else 1
     with Capture() as cap, Controller() as ctl:
         cap.wait_frame()

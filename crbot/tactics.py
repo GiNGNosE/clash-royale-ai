@@ -744,6 +744,17 @@ OWN_MEET_COLS = 3.0           # 自分のユニットの進む先にいるとみ
 OWN_LOST_SEC = 1.5            # 一度見えた自分のユニット・建物が、これだけ見えなければ倒された (壊された) とみなす
 
 
+# カードを出す合図を送ってから、ユニットが実際に歩き出すまでの時間は、模擬戦の見込み (出現の 1 秒) より長い。
+# 実機の訓練で、出した直後の画面を全部残して測ると (seg/cal、31 回): 合図のあと約 1.4 秒は半透明の姿 (名前とコストの表示) だけが出て、
+# そのあと本物が時計の表示と一緒に現れ、歩き出すのは合図から約 2.8 秒後 (ナイト 2.55、ネクロマンサー 2.63、ジャイアント 2.77、
+# ホグライダー 2.86、ベビードラゴン 2.87)。この差 (約 1.75 秒) を数えないと、自分のユニットの位置の見積もりが、
+# ナイトで約 2 マス、ホグライダーで約 4 マス、実際より前に出る。ランク戦でも同じ長さかは、まだ測っていない
+OWN_SPAWN_LAG = 1.75
+# 進む先に相手がいるとき、自分のユニットが止まる場所を、射程で決めるか。前は、どのユニットも「相手の 1 マス手前」としていたので、
+# 遠距離のユニット (ネクロマンサー、アーチャー、ベビードラゴン) は、実際より射程ぶん前にいることになっていた
+OWN_STOP_BY_RANGE = True
+# 建物だけを狙うユニットを、相手のユニットの前で止めないか。前は、どのユニットも相手の前で止まるとしていた
+OWN_PASS_TROOPS = True
 SHAPE_MATCH = 3.0             # 輪郭の検出器の結果を使うのは、見積もりの位置からこのマス数以内のときだけ (保存済みの画面で、4 マス離れた拾い違いがあった)
 SHAPE_AFTER = 2.6             # 同じく、出してからこの秒数が過ぎたユニットだけ (録画で測ると、それまでは輪郭が体の 14〜45% しか取れず、下端が 0.8〜1.0 マスずれる)
 SHAPE_AGAIN, SHAPE_AGAIN_SEC = 1.0, 0.5     # 2 回続けて見えたとみなす、位置の差の上限 (マス) と、間隔の上限 (秒)
@@ -785,16 +796,21 @@ class OwnUnits:
             ac, ar, at = e["anchor"]
             col, row = ac, max(ENEMY_TOWER_ROW, ar - CARDS[e["name"]]["speed"] * max(0.0, now - at))
         elif card in planner.A.CARDS:
-            col, row = planner.A.lone_path(card, CARDS[e["name"]].get("level", 9), e["col"], e["row"], max(0.0, now - e["t"]))
+            col, row = planner.A.lone_path(card, CARDS[e["name"]].get("level", 9), e["col"], e["row"],
+                                           max(0.0, now - e["t"] - OWN_SPAWN_LAG))
         else:
             speed = CARDS[e["name"]]["speed"]
-            col, row = e["col"], max(ENEMY_TOWER_ROW, e["row"] - speed * max(0.0, now - e["t"] - 1.0))
+            col, row = e["col"], max(ENEMY_TOWER_ROW, e["row"] - speed * max(0.0, now - e["t"] - 1.0 - OWN_SPAWN_LAG))
         # 進む先に敵がいれば、そこで戦っているはず: 出した場所からその敵の手前までで止める
         flying = CARDS[e["name"]].get("flying")
-        for u in getattr(self, "_enemies", ()):
+        # 建物だけを狙うユニット (ジャイアント、ホグライダー) は、相手のユニットがいても止まらずに進む (OWN_PASS_TROOPS)
+        foes = () if OWN_PASS_TROOPS and CARDS[e["name"]].get("buildings_only") else getattr(self, "_enemies", ())
+        for u in foes:
             ex, ey = u.get("pos") or (u["tile"][0] + 0.5, u["tile"][1] + 0.5)
             if abs(ex - e["col"]) <= OWN_MEET_COLS and row < ey <= e["row"] and (flying or not u.get("flying")):
-                row, col = max(row, ey + 1.0), e["col"] if ey >= RIVER_ROW + 2 else col
+                # 止まるのは、相手が自分の射程に入った所: 近接は 1 マス手前、遠距離は射程ぶん手前 (OWN_STOP_BY_RANGE)
+                gap = max(1.0, CARDS[e["name"]].get("range", 1.0)) if OWN_STOP_BY_RANGE else 1.0
+                row, col = max(row, min(ey + gap, e["row"])), e["col"] if ey >= RIVER_ROW + 2 else col
         # 見積もりの位置も、盤面の決まり (川は橋だけ、タワーの上には乗れない) に合わせる
         return planner.A.legal(col, row, bool(flying) or bool(CARDS[e["name"]].get("jumps_river")), getattr(self, "_fallen", ()))
 
@@ -876,7 +892,7 @@ class OwnUnits:
         if e["seen"] is not None:
             return now - e["seen"] > OWN_LOST_SEC
         speed = CARDS[e["name"]]["speed"]
-        return now - e["t"] - 1.0 > max(0.0, e["row"] - ENEMY_TOWER_ROW) / speed + LINGER_SEC
+        return now - e["t"] - 1.0 - OWN_SPAWN_LAG > max(0.0, e["row"] - ENEMY_TOWER_ROW) / speed + LINGER_SEC
 
     def on_field(self, now):
         """今も場にいるとみなせる自分のユニットと建物: [(カード名, col, row), ...] (位置は小数つき)。
