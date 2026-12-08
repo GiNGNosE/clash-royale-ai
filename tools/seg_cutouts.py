@@ -151,6 +151,107 @@ def cut(match):
     return n
 
 
+ENEMY_OUT = Path("seg/cutouts_enemy")
+ENEMY_NEAR = 1.6           # 相手の切り抜き: このマス数以内に別のユニットがいたら使わない (窓の端にかかるかたまりは、どのみち捨てる)
+ENEMY_CONF = 0.85
+FLYING = {"baby_dragon", "bat", "minions", "skeleton_dragon", "mega_minion"}     # 地面の位置よりずっと上に描かれるユニット
+
+
+def cut_enemy(match):
+    """保存してある試合の画面から、相手のユニットの切り抜きを集める (相手は正面を向いて歩いてくるので、自分のユニットの録画には無い向き)。
+    場所は、bot がレベル表示から見つけた位置 (確か)。種類の名前は bot の認識なので、間違いが混ざる (prune で、かけ離れたものは外す)。"""
+    files = sorted(glob.glob(f"_frames/{match}/*.jpg"))
+    if not files or not Path(f"logs/{match}.jsonl").exists():
+        return 0
+    states = [r for r in (json.loads(line) for line in open(f"logs/{match}.jsonl")) if r["type"] == "state"]
+    if not states:
+        return 0
+    bg = background(files)
+    times = np.array([s["t"] for s in states])
+    y0, y1 = round(ARENA_Y[0] * SCALE), round(ARENA_Y[1] * SCALE)
+    tw, th = TILE_W * SCALE, TILE_H * SCALE
+    n = 0
+    for f in files:
+        ft = float(Path(f).stem)
+        k = int(np.argmin(np.abs(times - ft)))
+        if abs(times[k] - ft) > 0.3:
+            continue
+        st = states[k]
+        foes = [u for u in st.get("units", []) if u.get("side") == "enemy"]
+        others = [u["pos"] for u in foes] + [[u[1], u[2]] for u in st.get("own_field") or []]
+        if not foes:
+            continue
+        frame = fg = None
+        for u in foes:
+            kind, pos = u["type"], u["pos"]
+            if kind == "unknown" or u.get("conf", 0) < ENEMY_CONF:
+                continue
+            if sum(abs(o[0] - pos[0]) < ENEMY_NEAR and abs(o[1] - pos[1]) < ENEMY_NEAR for o in others) > 1:
+                continue                         # 近くに別のユニットがいる (自分自身は 1 つ数に入る)
+            if frame is None:
+                frame = small(f)
+                fg = foreground(frame, bg)
+                fg[:y0] = False
+                fg[y1:] = False
+            up, seed = (4.6, 2.3) if kind in FLYING else (WIN[1], 0.6)
+            cx, cy = to_px(pos)
+            xa, xb = int(cx - WIN[0] * tw), int(cx + WIN[0] * tw)
+            ya, yb = int(cy - up * th), int(cy + WIN[2] * th)
+            if xa < 0 or ya < y0 or xb > frame.shape[1] or yb > y1:
+                continue
+            b = blob(fg[ya:yb, xa:xb], (cy - ya - seed * th, cx - xa))
+            if b is None or b.sum() < MIN_AREA or b.mean() > MAX_FILL:
+                continue
+            if b[0].any() or b[-1].any() or b[:, 0].any() or b[:, -1].any():
+                continue
+            b = fill(b)
+            ys, xs = np.nonzero(b)
+            box = (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1)
+            rgba = np.dstack([frame[ya:yb, xa:xb].astype(np.uint8), (b * 255).astype(np.uint8)])[box[1]:box[3], box[0]:box[2]]
+            folder = ENEMY_OUT / f"enemy_{kind}"
+            folder.mkdir(parents=True, exist_ok=True)
+            Image.fromarray(rgba).save(folder / f"{match}_{ft:06.1f}_{n}.png")
+            n += 1
+    if not (OUT.parent / f"bg_{match}.png").exists():
+        Image.fromarray(bg[y0:y1].astype(np.uint8)).save(OUT.parent / f"bg_{match}.png")
+    return n
+
+
+LOOKS_OUT = Path("seg/cutouts_looks")
+
+
+def cut_looks(every=2):
+    """bot が試合中に残した相手ユニットの切り出し (looks/<試合>/<個体>_<秒>.png。左がユニット、右がその場所の背景) から、切り抜きを作る。
+    種類は、目で確かめて付けた正解 (feedback/look_labels.json) だけを使う。相手のユニットは正面を向いているので、
+    自分のユニットの録画 (後ろ姿) には無い向きの材料になる。切り出しはユニットを中心にした小さな窓なので、端にかかっていても使う。"""
+    labels = json.loads(Path("feedback/look_labels.json").read_text())
+    total = {}
+    for match, ids in sorted(labels.items()):
+        for uid, kind in ids.items():
+            if kind in ("skip", "none", "unknown", "", None):
+                continue
+            for f in sorted(glob.glob(f"looks/{match}/{int(uid):04d}_*.png"))[::every]:
+                a = np.asarray(Image.open(f).convert("RGB"))
+                w = a.shape[1] // 2
+                pair = Image.fromarray(a).resize((w, a.shape[0] // 2))        # 実画面の大きさ → 半分 (ほかの切り抜きと同じ縮め方)
+                a = np.asarray(pair, dtype=np.int16)
+                crop, bg = a[:, :w // 2], a[:, w // 2:w // 2 * 2]
+                fg = foreground(crop, bg)
+                b = blob(fg, (crop.shape[0] * 0.4, crop.shape[1] * 0.5))
+                if b is None or b.sum() < MIN_AREA:
+                    continue
+                b = fill(b)
+                ys, xs = np.nonzero(b)
+                box = (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1)
+                rgba = np.dstack([crop.astype(np.uint8), (b * 255).astype(np.uint8)])[box[1]:box[3], box[0]:box[2]]
+                out = LOOKS_OUT / f"enemy_{kind}"
+                out.mkdir(parents=True, exist_ok=True)
+                Image.fromarray(rgba).save(out / f"{match}_{int(uid):04d}_{Path(f).stem.split('_')[1]}.png")
+                total[kind] = total.get(kind, 0) + 1
+    print(total)
+    prune(root=LOOKS_OUT)
+
+
 REC = Path("seg/rec")
 REC_OUT = Path("seg/cutouts_rec")
 SINGLE_R = 2.4               # 1 体で出るカードを追う窓の半分の大きさ (マス)
@@ -271,17 +372,18 @@ def _hist(path):
     return h / max(h.sum(), 1.0), int((a[..., 3] > 0).sum())
 
 
-def prune(sim_min=0.75, size=(0.6, 1.6)):
+def prune(sim_min=0.75, size=(0.6, 1.6), root=None):
+    root = root or REC_OUT
     """種類ごとに、ほかと色の分布や大きさがかけ離れた切り抜きを外す (出現の時計、画面の文字、エフェクト、別の物)。
     種類の代表は、色の分布の中央値と、画素数の中央値。外したものは _rejected/ に移す (消さない)。"""
-    for folder in sorted(p for p in REC_OUT.iterdir() if p.is_dir() and not p.name.startswith("_")):
+    for folder in sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith("_")):
         files = sorted(folder.glob("*.png"))
         if len(files) < 8:
             continue
         hs = [_hist(f) for f in files]
         ref = np.median(np.stack([h for h, _ in hs]), axis=0)
         area = float(np.median([a for _, a in hs]))
-        bad = REC_OUT / "_rejected" / folder.name
+        bad = root / "_rejected" / folder.name
         n = 0
         for f, (h, a) in zip(files, hs):
             sim = float(h @ ref / (np.linalg.norm(h) * np.linalg.norm(ref) + 1e-9))
@@ -312,6 +414,14 @@ def sheet(per=14, size=64, root=None):
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "sheet":
         sheet(root=Path(sys.argv[2]) if len(sys.argv) > 2 else None)
+    elif len(sys.argv) > 1 and sys.argv[1] == "looks":
+        cut_looks()
+        sheet(size=60, per=20, root=LOOKS_OUT)
+    elif len(sys.argv) > 1 and sys.argv[1] == "enemy":
+        for m in sorted(Path(p).name for p in glob.glob("_frames/*")):
+            print(m, cut_enemy(m), "個", flush=True)
+        prune(root=ENEMY_OUT)
+        sheet(size=72, per=18, root=ENEMY_OUT)
     elif len(sys.argv) > 1 and sys.argv[1] == "rec":
         cut_rec(multi="multi" in sys.argv)
         sheet(size=72, per=18, root=REC_OUT)
