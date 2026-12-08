@@ -32,6 +32,11 @@ class Capture:
         self.count = 0
         self._stop = False
         self._lock = threading.Lock()   # フレームの変換は同時に呼ぶと落ちるので 1 つずつ行う
+        # 映像をそのまま残すためのもの (start_video)。端末から届いた H.264 を、解像度も枚数も落とさずファイルへ書く
+        self._video = None              # (映像のファイル, 時刻のファイル)。録っていない間は None
+        self._video_lock = threading.Lock()
+        self._header = b""              # ストリームの先頭に 1 度だけ届く設定 (SPS/PPS)。途中から録るファイルの先頭に要る
+        self._gop = []                  # 直前のキーフレームから今までのパケット [(受け取った時刻, データ)]。途中から録り始めても絵が出るように
 
         subprocess.run([ADB, "push", SERVER_JAR, DEVICE_JAR], capture_output=True, check=True)
         subprocess.run([ADB, "forward", f"tcp:{PORT}", "localabstract:scrcpy"],
@@ -80,14 +85,25 @@ class Capture:
                 data = self._recv(size)
                 if pts & _FLAG_CONFIG:
                     config = data
+                    self._header = data
                     continue
+                key = False
                 for f in codec.decode(av.Packet(config + data)):
                     with self._lock:
                         self.frame = f.to_ndarray(width=FRAME_W, height=FRAME_H, format="rgb24")
                         self._raw = f
                     self.frame_time = time.perf_counter()
                     self.count += 1
+                    key = key or bool(f.key_frame)
                 config = b""
+                with self._video_lock:
+                    stamp = time.time()
+                    if key:
+                        self._gop = []
+                    self._gop.append((stamp, data))
+                    if self._video is not None:
+                        self._video[0].write(data)
+                        self._video[1].write(f"{stamp:.4f}\n")
         except (ConnectionError, OSError):
             pass
 
@@ -95,6 +111,26 @@ class Capture:
         """最新フレームを実画面の解像度 (SCREEN_H, SCREEN_W, 3) で返す。"""
         with self._lock:
             return self._raw.to_ndarray(width=SCREEN_W, height=SCREEN_H, format="rgb24")
+
+    def start_video(self, path):
+        """届いた映像を、そのまま path (.h264) に書き始める。画面 1 枚ごとの受け取り時刻 (time.time) を path + ".times" に
+        1 行ずつ書く。解像度は実画面のまま、枚数も届いたぶん全部 (bot が見ているものと同じ)。tools/video_frames.py で読む。"""
+        with self._video_lock:
+            if self._video is not None:
+                return
+            video, times = open(path, "wb"), open(str(path) + ".times", "w")
+            video.write(self._header)
+            for stamp, data in self._gop:      # 直前のキーフレームから書く (途中から書いたファイルは、次のキーフレームまで絵が出ない)
+                video.write(data)
+                times.write(f"{stamp:.4f}\n")
+            self._video = (video, times)
+
+    def stop_video(self):
+        with self._video_lock:
+            if self._video is not None:
+                for f in self._video:
+                    f.close()
+                self._video = None
 
     def wait_frame(self, timeout=10.0):
         """最初のフレームが届くまで待って返す。"""
@@ -107,6 +143,7 @@ class Capture:
 
     def close(self):
         self._stop = True
+        self.stop_video()
         self._sock.close()
         self._server.terminate()
         subprocess.run([ADB, "forward", "--remove", f"tcp:{PORT}"], capture_output=True)

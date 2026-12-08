@@ -47,7 +47,7 @@ class World:
     # ── 自分が出したカード ──
     def play(self, name, col, row):
         card = A.ALIASES.get(name, name)
-        if card not in A.CARDS:
+        if card not in A.CARDS and card not in A.MIXED:
             return
         self.arena.add("own", card, col + 0.5, row + 0.5, level=self.cards[name].get("level", 9), at=self.arena.t)
         self._pending.append(name)
@@ -96,9 +96,10 @@ class World:
         合うものが無ければ、建物や死に際から出たユニット (墓石のスケルトンなど) なので、種類の名前のまま。"""
         for name in self._pending:
             card = A.ALIASES.get(name, name)
-            if A.CARDS[card][1] == u.st["cname"]:
+            parts = A.MIXED.get(card) or ((card, A.CARDS[card][2]),)      # 2 種類が出るカードは、どちらの種類でもそのカードのもの
+            if any(A.CARDS[part][1] == u.st["cname"] for part, _ in parts):
                 group = sum(1 for v in self.arena.sides[0] if self.card_of.get(v.uid) == name and v.born == u.born)
-                if group + 1 >= A.CARDS[card][2]:
+                if group + 1 >= sum(n for _, n in parts):
                     self._pending.remove(name)
                 return name
         return u.name

@@ -49,6 +49,9 @@ TOWER_BIAS = 2.0          # 建物狙いのユニットが狙いを選ぶとき�
 # 公開データ (2023 年) のゴブリンの小屋は「11 秒ごとに 3 体」の古い仕様なので、いまの仕様に置き換えている。
 # 距離と間隔はデータに無く、仮の値 (実際の動きを見て直す)
 THROWN = {"goblin_barrel": ("goblins", 3, 400 / 60.0)}    # 樽ゴブ: 中身、体数、樽の速さ (タイル/秒、ゲームのデータ)
+# 1 枚で 2 種類のユニットが出るカード: (中身のカード, 体数) の組。出すと、それぞれが同じ点に出る
+# (ゲームでは前後に分かれて並ぶが、並びはまだ測っていないので、どちらも置いた点のまわりに置く)
+MIXED = {"goblin_gang": (("goblins", 3), ("spear_goblins", 3))}
 SPAWN_WHEN_NEAR = {"GoblinHut": (6.5, 1.9)}
 KEEP_MARGIN = 1.0         # 狙いを乗り換えるのは、別の相手がこの距離 (タイル) 以上近いときだけ
 BRIDGE_HALF = 1.0         # 橋の幅の半分 (橋は 2 マス幅)。中心がこの内側にいれば橋の上
@@ -402,6 +405,10 @@ class Arena:
         """side ("own" / "enemy") のカード name を位置 (col, row) に出す。at は出す時刻 (秒)。
         count を省くとそのカード 1 枚ぶんの体数 (ゴブリンなら 4 体)。画面で見えた 1 体だけ置くなら count=1。
         hp は残り体力の割合 (0〜1。省くと満タン)。ready=True は「もう場にいて動いている」ユニット: 出現の待ち時間なしで置く。"""
+        if name in MIXED and count is None:
+            for part, n in MIXED[name]:
+                self.add(side, part, col, row, level, at, count=n, hp=hp, ready=ready)
+            return
         if name in THROWN:
             # 投げ込まれる樽: キングタワーから飛んで、着地した所に中身が出る (飛んでいる間は何も起きない)
             inside, n, speed = THROWN[name]

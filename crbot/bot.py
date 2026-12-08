@@ -34,6 +34,9 @@ SAME_UNIT_DIST = 1.5              # 着弾前後で、同じ種類の敵がこ�
 # 環境変数 CRBOT_FRAMES にフォルダを指定すると、対戦中の画面を FRAME_EVERY_SEC ごとに JPEG で保存する
 # (敵ユニットの見本を増やしたり、後から試合を見返したりするため)
 FRAME_DIR = os.environ.get("CRBOT_FRAMES")
+# 環境変数 CRBOT_VIDEO にフォルダを指定すると、対戦中の映像を解像度も枚数も落とさずに残す (1 試合 約 200 MB)。
+# 体力ゲージや倒された瞬間のように、画面の流れで確かめるものの材料
+VIDEO_DIR = os.environ.get("CRBOT_VIDEO")
 PRESELECT = os.environ.get("CRBOT_PRESELECT", "1") != "0"    # 次に出すつもりのカードを先に選んでおく (出すときのタップが 1 回で済む)
 PRESELECT_EVERY = 1.0             # 「エリクサーが足りたら何を出すか」を調べ直す間隔 (秒)。盤面が前に調べたときと同じなら調べ直さない
 SNAP_DIR = os.environ.get("CRBOT_SNAPS", "snaps")    # 判断に使った盤面を保存する場所 (空にすると保存しない)
@@ -249,6 +252,9 @@ def run(cap, ctl, log=print, match_log=None):
     if FRAME_DIR:
         frame_dir = Path(FRAME_DIR) / time.strftime("%Y%m%d-%H%M%S")
         frame_dir.mkdir(parents=True, exist_ok=True)
+    if VIDEO_DIR:
+        Path(VIDEO_DIR).mkdir(parents=True, exist_ok=True)
+        cap.start_video(Path(VIDEO_DIR) / f"{match_name}.h264")
     while True:
         # 同じ画面をもう一度調べても何も変わらない: 新しい画面が届くまで待つ (対戦中は 1 秒に 30 枚届く)
         wait_until = time.time() + 0.1
@@ -503,6 +509,7 @@ def run(cap, ctl, log=print, match_log=None):
                                  cost=tactics.CARDS[name]["cost"])
             log(f"         {name} -> ({col},{row})  elixir {before} -> {after}{'' if ok else '  (出せなかった)'}")
         time.sleep(0.15)        # 手札の入れ替わりが画面に出るまで待つ
+    cap.stop_video()
     looks.finish(beliefs, start)
     found = unknown_units.finish()
     if found:
