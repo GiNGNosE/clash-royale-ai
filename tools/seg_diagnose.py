@@ -172,7 +172,7 @@ if __name__ == "__main__":
         where(sys.argv[2] if len(sys.argv) > 2 else "model_front.pt")
     elif cmd == "ground":
         ground()
-    elif cmd != "clutter":
+    elif cmd not in ("clutter", "enemy"):
         print(__doc__)
 
 
@@ -247,3 +247,76 @@ def clutter(model="model_front.pt", per_card=120):
 
 if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "clutter":
     clutter(sys.argv[2] if len(sys.argv) > 2 else "model_front.pt")
+
+
+def enemy(write=True):
+    """相手のユニットの位置のずれを、種類ごとに測る。材料は、CRBOT_SPAWNS=seg/spawns を付けて回した試合で残した、
+    出たばかりの相手のユニットの縦長の絵 (上端 = レベル表示の中心、横の中心 = 体の中心)。
+    出現の時計 (白い文字盤に赤い扇形) の中心が、ゲームの上でのそのユニットの位置。bot は、どの種類も
+    「レベル表示の下端から FEET_DY 画素下」を足元としているので、背の高い種類では足元に届かず、位置が相手側にずれる。
+    個体ごとに 1 つの値 (その個体の絵の中央値) にして、種類ごとの中央値を crbot/unit_feet.json に書く
+    (6 体以上あり、6 割以上が中央値の ±0.3 マスに収まる種類だけ。何体かで出るカードは、時計が一団に 1 つなので、ばらつきが大きくて入らないことが多い)。"""
+    import glob
+    from crbot.controller import TILE_H, TILE_W
+    from crbot.units import BOX_H, FEET_DY
+    feet = BOX_H // 2 + FEET_DY
+
+    def clock(a):
+        r, g, b = a[..., 0].astype(int), a[..., 1].astype(int), a[..., 2].astype(int)
+        face = ((r > 205) & (g > 200) & (b > 190)) | ((r > 190) & (g < 70) & (b < 80))
+        best = None
+        for area, m in sc.components(face, 700):
+            ys, xs = np.nonzero(m)
+            h, w = ys.max() - ys.min() + 1, xs.max() - xs.min() + 1
+            if area > 2600 or not 0.8 < h / w < 1.25 or area / (h * w) < 0.62 or not 34 <= w <= 58:
+                continue
+            cand = (xs.min() + w / 2, ys.min() + h / 2)
+            if best is None or abs(cand[0] - 80) < abs(best[0] - 80):
+                best = cand
+        return best
+
+    logs = sorted(Path(p).stem for p in glob.glob("logs/*.jsonl"))
+    per_id = collections.defaultdict(list)
+    for folder in sorted(glob.glob("seg/spawns/*")):
+        name = Path(folder).name
+        near = [name_ for name_ in logs if name_[:8] == name[:8]]
+        if not near:
+            continue
+        lg = min(near, key=lambda name_: abs(int(name_[-6:]) - int(name[-6:])))
+        types = collections.defaultdict(collections.Counter)
+        for line in open(f"logs/{lg}.jsonl"):
+            r = json.loads(line)
+            if r["type"] == "state":
+                for u in r.get("units", []):
+                    if u.get("side") == "enemy" and u.get("type") != "unknown":
+                        types[u.get("id")][u["type"]] += u.get("conf", 0)
+        for f in sorted(glob.glob(folder + "/*.jpg")):
+            uid = int(Path(f).name[:4])
+            if uid in types:
+                c = clock(np.asarray(Image.open(f).convert("RGB")))
+                if c:
+                    per_id[(name, uid, types[uid].most_common(1)[0][0])].append(((c[1] - feet) / TILE_H, (c[0] - 80) / TILE_W))
+    rows = collections.defaultdict(list)
+    for (_, _, kind), v in per_id.items():
+        rows[kind].append(np.median(np.array(v), axis=0))
+    table = {}
+    for kind, v in sorted(rows.items(), key=lambda kv: -len(kv[1])):
+        a = np.array(v)
+        q1, med, q3 = np.percentile(a[:, 0], [25, 50, 75])
+        # 表に入れるのは、6 体以上あって、6 割以上が中央値の ±0.3 マスに収まる種類 (時計の探し違いが少し混ざっても外れないように)
+        ok = len(v) >= 6 and float((np.abs(a[:, 0] - med) <= 0.3).mean()) >= 0.6
+        print(f"{kind}: {len(v)} 体、時計の中心 − bot の足元 = {med:+.2f} マス (4 分位 {q1:+.2f}〜{q3:+.2f})、横 {np.median(a[:, 1]):+.2f} マス"
+              + ("" if ok else "  ← 数が少ないか、ばらつきが大きいので表には入れない"), flush=True)
+        if ok:
+            table[kind] = {"rows": round(float(med), 2), "n": len(v), "q1": round(float(q1), 2), "q3": round(float(q3), 2)}
+    if write:
+        Path("crbot/unit_feet.json").write_text(json.dumps({
+            "_about": "相手のユニットの位置の直し (行。正 = 自分側へ)。bot はどの種類も「レベル表示の下端から同じ距離」を足元としているので、"
+                      "背の高い種類は実際より相手側にずれる。出現の時計の中心 (ゲームの上での位置) と比べて測った値 (tools/seg_diagnose.py enemy)。"
+                      "載っていない種類は、まだ測れていない (直さない)",
+            "rows": table}, ensure_ascii=False, indent=1) + "\n")
+        print("crbot/unit_feet.json に書いた:", {k: v["rows"] for k, v in table.items()})
+
+
+if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "enemy":
+    enemy()

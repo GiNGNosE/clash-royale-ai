@@ -7,6 +7,7 @@
 出したカードを logs/ に記録する。
 """
 import dataclasses
+import json
 import os
 import pickle
 import time
@@ -48,6 +49,10 @@ START_LAG_SEC = 4.0
 # 環境変数 CRBOT_SEG=1 で、輪郭の検出器 (segment.py) を使う: 自分のユニットの位置を画面で確かめて直す。
 # 試作で、実機の試合ではまだ確かめていないので、指定したときだけ動く。SEG_EVERY 周に 1 回かける (1 回 8 ミリ秒ほど)
 USE_SEG = os.environ.get("CRBOT_SEG") == "1"
+# 環境変数 CRBOT_SPAWNS にフォルダを指定すると、出たばかりの相手のユニットの絵 (縦長) を残す (位置の基準を測るための材料)
+SPAWN_DIR = os.environ.get("CRBOT_SPAWNS")
+_feet_file = Path(__file__).parent / "unit_feet.json"
+ENEMY_FEET = {k: v["rows"] for k, v in json.loads(_feet_file.read_text())["rows"].items()} if _feet_file.exists() else {}
 SEG_EVERY = 3
 STALL_SEC = 4.0                   # 対戦中にこの秒数、新しい画面が届かなければ接続切れとみなす
 UNKNOWN_CARD_SEC = 5.0            # 手札のスロットがこの秒数見分けられなければ、知らないカードとみなす
@@ -204,6 +209,7 @@ def run(cap, ctl, log=print, match_log=None):
     played = failed = 0
     last_seen = start = time.time()
     segmenter, seg_turn = None, 0
+    spawn_last, match_name = {}, time.strftime("%Y%m%d-%H%M%S")
     if USE_SEG:
         from .segment import Segmenter
         segmenter = Segmenter()
@@ -301,11 +307,29 @@ def run(cap, ctl, log=print, match_log=None):
         enemy_levels.update(full, enemies)
         enemy_squads.update(now, enemies, enemy_tracker)
         beliefs.update(now, enemies, enemy_tracker, enemy_squads, enemy_levels)
+        # 相手の位置を、種類ごとに測ったずれで直す (unit_feet.json)。足元は、どの種類も「レベル表示から同じ距離」で求めているので、
+        # 背の高い種類 (ジャイアントなど) は実際より相手側に出る。種類が分かったあとで直す (追跡は、直す前の位置で続ける)
+        for u in enemies:
+            shift = ENEMY_FEET.get(u.get("type"))
+            if shift:
+                u["pos"] = [u["pos"][0], round(u["pos"][1] + shift, 2)]
+                u["tile"] = [u["tile"][0], int(u["pos"][1])]
         # 種類がまだ確定していない個体の切り出しを、細かい間隔で残す (識別器の見本と、判定の検証の材料)
         settled_ids = beliefs.frozen_ids(enemy_squads)
         for u in enemies:
             if u.get("id") not in settled_ids:
                 looks.add(now - start, u["id"], (unit_crop(full, u["bx"], u["y"]), background.crop(u["bx"], u["y"])))
+        if SPAWN_DIR:
+            # 出たばかりの相手のユニットの、レベル表示から下 340 画素を残す: 出現の時計 (= ゲームの上での位置) が写るので、
+            # bot が求めた足元の位置と比べて、種類ごとのずれを測れる (tools/seg_diagnose.py enemy)
+            for u in enemies:
+                if u.get("age", 9.0) <= 1.8 and now - spawn_last.get(u.get("id"), 0.0) >= 0.12 and 80 <= u["bx"] <= 1000:
+                    spawn_last[u.get("id")] = now
+                    from PIL import Image
+                    folder = Path(SPAWN_DIR) / match_name
+                    folder.mkdir(parents=True, exist_ok=True)
+                    Image.fromarray(full[u["y"]:u["y"] + 340, u["bx"] - 80:u["bx"] + 80]).save(
+                        folder / f"{u.get('id', 0):04d}_{now - start:07.2f}_{u['y']}_{u['bx']}.jpg", quality=90)
         laps.lap("追跡・レベル・組・手がかりの掛け合わせ")
         # タワーの体力: いま変わりうるタワーは毎回読む (続く 2 枚の画面で同じ値なら採用される)。それ以外は 0.5 秒おき
         before_hp = dict(towers.hp)
