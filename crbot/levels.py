@@ -117,7 +117,9 @@ def _bar_colours(px, side):
     r, g, b = px[..., 0], px[..., 1], px[..., 2]
     flash = (r > 215) & (g > 130) & (b > 190)          # 白〜薄いピンク
     if side == "enemy":      # 残っている分は赤〜ピンク、減った分は暗い赤紫
-        return ((r > 170) & (g < 125) & (b > 55) & (r - g > 80)) | flash, (r > 65) & (r < 130) & (g < 65) & (b > 40) & (b < 100)
+        # 減った分は赤紫 (実測 532943〜5f294a: 青が緑より 25 以上強い)。影になった地面の茶色 (5a442c など、緑のほうが強い) と区別する
+        return (((r > 170) & (g < 125) & (b > 55) & (r - g > 80)) | flash,
+                (r > 65) & (r < 130) & (g < 65) & (b > 40) & (b < 100) & (b - g > 12))
     return ((b > 190) & (r < 150) & (g > 140)) | (flash & (g > 215)), (b > 60) & (b < 150) & (r < 80) & (g < 100)     # 自分のユニットは水色と暗い青
 
 
@@ -165,88 +167,63 @@ def body_x(x, bar):
     return x + (bar + BAR_X0 - BADGE_HALF) // 2 if bar else x
 
 
-def read_hp(full_frame, x, y, side="enemy"):
-    """レベル表示の中心 (x, y) の右に出る体力ゲージを読んで、残り体力の割合 (0〜1) を返す。
-    ゲージは傷ついたユニットにだけ出る (満タンのときは出ない)。ゲージが見つからなければ None。"""
-    found = _bar(full_frame, x, y, side)
-    if found is None:
+GAUGE_LEAD = 8      # ゲージの左端の数 px はレベル表示の枠 (暗い色)。「残っている分」はこの px までに始まる
+GAUGE_GAP = 2       # 色の切れ目として許す px
+
+
+def read_gauge(full_frame, x, y, side="enemy"):
+    """レベル表示の中心 (x, y) の右に出る体力ゲージを、左から順にたどって読む。
+    (残っている分の右端 px, ゲージ全体の右端 px) を返す (どちらもゲージの左端から)。ゲージが見つからなければ None。
+    ゲージの形: 左から「残っている分」(明るい色) が続き、境目が 1 つあって、「減った分」(暗い色) が右端まで続く。
+    右端より先にある物 (隣のユニットの白い骨、別の表示) は見ない。減った分が、呪文のもやや他の表示で見えないときは、
+    全体の右端を None にして返す: ゲージの長さは種類で決まっていて変わらないので、個体を追っている側 (health.py) は
+    覚えてある長さと「残っている分」だけで体力を出せる。ゲージは傷ついたユニットにだけ出る (満タンのときは出ない)。"""
+    if y < BAR_THICK or y + BAR_THICK >= full_frame.shape[0] or x + BAR_X0 + BAR_MIN >= full_frame.shape[1]:
         return None
-    _, full, empty = found
-    if not empty.any():
-        return None          # 減った部分が見えない (満タン)
-    return float(full.sum()) / max(int(full.sum() + empty.sum()), 1)
+    rows = full_frame[y - 2:y + 3, x + BAR_X0:x + BAR_X0 + BAR_SCAN].astype(np.int16)
+    full, empty = _bar_colours(rows, side)
+    full, empty = full.sum(0) >= 3, empty.sum(0) >= 3            # 縦 5 px のうち 3 px 以上がその色の列
+    n = len(full)
 
+    def run(mask, start):
+        """start から、mask の列が (GAUGE_GAP px までの切れ目を許して) 続く右端。"""
+        end = start
+        for i in range(start, n):
+            if mask[i]:
+                end = i + 1
+            elif i - end >= GAUGE_GAP:
+                break
+        return end
 
-class LevelVotes:
-    """敵のレベルを決めて覚える。
-
-    - 個体ごと: 読んだレベルを何回か集めて多数決で決める (1 回の読みは、重なりやエフェクトで外れることがある)
-    - 種類ごと: 同じ相手の同じ種類のコマは、試合中ずっと同じレベル。一度決まったら覚えておき、
-      あとから出てきた同じ種類のコマには、読み直さずにそのレベルを付ける (確かめのために 1〜2 回だけ読む)
-    - 見分けの助け: ある個体から読めたレベルが、判定された種類の覚えてあるレベルと違うなら、その判定は怪しい。
-      ほかの候補の中に、読めたレベルと合う種類があれば、そちらに直す
-    """
-
-    ENOUGH = 8       # 個体ごとに、これだけ読めたらそれ以上は読まない
-    CHECK = 2        # 種類のレベルがもう決まっているときに、確かめとして読む回数
-    MIN_VOTES = 2    # 同じ値がこの回数読めたら、その個体のレベルとして使う
-    TYPE_VOTES = 2   # ある種類について、この数の個体で同じレベルが読めたら、その種類のレベルとして覚える
-    SWITCH_SHARE = 0.3   # 見分けを直すとき、直す先の種類が、今の判定の何割以上の票を持っている必要があるか
-
-    def __init__(self):
-        self._votes = {}         # 個体の番号 → {レベル: 回数}
-        self._counted = {}       # 個体の番号 → 種類ごとの集計に数えた (種類, レベル)
-        self.by_type = {}        # 種類 → {レベル: 個体数}
-        self._hp = {}            # 個体の番号 → 最後に読めた残り体力の割合
-
-    def known(self, kind):
-        """種類 kind の覚えてあるレベル (まだ決まっていなければ None)。"""
-        votes = self.by_type.get(kind)
-        if not votes:
+    first = next((i for i in range(min(GAUGE_LEAD, n)) if full[i]), None)
+    fill = run(full, first) if first is not None else 0
+    if fill > BAR_MAX:
+        return None                                              # 長すぎる: 背景の赤い線や絨毯
+    if fill:
+        # 太さ: ゲージは細い帯 (実測 9〜17 px)。同じ色が上下に太く続くなら、背景やユニットの体
+        mid = x + BAR_X0 + (first + fill) // 2
+        col = full_frame[y - BAR_THICK:y + BAR_THICK + 1, mid:mid + 1].astype(np.int16)
+        on = _bar_colours(col, side)[0][:, 0]
+        top = bottom = BAR_THICK
+        while top > 0 and on[top - 1]:
+            top -= 1
+        while bottom < 2 * BAR_THICK and on[bottom + 1]:
+            bottom += 1
+        if on[BAR_THICK] and bottom - top + 1 > BAR_THICK:
             return None
-        level = max(votes, key=votes.get)
-        return level if votes[level] >= self.TYPE_VOTES and votes[level] >= 0.7 * sum(votes.values()) else None
+    start = fill if fill else next((i for i in range(min(GAUGE_LEAD, n)) if empty[i]), None)
+    if start is None:
+        return None
+    gap = next((i for i in range(start, min(start + GAUGE_GAP + 2, n)) if empty[i]), None)
+    end = run(empty, gap) if gap is not None else start
+    if end - start >= 3 and BAR_MIN <= end <= BAR_MAX:
+        return fill, end
+    return (fill, None) if fill >= 3 else None
 
-    def update(self, full_frame, enemies):
-        """enemies (追跡ずみの敵) に "level" を書き込む。まだ決まらない個体には付けない。"""
-        for u in enemies:
-            i = u.get("id")
-            if i is None or "x" not in u:
-                continue
-            votes = self._votes.setdefault(i, {})
-            limit = self.CHECK if self.known(u.get("type")) is not None else self.ENOUGH
-            if sum(votes.values()) < limit:
-                level = read(full_frame, u["x"], u["y"], "enemy")
-                if level is not None:
-                    votes[level] = votes.get(level, 0) + 1
-            if votes:
-                level = max(votes, key=votes.get)
-                if votes[level] >= self.MIN_VOTES:
-                    u["level"] = level
-            # 体力: ゲージが読めたらその割合を覚える。体力は減る一方なので、読めなかった画面では前の値のまま
-            hp = read_hp(full_frame, u["x"], u["y"], "enemy")
-            if hp is not None:
-                self._hp[i] = min(hp, self._hp.get(i, 1.0)) if hp > self._hp.get(i, 1.0) + HEAL_SLACK else hp
-            if i in self._hp:
-                u["hp"] = round(self._hp[i], 2)
 
-    def settle(self, enemies, tracker=None):
-        """種類が決まったあとに呼ぶ: 種類ごとのレベルを覚え、読めていない個体に付ける。
-        読めたレベルから種類を付け替えることはしない (それは belief.py が、確定した種類についてだけ、手がかりの 1 つとして使う)。"""
-        for u in enemies:
-            i, kind = u.get("id"), u.get("type")
-            if i is None or kind in (None, "unknown"):
-                continue
-            own = u.get("level")
-            if own is not None and self._counted.get(i) != (kind, own):
-                old = self._counted.get(i)
-                if old:                                   # 種類かレベルの判定が変わった個体は、前の集計から外す
-                    self.by_type[old[0]][old[1]] -= 1
-                self.by_type.setdefault(kind, {})
-                self.by_type[kind][own] = self.by_type[kind].get(own, 0) + 1
-                self._counted[i] = (kind, own)
-            known = self.known(kind)
-            if known is None:
-                continue
-            if own is None:
-                u["level"] = known                        # 同じ種類のコマは同じレベル: 読み直さずに付ける
+def read_hp(full_frame, x, y, side="enemy"):
+    """体力ゲージを読んで、残り体力の割合 (0〜1) を返す (この 1 枚だけで決めた値)。ゲージが見つからなければ None。"""
+    found = read_gauge(full_frame, x, y, side)
+    if found is None or found[1] is None:
+        return None
+    return found[0] / found[1]

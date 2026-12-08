@@ -19,7 +19,7 @@ from .controller import Controller, card_xy, tile_xy
 from .matchlog import MatchLog
 from .menu import wait_result
 from .state import read_elixir
-from . import barrel, belief, learning, levels, menu, planner, scout, squads, tactics, world
+from . import barrel, belief, health, learning, levels, menu, planner, scout, squads, tactics, world
 from .towers import TowerTracker
 from .units import CLASSES, Background, EnemyTracker, classify_many, classify_probs, find_units, unit_crop
 
@@ -233,6 +233,7 @@ def run(cap, ctl, log=print, match_log=None):
     enemy_elixir = tactics.EnemyElixir(time.time(), lag=START_LAG_SEC)     # 相手のエリクサーの推定
     enemy_levels = levels.LevelVotes()                   # 敵のレベルを画面の数字から読む (模擬戦の体力・攻撃力に使う)
     board = world.World(tactics.CARDS)                   # 盤面の記憶: 自分のユニットを模擬戦と同じ決まりで動かし続け、見えたら実際の値に直す
+    healths = health.Health()                            # 個体ごとの体力の記録 (ゲージの読み取りを流れでつなぐ。攻撃を受けた時刻と量も残す)
     own_tracker = EnemyTracker()                         # 自分のユニットの表示を、個体ごとに追いかける
     own.world = board
     beliefs = belief.Beliefs()                           # 敵の種類を、手がかりを掛け合わせて決める (自信のある個体は判定をやり直さない)
@@ -310,6 +311,8 @@ def run(cap, ctl, log=print, match_log=None):
             Image.fromarray(full).save(frame_dir / f"{now - start:06.1f}.jpg", quality=90)
         enemies = enemy_tracker.update(now, [u for u in units if u["side"] == "enemy"],
                                        others=[u for u in units if u["side"] == "own"])
+        # 体力: 画面 1 枚ずつのゲージの読み取りを、個体ごとの流れとしてつないで決める (health.py)。"hp" が付く
+        healths.update(now, "enemy", enemies, [levels.read_gauge(full, u["x"], u["y"], "enemy") for u in enemies])
         enemy_levels.update(full, enemies)
         enemy_squads.update(now, enemies, enemy_tracker)
         beliefs.update(now, enemies, enemy_tracker, enemy_squads, enemy_levels)
@@ -393,10 +396,7 @@ def run(cap, ctl, log=print, match_log=None):
         look = mine if own.world is None else board.unsettled(mine)
         for u, sc in zip(look, classify_many([(unit_crop(full, u["bx"], u["y"]), background.crop(u["bx"], u["y"])) for u in look])):
             u["scores"] = {k: round(v, 2) for k, v in sorted(sc.items(), key=lambda kv: -kv[1])[:3]}    # 見た目の判定 (出したカードとの照合に使う)
-        for u in mine:
-            hp = levels.read_hp(full, u["x"], u["y"], "own")
-            if hp is not None:
-                u["hp"] = round(hp, 2)
+        healths.update(now, "own", mine, [levels.read_gauge(full, u["x"], u["y"], "own") for u in mine])
         own.observe(now, mine, enemies, [k for k, hp in towers.hp.items() if hp == 0])
         if segmenter is not None:
             seg_turn += 1
