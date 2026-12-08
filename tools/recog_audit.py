@@ -171,7 +171,7 @@ def check():
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "check":
         check()
-    elif len(sys.argv) > 1:
+    elif len(sys.argv) > 1 and sys.argv[1] != "prepare":
         seg = Segmenter()
         for m in sys.argv[1:]:
             res = audit(m, seg)
@@ -179,3 +179,76 @@ if __name__ == "__main__":
                 print(m, dict(res[0]), flush=True)
     else:
         print(__doc__)
+
+
+def prepare(matches, per_match=5, out=Path("seg/eyes")):
+    """目で見る検査の材料を作る: 試合ごとに、ユニットがいる画面を per_match 枚選び、bot の認識 (相手 = 赤い四角 E、自分 = 青い四角 O) と
+    マス目を重ねた絵 (上半分・下半分) と、認識の一覧 (.txt) を置く。4 場面ごとに batchNN フォルダに分ける。
+    場面の一覧 (どの試合のどの時刻か、bot の認識の中身) は scenes.json に残し、あとで結果と結びつける。"""
+    from PIL import ImageDraw, ImageFont
+    from crbot.controller import COLS
+    try:
+        font = ImageFont.truetype("/System/Library/Fonts/Helvetica.ttc", 22)
+        small = ImageFont.truetype("/System/Library/Fonts/Helvetica.ttc", 18)
+    except OSError:
+        font = small = None
+
+    def px(c, r):
+        return ARENA_LEFT + c * TILE_W, RIVER_Y + (r - ROWS / 2) * TILE_H
+
+    picked = []
+    for m in matches:
+        files = sorted(glob.glob(f"_frames/{m}/*.jpg"))
+        states = [r for r in (json.loads(line) for line in open(f"logs/{m}.jsonl")) if r["type"] == "state"]
+        if not files or not states:
+            continue
+        st = np.array([s["t"] for s in states])
+        cand = []
+        for f in files:
+            ft = float(Path(f).stem)
+            k = int(np.argmin(np.abs(st - ft)))
+            s = states[k]
+            n = sum(u.get("side") == "enemy" for u in s.get("units", [])) + len(s.get("own_field") or [])
+            if abs(st[k] - ft) <= 0.2 and n >= 2 and ft > 10:
+                cand.append((ft, f, s))
+        step = max(len(cand) // per_match, 1)
+        picked += [(m,) + c for c in cand[step // 2::step][:per_match]]
+    scenes = []
+    for n, (m, ft, f, s) in enumerate(picked, 1):
+        folder = out / f"batch{(n - 1) // 4 + 1:02d}"
+        folder.mkdir(parents=True, exist_ok=True)
+        im = Image.open(f).convert("RGB")
+        d = ImageDraw.Draw(im)
+        for c in range(0, COLS + 1, 2):
+            x = px(c, 0)[0]
+            d.line([x, px(0, 0)[1], x, px(0, ROWS)[1]], fill=(255, 255, 255), width=1)
+            d.text((x + 3, px(0, 0)[1] + 2), str(c), fill=(255, 255, 0), font=small)
+        for r in range(0, ROWS + 1, 2):
+            y = px(0, r)[1]
+            d.line([px(0, 0)[0], y, px(COLS, 0)[0], y], fill=(255, 255, 255), width=1)
+            d.text((px(0, 0)[0] + 3, y + 2), str(r), fill=(255, 255, 0), font=small)
+        units, legend = [], []
+        for i, u in enumerate(u for u in s.get("units", []) if u.get("side") == "enemy"):
+            x, y = px(*u["pos"])
+            d.rectangle([x - 18, y - 18, x + 18, y + 18], outline=(255, 40, 40), width=4)
+            d.text((x + 22, y - 12), f"E{i + 1}", fill=(255, 40, 40), font=font)
+            legend.append(f"E{i + 1}: enemy '{u['type']}' at tile ({u['pos'][0]:.1f}, {u['pos'][1]:.1f})")
+            units.append({"label": f"E{i + 1}", "side": "enemy", "type": u["type"], "pos": u["pos"], "conf": u.get("conf")})
+        for i, u in enumerate(s.get("own_field") or []):
+            x, y = px(u[1], u[2])
+            d.rectangle([x - 18, y - 18, x + 18, y + 18], outline=(40, 150, 255), width=4)
+            d.text((x + 22, y - 12), f"O{i + 1}", fill=(40, 150, 255), font=font)
+            legend.append(f"O{i + 1}: own '{u[0]}' at tile ({u[1]:.1f}, {u[2]:.1f})")
+            units.append({"label": f"O{i + 1}", "side": "own", "type": u[0], "pos": [u[1], u[2]]})
+        y0, ym, y1 = int(px(0, -1)[1]), int(px(0, 16)[1]), int(px(0, 33)[1])
+        im.crop((0, y0, 1080, ym + 60)).save(folder / f"scene{n:02d}_top.png")
+        im.crop((0, ym - 60, 1080, y1)).save(folder / f"scene{n:02d}_bottom.png")
+        (folder / f"scene{n:02d}.txt").write_text("\n".join(legend) if legend else "(the bot recognised no units in this frame)")
+        scenes.append({"scene": n, "batch": folder.name, "match": m, "t": ft, "frame": f, "units": units})
+    (out / "scenes.json").write_text(json.dumps(scenes, ensure_ascii=False, indent=1))
+    print(len(scenes), "場面を", out, "に置いた")
+    return scenes
+
+
+if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "prepare":
+    prepare(sys.argv[2:])
