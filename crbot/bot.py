@@ -323,7 +323,7 @@ def run(cap, ctl, log=print, match_log=None):
             # 出たばかりの相手のユニットの、レベル表示から下 340 画素を残す: 出現の時計 (= ゲームの上での位置) が写るので、
             # bot が求めた足元の位置と比べて、種類ごとのずれを測れる (tools/seg_diagnose.py enemy)
             for u in enemies:
-                if u.get("age", 9.0) <= 1.8 and now - spawn_last.get(u.get("id"), 0.0) >= 0.12 and 80 <= u["bx"] <= 1000:
+                if u.get("age", 9.0) <= 3.2 and now - spawn_last.get(u.get("id"), 0.0) >= 0.12 and 80 <= u["bx"] <= 1000:
                     spawn_last[u.get("id")] = now
                     from PIL import Image
                     folder = Path(SPAWN_DIR) / match_name

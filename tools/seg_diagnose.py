@@ -296,9 +296,12 @@ def enemy(write=True):
                 c = clock(np.asarray(Image.open(f).convert("RGB")))
                 if c:
                     per_id[(name, uid, types[uid].most_common(1)[0][0])].append(((c[1] - feet) / TILE_H, (c[0] - 80) / TILE_W))
+    # 個体ごとの値は、時計が見えていた最後の 3 枚の中央値: 現れた直後は、上から落ちてくる動きの途中で、レベル表示が高い所にある
+    # (ジャイアントで、現れて 0.9 秒は +1.27 マス、1.6 秒で +0.67 マスと、時間とともに小さくなる)。着地したあとの値を使う
     rows = collections.defaultdict(list)
     for (_, _, kind), v in per_id.items():
-        rows[kind].append(np.median(np.array(v), axis=0))
+        if len(v) >= 3:
+            rows[kind].append(np.median(np.array(v[-3:]), axis=0))
     table = {}
     for kind, v in sorted(rows.items(), key=lambda kv: -len(kv[1])):
         a = np.array(v)
@@ -319,4 +322,4 @@ def enemy(write=True):
 
 
 if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "enemy":
-    enemy()
+    enemy(write="write" in sys.argv)      # 表に書くのは、write を付けたときだけ (値の決め方がまだ固まっていない)
