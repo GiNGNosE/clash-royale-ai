@@ -372,6 +372,10 @@ def run(cap, ctl, log=print, match_log=None):
             seg_turn += 1
             if seg_turn % SEG_EVERY == 0:      # 輪郭の検出器で、まだ表示の出ていない自分のユニットの位置を画面に合わせる
                 own.observe_shapes(now, segmenter.own_units(cap.frame))
+                for fix in getattr(own, "shape_fixes", []):          # どれだけ直したかを、試合の記録に残す (あとで確かめる)
+                    if match_log:
+                        match_log._write("shape", **fix)
+                own.shape_fixes = []
                 laps.lap("輪郭の検出器")
         try:
             board.step(now, enemies, mine, towers.hp)

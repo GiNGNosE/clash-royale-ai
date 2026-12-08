@@ -745,6 +745,7 @@ OWN_LOST_SEC = 1.5            # 一度見えた自分のユニット・建物が
 
 
 SHAPE_MATCH = 3.0             # 輪郭の検出器の結果を使うのは、見積もりの位置からこのマス数以内のときだけ (保存済みの画面で、4 マス離れた拾い違いがあった)
+SHAPE_AFTER = 2.0             # 同じく、出してからこの秒数が過ぎたユニットだけ
 SHAPE_MIN_CELLS = 10          # 同じく、かたまりがこのマス数以上のときだけ (小さいかたまりは拾い違いが多い)
 
 
@@ -801,7 +802,10 @@ class OwnUnits:
         対象は、レベル表示でまだ見えていない (傷ついていない) 歩くユニットだけ。見積もりから SHAPE_MATCH マス以内にいる、
         同じカードのかたまりのうち、いちばん近いものを 1 つずつ結びつける (遠いものは、検出器の拾い違いとみなして使わない)。
         生死の判断には使わない (検出器は見落とすことがあるので、見えなくなっても倒されたとはみなさない)。"""
-        entries = [e for e in getattr(self, "_field", []) if not e["building"] and e["pos"] is None and not self._gone(e, now)]
+        # 出した直後 (SHAPE_AFTER 秒まで) は使わない: 出現の時計や名前の表示が重なっていて、検出器が別の物を拾うことがある
+        # (実機の訓練で、出したばかりのナイトを 2.8 マス離れた相手のユニットの所へ動かした例があった)
+        entries = [e for e in getattr(self, "_field", []) if not e["building"] and e["pos"] is None
+                   and now - e["t"] >= SHAPE_AFTER and not self._gone(e, now)]
         pairs = []
         for i, s in enumerate(shapes):
             if s.get("cells", 0) < SHAPE_MIN_CELLS:
@@ -812,14 +816,18 @@ class OwnUnits:
                 ex, ey = self._expected(e, now)
                 d = ((s["pos"][0] - ex) ** 2 + (s["pos"][1] - ey) ** 2) ** 0.5
                 if d <= SHAPE_MATCH:
-                    pairs.append((d, i, id(e), e))
+                    pairs.append((d, i, id(e), e, (ex, ey)))
         used_s, used_e = set(), set()
-        for d, i, key, e in sorted(pairs, key=lambda p: p[0]):
+        for d, i, key, e, was in sorted(pairs, key=lambda p: p[0]):
             if i in used_s or key in used_e:
                 continue
             used_s.add(i)
             used_e.add(key)
             e["anchor"] = (shapes[i]["pos"][0], shapes[i]["pos"][1], now)
+            # 記録用: 合わせ直す前の見積もりと、合わせた場所 (bot.py が試合の記録に書く)
+            self.shape_fixes = getattr(self, "shape_fixes", []) + [
+                {"name": e["name"], "was": [round(was[0], 2), round(was[1], 2)],
+                 "now": [round(shapes[i]["pos"][0], 2), round(shapes[i]["pos"][1], 2)], "moved": round(d, 2)}]
 
     def observe(self, now, own_seen, enemies=(), fallen=()):
         """画面に見えている自分のユニット (レベル表示) を、出したカードの記録と結びつける。
