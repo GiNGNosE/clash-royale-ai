@@ -745,7 +745,8 @@ OWN_LOST_SEC = 1.5            # 一度見えた自分のユニット・建物が
 
 
 SHAPE_MATCH = 3.0             # 輪郭の検出器の結果を使うのは、見積もりの位置からこのマス数以内のときだけ (保存済みの画面で、4 マス離れた拾い違いがあった)
-SHAPE_AFTER = 2.0             # 同じく、出してからこの秒数が過ぎたユニットだけ
+SHAPE_AFTER = 2.6             # 同じく、出してからこの秒数が過ぎたユニットだけ (録画で測ると、それまでは輪郭が体の 14〜45% しか取れず、下端が 0.8〜1.0 マスずれる)
+SHAPE_AGAIN, SHAPE_AGAIN_SEC = 1.0, 0.5     # 2 回続けて見えたとみなす、位置の差の上限 (マス) と、間隔の上限 (秒)
 SHAPE_MIN_CELLS = 10          # 同じく、かたまりがこのマス数以上のときだけ (小さいかたまりは拾い違いが多い)
 
 
@@ -823,6 +824,12 @@ class OwnUnits:
                 continue
             used_s.add(i)
             used_e.add(key)
+            # 1 回見えただけでは動かさない: 前の回 (SHAPE_AGAIN_SEC 以内) にも、ほぼ同じ所 (SHAPE_AGAIN マス以内) で見えていたときだけ合わせる。
+            # 検出器がたまたま別の物を拾った 1 回では、位置を動かさないため
+            last, e["shape_last"] = e.get("shape_last"), (shapes[i]["pos"][0], shapes[i]["pos"][1], now)
+            if last is None or now - last[2] > SHAPE_AGAIN_SEC or \
+                    ((last[0] - shapes[i]["pos"][0]) ** 2 + (last[1] - shapes[i]["pos"][1]) ** 2) ** 0.5 > SHAPE_AGAIN:
+                continue
             e["anchor"] = (shapes[i]["pos"][0], shapes[i]["pos"][1], now)
             # 記録用: 合わせ直す前の見積もりと、合わせた場所 (bot.py が試合の記録に書く)
             self.shape_fixes = getattr(self, "shape_fixes", []) + [
