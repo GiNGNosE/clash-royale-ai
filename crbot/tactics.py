@@ -744,6 +744,10 @@ OWN_MEET_COLS = 3.0           # 自分のユニットの進む先にいるとみ
 OWN_LOST_SEC = 1.5            # 一度見えた自分のユニット・建物が、これだけ見えなければ倒された (壊された) とみなす
 
 
+SHAPE_MATCH = 3.0             # 輪郭の検出器の結果を使うのは、見積もりの位置からこのマス数以内のときだけ (保存済みの画面で、4 マス離れた拾い違いがあった)
+SHAPE_MIN_CELLS = 10          # 同じく、かたまりがこのマス数以上のときだけ (小さいかたまりは拾い違いが多い)
+
+
 class OwnUnits:
     """自分が出したユニットの記録。無傷の間は画面から位置が読めないので、
     出した場所と移動速度から今いるあたりを推定する (生死は時間で見切る粗い推定)。
@@ -774,7 +778,11 @@ class OwnUnits:
             return (e["col"], e["row"])
         # まだ傷ついていない (画面に表示が出ない) 間は、模擬戦と同じ道すじ (橋を通る) で進んだ場所を見積もる
         card = planner.A.ALIASES.get(e["name"], e["name"])
-        if card in planner.A.CARDS:
+        if e.get("anchor"):
+            # 輪郭の検出器が画面で見つけた場所 (observe_shapes) から、そのあと歩いたぶんだけ前へ進める
+            ac, ar, at = e["anchor"]
+            col, row = ac, max(ENEMY_TOWER_ROW, ar - CARDS[e["name"]]["speed"] * max(0.0, now - at))
+        elif card in planner.A.CARDS:
             col, row = planner.A.lone_path(card, CARDS[e["name"]].get("level", 9), e["col"], e["row"], max(0.0, now - e["t"]))
         else:
             speed = CARDS[e["name"]]["speed"]
@@ -787,6 +795,31 @@ class OwnUnits:
                 row, col = max(row, ey + 1.0), e["col"] if ey >= RIVER_ROW + 2 else col
         # 見積もりの位置も、盤面の決まり (川は橋だけ、タワーの上には乗れない) に合わせる
         return planner.A.legal(col, row, bool(flying) or bool(CARDS[e["name"]].get("jumps_river")), getattr(self, "_fallen", ()))
+
+    def observe_shapes(self, now, shapes):
+        """輪郭の検出器 (segment.py) が画面で見つけた自分のユニット [{"name", "pos", "cells"}] で、見積もりの位置を合わせ直す。
+        対象は、レベル表示でまだ見えていない (傷ついていない) 歩くユニットだけ。見積もりから SHAPE_MATCH マス以内にいる、
+        同じカードのかたまりのうち、いちばん近いものを 1 つずつ結びつける (遠いものは、検出器の拾い違いとみなして使わない)。
+        生死の判断には使わない (検出器は見落とすことがあるので、見えなくなっても倒されたとはみなさない)。"""
+        entries = [e for e in getattr(self, "_field", []) if not e["building"] and e["pos"] is None and not self._gone(e, now)]
+        pairs = []
+        for i, s in enumerate(shapes):
+            if s.get("cells", 0) < SHAPE_MIN_CELLS:
+                continue
+            for e in entries:
+                if e["name"] != s["name"]:
+                    continue
+                ex, ey = self._expected(e, now)
+                d = ((s["pos"][0] - ex) ** 2 + (s["pos"][1] - ey) ** 2) ** 0.5
+                if d <= SHAPE_MATCH:
+                    pairs.append((d, i, id(e), e))
+        used_s, used_e = set(), set()
+        for d, i, key, e in sorted(pairs, key=lambda p: p[0]):
+            if i in used_s or key in used_e:
+                continue
+            used_s.add(i)
+            used_e.add(key)
+            e["anchor"] = (shapes[i]["pos"][0], shapes[i]["pos"][1], now)
 
     def observe(self, now, own_seen, enemies=(), fallen=()):
         """画面に見えている自分のユニット (レベル表示) を、出したカードの記録と結びつける。

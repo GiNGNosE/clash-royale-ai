@@ -45,6 +45,10 @@ FRAME_EVERY_SEC = 1.0
 # 保存した画面 6 試合ぶんで、bot の時計と画面の「残り時間」を比べて測った値 (どの試合も 3.8〜4.8 秒)。
 # 試合の経過時間 (2 倍タイムの始まり、待つ決まりの期限) は、このぶんを足して数える。記録と保存画面の時刻は、これまでどおり bot の時計のまま
 START_LAG_SEC = 4.0
+# 環境変数 CRBOT_SEG=1 で、輪郭の検出器 (segment.py) を使う: 自分のユニットの位置を画面で確かめて直す。
+# 試作で、実機の試合ではまだ確かめていないので、指定したときだけ動く。SEG_EVERY 周に 1 回かける (1 回 8 ミリ秒ほど)
+USE_SEG = os.environ.get("CRBOT_SEG") == "1"
+SEG_EVERY = 3
 STALL_SEC = 4.0                   # 対戦中にこの秒数、新しい画面が届かなければ接続切れとみなす
 UNKNOWN_CARD_SEC = 5.0            # 手札のスロットがこの秒数見分けられなければ、知らないカードとみなす
 UNKNOWN_CARD_DIR = Path("unknown_cards")
@@ -199,6 +203,10 @@ def run(cap, ctl, log=print, match_log=None):
         raise SystemExit("リプレイの再生画面です。対戦ではないので、何も押さずに止まります")
     played = failed = 0
     last_seen = start = time.time()
+    segmenter, seg_turn = None, 0
+    if USE_SEG:
+        from .segment import Segmenter
+        segmenter = Segmenter()
     towers = TowerTracker()
     own = tactics.OwnUnits()
     enemy_tracker = EnemyTracker()
@@ -360,6 +368,11 @@ def run(cap, ctl, log=print, match_log=None):
             if hp is not None:
                 u["hp"] = round(hp, 2)
         own.observe(now, mine, enemies, [k for k, hp in towers.hp.items() if hp == 0])
+        if segmenter is not None:
+            seg_turn += 1
+            if seg_turn % SEG_EVERY == 0:      # 輪郭の検出器で、まだ表示の出ていない自分のユニットの位置を画面に合わせる
+                own.observe_shapes(now, segmenter.own_units(cap.frame))
+                laps.lap("輪郭の検出器")
         try:
             board.step(now, enemies, mine, towers.hp)
             est = board.enemy_hp()
