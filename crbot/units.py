@@ -392,13 +392,17 @@ def _badge_red(full_frame, x, y):
     """(x, y) を中心とする四角の枠の 4 辺 (上・下・左・右) のうち、敵のレベル表示の色 (深い赤。画面のどこでも同じ 1 色で
     描かれる) が 2 番目に少ない辺での割合 (1 辺は、味方の表示などに隠れていてよい)。本物のレベル表示は、数字のまわりを深い赤の枠がぐるりと囲んでいる。
     四角を探すときの「赤」は広く取ってあり、枠も全体の量でしか見ていないので、明るい赤 (光ったプリンセス、文字、炎) や、
-    片側だけ赤い物 (アリーナの飾り)、四角からずれた位置も候補になる。それらをここで落とす。"""
+    片側だけ赤い物 (アリーナの飾り)、四角からずれた位置も候補になる。それらをここで落とす。
+    各辺は、角を除いた自分の区間だけで測る。角まで数えると、上下に並んだ 2 つのレベル表示の間 (上の表示の下の縁と、
+    下の表示の上の縁が、左右の辺の角にも掛かる) が「4 辺とも赤い」ことになり、間に挟まった黄色い髪を数字とみなして、
+    1 つの表示を 2 体に数える (実測 1 試合: 縦に重なった検出の 4 割。角を除くと、本物の 99% は 0.2 以上、偽物は 0.2 未満)。"""
     c = full_frame[y - 15:y + 15, x - 14:x + 14].astype(np.int16)
     if c.shape[:2] != (30, 28):
         return 0.0
     r, g, b = c[..., 0], c[..., 1], c[..., 2]
     deep = (g < 35) & (r > 100) & (r < 200) & (r - b > 20)
-    return float(sorted((deep[:6].mean(), deep[-6:].mean(), deep[:, :7].mean(), deep[:, -7:].mean()))[1])   # 1 辺は、手前の表示に隠れていてよい
+    return float(sorted((deep[:6, 7:-7].mean(), deep[-6:, 7:-7].mean(),
+                         deep[6:-6, :7].mean(), deep[6:-6, -7:].mean()))[1])   # 1 辺は、手前の表示に隠れていてよい
 
 
 def _tower_display(full_frame, x, y):
@@ -431,6 +435,25 @@ def place(u, bar):
     return u
 
 
+SAME_PLACE = (12, 26)  # 2 つの検出の中心が、横にこれ以下・縦にこれ以下しか離れていなければ、同じ場所の取り合い (px)。
+                       # 実測 (1 試合): 見間違いの二重検出は 横 ±10・縦 12〜26、本物どうしの最も近い重なりは 横 10・縦 28
+
+
+def _one_per_place(units):
+    """レベル表示は不透明な 1 枚の札なので、中心がほとんど重なる 2 枚が両方とも「枠で数字を囲んだ形」に見えることは無い。
+    そう見えたら片方は見間違い (縦に並んだ 2 枚の表示の間に挟まった髪や体を、上下の表示の縁と合わせて 1 枚と数えたもの)。
+    枠がよりはっきり囲んでいるほうだけ残す。"""
+    drop = set()
+    enemies = [u for u in units if "_frame" in u]
+    for i, a in enumerate(enemies):
+        for b in enemies[i + 1:]:
+            if abs(a["x"] - b["x"]) <= SAME_PLACE[0] and abs(a["y"] - b["y"]) <= SAME_PLACE[1]:
+                drop.add(id(a if a["_frame"] < b["_frame"] else b))
+    for u in enemies:
+        del u["_frame"]
+    return [u for u in units if id(u) not in drop]
+
+
 def find_units(full_frame, background=None, classify=True, settled=()):
     """ユニットの一覧を返す。background (Background) を渡すと敵の種類も判定する。各要素は
     {"side": "enemy" か "own", "type": 種類の名前 (敵のみ判定、自分は "unknown"),
@@ -445,14 +468,17 @@ def find_units(full_frame, background=None, classify=True, settled=()):
     for side, color, digits in (("enemy", red, gold), ("own", blue, white)):
         for x, y, score in _find_boxes(color, digits):
             cx, cy = x + BOX_W // 2, y + BOX_H // 2 + ARENA_Y0
-            if score < 0 and levels.read(full_frame, cx, cy, side) is None:
-                continue        # 2 桁の候補は条件がゆるいので、実際に数字が読めたものだけ使う
+            if score < 0 and levels.read(full_frame, cx, cy, side) is None and levels.read_gauge(full_frame, cx, cy, side) is None:
+                continue        # 2 桁の候補は条件がゆるいので、実際に数字が読めたか、右に体力ゲージが続いているものだけ使う
+                                # (呪文のもやや被弾の光で数字だけ読めない画面がある。実測 1 試合: 自分のレベル 10 の表示で 84 枚)
             u = {"side": side, "type": "unknown", "x": cx, "y": cy}
             place(u, levels.bar_length(full_frame, cx, cy, side))
             if side == "enemy" and u["tile"][1] <= KING_BADGE_ROWS and KING_BADGE_COLS[0] <= u["tile"][0] <= KING_BADGE_COLS[1]:
                 continue        # 敵キングタワーのレベル表示 (赤い四角) をユニットと見間違えたもの
-            if side == "enemy" and _badge_red(full_frame, cx, cy) < BADGE_RED_MIN:
-                continue        # 深い赤の枠が数字を囲んでいない (光ったプリンセス、飾り、文字、炎、ずれた位置など)
+            if side == "enemy":
+                u["_frame"] = _badge_red(full_frame, cx, cy)
+                if u["_frame"] < BADGE_RED_MIN:
+                    continue    # 深い赤の枠が数字を囲んでいない (光ったプリンセス、飾り、文字、炎、ずれた位置など)
             if side == "enemy" and _tower_display(full_frame, cx, cy):
                 continue        # 敵プリンセスタワーの体力表示 (王冠・数字・ゲージ) の、ゲージの左端を四角と見間違えたもの
             if side == "own":
@@ -462,6 +488,7 @@ def find_units(full_frame, background=None, classify=True, settled=()):
                 if level is not None:
                     u["level"] = level      # 自分のカードのレベルは分かっているので、どのカードの表示かを決める手がかりになる
             units.append(u)
+    units = _one_per_place(units)
     if not classify:             # 位置だけ欲しいとき (リプレイから学習素材を集めるとき) は、種類の判定を省く
         return units
     # 敵はまとめて判定する (1 体ずつより速い)。「コマではない」と出たもの (エフェクトだけ、など) は捨てる
@@ -518,7 +545,17 @@ class EnemyTracker:
     WINDOW = 0.5            # 速度は、この秒数だけ前の位置と比べて測る
     MAX_SPEED = 3.5         # これより速く動いたことになる対応は、別の個体とみなす (タイル / 秒)
     MATCH_SLACK = 0.6       # 対応を探すときの位置の誤差の許容 (タイル)
-    LOST_SEC = 1.0          # この秒数見えなかった個体は忘れる (他のユニットに隠れている間は覚えておく)
+    LOST_SEC = 1.0          # 見えなくなってからこの秒数までは、近くに現れた表示をそのまま同じ個体とみなす (位置の続きだけで決める)
+    HIDDEN_KEEP = 6.0       # 見えなくなった個体を、「隠れているだけ」として覚えておく秒数。ユニットは倒されるまで居なくならないので、
+                            # 本当は「倒された」と分かるまで覚えておくべきもの。倒れたことの確認がまだ無いので、いまは時間で切っている
+                            # (実測 1 試合: 隠れていた時間は最長 3.4 秒)
+    FRESH_SEC = 0.25        # 新しく現れた表示は、この秒数見え続けてから個体として扱う ("fresh" の印が付いている間は、まだ個体ではない)。
+                            # 1〜5 枚だけ映る見間違い (タワーが撃つ瞬間の光など) を個体にしない。出たばかりのユニットは 1 秒動けないので、遅れは害にならない
+    FRESH_SHARE = 0.6       # その間、届いた画面のうちこの割合以上で見えていること
+    WALK = 1.0              # 隠れている間に動ける速さの下限 (タイル / 秒)。測った速さがこれより遅くても (立ち止まっていても)、ここまでは動けるとみなす
+    REACH_SLACK = 1.0       # 隠れていた個体が現れた場所の、位置の誤差の許容 (タイル)
+    FILL_SAME = 3           # 体力ゲージの残っている分の長さの、読み取りのぶれ (px。実測 ±0.02 × 長さ)
+    BAR_SAME = 8            # 体力ゲージの長さ (種類で決まっていて変わらない) の、読み取りのぶれ (px)。これを超えて違えば別の個体
     OVERLAP_WEIGHT = 0.3    # 真下に別のユニットが重なっているときの判定の重み
     OVERLAP_DX, OVERLAP_DY = 75, 170    # 「真下に重なっている」とみなす範囲 (px)
     MOVING = 0.3            # これより速いときだけ、速さの見本に数える (立ち止まって攻撃中は数えない)
@@ -538,6 +575,7 @@ class EnemyTracker:
         """enemies (find_units の敵) を追跡して、種類と速度を書き込んで返す。
         others は自分のユニットなど、敵の判定に写り込みうる他のユニット。"""
         self._associate(now, enemies)
+        self._confirm(now, enemies)
         boxes = [(u.get("bx", u["x"]), u["y"]) for u in list(enemies) + list(others)]
         for u in enemies:
             t = self._tracks[u["id"]]
@@ -559,8 +597,7 @@ class EnemyTracker:
         for u in enemies:
             u["type"] = ranked[u["id"]][0][0]
         self._limit_singletons(enemies, ranked)
-        for tid in [tid for tid, t in self._tracks.items() if now - t["seen"] > self.LOST_SEC]:
-            del self._tracks[tid]
+        self._forget(now)
         return enemies
 
     def _overlapped(self, u, boxes):
@@ -572,15 +609,79 @@ class EnemyTracker:
         """追跡だけを行う (見た目の判定はしない): 個体の番号 "id"、見つけてからの秒数 "age"、速度 "vel"、
         真下に別のユニットが重なっているか "overlapped" を書き込んで返す。種類は belief.py が決める。"""
         self._associate(now, enemies)
+        self._confirm(now, enemies)
         boxes = [(u.get("bx", u["x"]), u["y"]) for u in list(enemies) + list(others)]
         for u in enemies:
             t = self._tracks[u["id"]]
             u["age"] = round(now - t["born"], 2)
             u["overlapped"] = self._overlapped(u, boxes)
             self._observe_motion(now, t, u)
-        for tid in [tid for tid, t in self._tracks.items() if now - t["seen"] > self.LOST_SEC]:
-            del self._tracks[tid]
+        self._forget(now)
         return enemies
+
+    def _forget(self, now):
+        """個体でなかった表示 (見え続けなかったもの) はすぐ捨てる。個体は、隠れているものとして HIDDEN_KEEP 秒まで覚えておく。"""
+        for tid in [tid for tid, t in self._tracks.items()
+                    if now - t["seen"] > (self.FRESH_SEC if t.get("fresh") else self.HIDDEN_KEEP)]:
+            del self._tracks[tid]
+
+    def _confirm(self, now, enemies):
+        """新しく現れた表示が、個体かどうかを決める。見え続けた表示だけが個体になる。そのとき、
+        - 隠れている個体 (LOST_SEC より長く見えていない) の続きとして説明できるなら、その個体として続ける (番号・種類の手がかりを引き継ぐ)。
+          説明できる = 歩いて届く場所に現れた、かつ体力ゲージが矛盾しない (ゲージの長さは個体ごとに変わらない。
+          ゲージは一度出たら消えないので、ゲージの出ていた個体が、ゲージ無しで現れることは無い)
+        - そうでなければ、新しく出たユニット
+        決まるまでの間は "fresh" の印を付けて返す。"""
+        for t in self._tracks.values():
+            if t.get("fresh"):
+                t["updates"] += 1
+        for u in enemies:
+            t = self._tracks[u["id"]]
+            if not t.get("fresh"):
+                continue
+            t["shown"] += 1
+            t["bars"].append(u.get("bar", 0))
+            if u.get("gauge") and u["gauge"][1]:
+                t["fills"].append(u["gauge"][0])
+            if now - t["born"] < self.FRESH_SEC or t["shown"] < self.FRESH_SHARE * t["updates"]:
+                u["fresh"] = True
+                continue
+            with_bar = sorted(b for b in t["bars"] if b)
+            bar = with_bar[len(with_bar) // 2] if 2 * len(with_bar) >= len(t["bars"]) else 0
+            fills = sorted(t["fills"])
+            old = self._hidden(now, u, bar, fills[len(fills) // 2] if fills else None)
+            for key in ("fresh", "updates", "shown", "bars", "fills"):
+                del t[key]
+            if old is not None:
+                keep = self._tracks[old]
+                for key in ("pos", "bpos", "history", "vel", "bar", "seen", "fill"):
+                    if key in t:
+                        keep[key] = t[key]
+                keep["rejoined"] = keep.get("rejoined", 0) + 1
+                del self._tracks[u["id"]]
+                u["id"] = old
+
+    def _hidden(self, now, u, bar, fill):
+        """表示 u (体力ゲージの長さ bar。出ていなければ 0。fill は残っている分の長さ、読めていなければ None) が続きになりうる、
+        隠れている個体の番号。無ければ None。体力は増えないので、隠れる前より残りが多い表示は、その個体の続きではない
+        (倒された個体のいた場所に、次のユニットが出てきたときに、同じ個体とみなさないため)。"""
+        best = None
+        for tid, t in self._tracks.items():
+            dt = now - t["seen"]
+            if t.get("fresh") or dt <= self.LOST_SEC:
+                continue
+            had = t.get("bar", 0)
+            if had and (not bar or abs(had - bar) > self.BAR_SAME):
+                continue
+            if fill is not None and "fill" in t and fill > t["fill"] + self.FILL_SAME:
+                continue
+            speed = min(max((t["vel"][0] ** 2 + t["vel"][1] ** 2) ** 0.5, self.WALK), self.MAX_SPEED)
+            d = ((u["pos"][0] - t["pos"][0]) ** 2 + (u["pos"][1] - t["pos"][1]) ** 2) ** 0.5
+            if "bpos" in u and "bpos" in t:
+                d = min(d, ((u["bpos"][0] - t["bpos"][0]) ** 2 + (u["bpos"][1] - t["bpos"][1]) ** 2) ** 0.5)
+            if d <= speed * dt + self.REACH_SLACK and (best is None or d < best[0]):
+                best = (d, tid)
+        return best[1] if best else None
 
     def observe_look(self, now, u, probs, tau):
         """個体 u の見た目を 1 回判定した結果 (classify_probs の出力) を、証拠として足す。
@@ -613,6 +714,8 @@ class EnemyTracker:
         pairs = []
         for i, u in enumerate(enemies):
             for tid, t in self._tracks.items():
+                if now - t["seen"] > self.LOST_SEC:
+                    continue                    # 隠れている個体。続きかどうかは、現れた表示が見え続けてから決める (_confirm)
                 dt = max(now - t["seen"], 0.02)
                 mx, my = t["vel"][0] * dt, t["vel"][1] * dt                               # この間に動いたはずの量
                 d = ((u["pos"][0] - t["pos"][0] - mx) ** 2 + (u["pos"][1] - t["pos"][1] - my) ** 2) ** 0.5
@@ -639,7 +742,8 @@ class EnemyTracker:
                 self._tracks[u["id"]] = {"born": now, "seen": now, "pos": list(u["pos"]), "vel": [0.0, 0.0],
                                          "start": list(u["pos"]), "moved": 0.0, "history": [],
                                          "votes": {}, "speeds": [], "river": 0, "bar": u.get("bar", 0),
-                                         "ev": {}, "evw": {}, "looks": 0}
+                                         "ev": {}, "evw": {}, "looks": 0,
+                                         "fresh": True, "updates": 0, "shown": 0, "bars": [], "fills": []}
                 self._next_id += 1
 
     def _keep_bar(self, u, t, badge_jump):
@@ -676,6 +780,8 @@ class EnemyTracker:
         t["pos"], t["seen"] = list(pos), now
         if "bpos" in u:
             t["bpos"] = list(u["bpos"])
+        if u.get("gauge") and u["gauge"][1]:    # 右端まで読めたゲージだけ (ゲージの無い表示でも、右隣の数 px が「残り」に見えることがある)
+            t["fill"] = u["gauge"][0]           # 体力ゲージの残っている分の長さ (px)。隠れたあと、続きかどうかを決めるのに使う
 
     def _ranked(self, t, now):
         """個体の種類の候補を、確からしい順に [(種類, 点数), ...] で返す。"""

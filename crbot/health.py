@@ -32,14 +32,26 @@ class Health:
         各表示に "hp" (流れで決めた体力。ゲージがまだ出ていなければ付けない) を書き込む。"""
         seen = set()
         for u, raw in zip(units, readings):
+            if u.get("fresh"):
+                continue                              # まだ個体と決まっていない表示 (EnemyTracker が見え続けるのを待っている)
             key = (side, u["id"])
             seen.add(key)
             rec = self.units.get(key)
             if rec is None:
-                rec = self.units[key] = self._born(now, side, u, raw)
+                back = [r for r in self.lost if r["key"] == key]      # 隠れていた個体が、同じ番号で戻ってきた
+                if back:
+                    rec = self.units[key] = back[0]
+                    self.lost.remove(rec)
+                else:
+                    rec = self.units[key] = self._born(now, side, u, raw)
+                    rec["key"] = key
+            rec["hidden"] += rec.pop("unseen", 0)     # 見えなかった画面は、また見えたときに「隠れていた」と分かる
             self._observe(rec, now, u, raw)
             if rec["hp"] is not None:
                 u["hp"] = round(rec["hp"], 2)
+        for rec in [r for k, r in self.units.items() if k[0] == side and k not in seen] + [r for r in self.lost if r["side"] == side]:
+            if rec["hp"] is not None:
+                rec["unseen"] = rec.get("unseen", 0) + 1
         for key in [k for k in self.units if k[0] == side and k not in seen]:
             rec = self.units[key]
             if now - rec["seen"] > 1.0:               # 追跡が忘れる時間 (EnemyTracker.LOST_SEC) を過ぎた
@@ -66,7 +78,7 @@ class Health:
                 return best[1]
         return {"side": side, "born": now, "seen": now, "pos": list(u["pos"]), "len": None, "hp": None, "since": None,
                 "cand": None, "lens": {}, "hits": [], "gaps": [], "frames": 0, "gauge_frames": 0, "read": 0,
-                "no_bar": 0, "other_bar": 0, "lone": 0, "rises": 0, "series": []}
+                "no_bar": 0, "other_bar": 0, "lone": 0, "rises": 0, "series": [], "hidden": 0}
 
     def _observe(self, rec, now, u, gauge):
         """gauge: この画面で読めたゲージ (残っている分の長さ px, 全体の長さ px)。読めなければ None。"""

@@ -309,10 +309,13 @@ def run(cap, ctl, log=print, match_log=None):
             next_frame = now + FRAME_EVERY_SEC
             from PIL import Image
             Image.fromarray(full).save(frame_dir / f"{now - start:06.1f}.jpg", quality=90)
+        for u in units:
+            u["gauge"] = levels.read_gauge(full, u["x"], u["y"], u["side"])      # 体力ゲージ (この 1 枚での読み取り)。追跡も、隠れた個体の続きかどうかを決めるのに使う
         enemies = enemy_tracker.update(now, [u for u in units if u["side"] == "enemy"],
                                        others=[u for u in units if u["side"] == "own"])
+        enemies = [u for u in enemies if not u.get("fresh")]     # 現れたばかりで、まだ個体と決まっていない表示 (0.25 秒見え続けるのを待つ) は使わない
         # 体力: 画面 1 枚ずつのゲージの読み取りを、個体ごとの流れとしてつないで決める (health.py)。"hp" が付く
-        healths.update(now, "enemy", enemies, [levels.read_gauge(full, u["x"], u["y"], "enemy") for u in enemies])
+        healths.update(now, "enemy", enemies, [u["gauge"] for u in enemies])
         enemy_levels.update(full, enemies)
         enemy_squads.update(now, enemies, enemy_tracker)
         beliefs.update(now, enemies, enemy_tracker, enemy_squads, enemy_levels)
@@ -393,10 +396,11 @@ def run(cap, ctl, log=print, match_log=None):
         # その個体のものとして追い続ける (個体は別のカードに変わらない) ので、毎回判定し直しても何も変わらない
         mine = [u for u in units if u["side"] == "own"]
         own_tracker.update(now, mine)
+        mine = [u for u in mine if not u.get("fresh")]
         look = mine if own.world is None else board.unsettled(mine)
         for u, sc in zip(look, classify_many([(unit_crop(full, u["bx"], u["y"]), background.crop(u["bx"], u["y"])) for u in look])):
             u["scores"] = {k: round(v, 2) for k, v in sorted(sc.items(), key=lambda kv: -kv[1])[:3]}    # 見た目の判定 (出したカードとの照合に使う)
-        healths.update(now, "own", mine, [levels.read_gauge(full, u["x"], u["y"], "own") for u in mine])
+        healths.update(now, "own", mine, [u["gauge"] for u in mine])
         own.observe(now, mine, enemies, [k for k, hp in towers.hp.items() if hp == 0])
         if segmenter is not None:
             seg_turn += 1

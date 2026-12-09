@@ -10,7 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 sys.path.insert(0, str(Path(__file__).parent))
-from crbot import health, levels, units
+from crbot import health, levels, menu, units
 from video_frames import frames, times
 
 
@@ -20,6 +20,9 @@ def detections(path):
         return pickle.load(open(cache, "rb"))
     t0, out = times(path)[0], []
     for t, full in frames(path):
+        if menu.read_elixir(full[::2, ::2]) is None:     # 対戦の画面ではない (始まる前の演出など)。bot もこの画面では何も見ない
+            out.append((t - t0, None))
+            continue
         found = units.find_units(full, classify=False)
         for u in found:
             u["gauge"] = levels.read_gauge(full, u["x"], u["y"], u["side"])
@@ -33,22 +36,27 @@ def replay(det):
     trackers = {"enemy": units.EnemyTracker(), "own": units.EnemyTracker()}
     h = health.Health()
     for t, found in det:
+        if found is None:
+            continue
         for side in ("enemy", "own"):
             us = [dict(u) for u in found if u["side"] == side]
             trackers[side].update(t, us)
+            us = [u for u in us if not u.get("fresh")]
             h.update(t, side, us, [u["gauge"] for u in us])
-    return h
+    return h, trackers
 
 
 if __name__ == "__main__":
     det = detections(sys.argv[1])
-    h = replay(det)
-    print(f"画面 {len(det)} 枚、見失った個体の続きとしてつないだ回数 {h.joined}")
+    h, trackers = replay(det)
+    print(f"対戦の画面 {sum(1 for _, f in det if f is not None)} 枚 (全 {len(det)} 枚)")
     for side in ("own", "enemy"):
-        r = [x for x in h.all() if x["side"] == side and x["hp"] is not None]
+        every = [x for x in h.all() if x["side"] == side]
+        r = [x for x in every if x["hp"] is not None]
+        hidden = sum(x["hidden"] for x in r)
         g = sum(x["gauge_frames"] for x in r)
-        gap = sum(sum(1 for t, _ in det if a < t < b) for x in r for a, b in x["gaps"])
-        print(f"{side}: ゲージの出た個体 {len(r)}。ゲージが出てからの画面 {g + gap} 枚: 読めた {sum(x['read'] for x in r)}、"
-              f"表示ごと見失った {gap}、表示はあるがゲージが読めない {sum(x['no_bar'] for x in r)}、"
+        print(f"{side}: 個体 {len(every)} (追跡が付けた番号 {trackers[side]._next_id - 1})、うちゲージの出た個体 {len(r)}。"
+              f"ゲージが出てから最後に見えるまでの画面 {g + hidden} 枚: 読めた {sum(x['read'] for x in r)}、"
+              f"表示が見えない (隠れていた) {hidden}、表示はあるがゲージが読めない {sum(x['no_bar'] for x in r)}、"
               f"別の長さのゲージ {sum(x['other_bar'] for x in r)}。"
               f" 1 枚だけ違う値 {sum(x['lone'] for x in r)}、体力が増えた {sum(x['rises'] for x in r)}、攻撃を受けた回数 {sum(len(x['hits']) for x in r)}")
