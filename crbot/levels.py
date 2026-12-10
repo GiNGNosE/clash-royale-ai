@@ -221,6 +221,39 @@ def read_gauge(full_frame, x, y, side="enemy"):
     return (fill, None) if fill >= 3 else None
 
 
+def gauges(full_frame, side, x0=0, y0=0, x1=None, y1=None):
+    """範囲 (x0, y0)〜(x1, y1) の中にある体力ゲージを、レベル表示を頼りにせずに探す。[(x, y, 残っている分 px, 全体 px), ...] を返す
+    ((x, y) は、そのゲージの左に付いているはずのレベル表示の中心)。
+    レベル表示が呪文のもやや他の表示で見えない画面でも、ゲージそのものは見えていることがある。個体を追っている側は、
+    その個体のゲージの長さと残りを覚えているので、「いるはずの場所に、その長さのゲージがあるか」で探せる。
+    ここで返すのは、形がはっきり読めたものだけ: 明るい「残っている分」が 3 px 以上あり、暗い「減った分」が右端まで続いている。
+    残りが見えないゲージ (暗い帯だけ) は返さない: 自分のタワーの土台の影など、暗い青の帯は画面にいくらでもある
+    (実測 1 試合: 暗い帯だけで探すと、見つけた 98 枚のうち 76 枚が別の場所)。"""
+    h, w = full_frame.shape[:2]
+    x0, y0 = max(int(x0) + BAR_X0, 3), max(int(y0), BAR_THICK + 2)
+    x1 = min((w if x1 is None else int(x1)) + BAR_X0, w - BAR_MIN)
+    y1 = min(h if y1 is None else int(y1), h - BAR_THICK - 2)
+    if x1 <= x0 or y1 <= y0:
+        return []
+    full, empty = _bar_colours(full_frame[y0 - 2:y1 + 2, x0 - 3:x1].astype(np.int16), side)
+    on = (full | empty).astype(np.int8)
+    row = on[:-4] + on[1:-3] + on[2:-2] + on[3:-1] + on[4:] >= 3          # 縦 5 px のうち 3 px 以上がゲージの色
+    start = row[:, 3:] & ~row[:, 2:-1] & ~row[:, 1:-2] & ~row[:, :-3]       # ゲージの色が始まる列
+    ys, xs = np.nonzero(start)
+    out = []
+    for i in np.lexsort((ys, xs)):
+        x, y = x0 + int(xs[i]) - BAR_X0, y0 + int(ys[i])
+        if any(abs(x - a) <= 3 and abs(y - b) <= BAR_THICK for a, b, _, _ in out):
+            continue                                  # 同じゲージの別の段
+        g = read_gauge(full_frame, x, y, side)
+        if g is None:                                 # ゲージの上の縁では読めないことがある。少し下の段で読み直す
+            y += 3
+            g = read_gauge(full_frame, x, y, side)
+        if g is not None and g[1] is not None and g[0] >= 3:
+            out.append((x, y, g[0], g[1]))
+    return out
+
+
 def read_hp(full_frame, x, y, side="enemy"):
     """体力ゲージを読んで、残り体力の割合 (0〜1) を返す (この 1 枚だけで決めた値)。ゲージが見つからなければ None。"""
     found = read_gauge(full_frame, x, y, side)

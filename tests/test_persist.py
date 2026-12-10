@@ -1,6 +1,6 @@
 """個体の存続: 隠れても同じ個体として続く / 一瞬だけ映ったものは個体にしない / 倒された個体の場所に出た次のユニットは別の個体。
     PYTHONPATH=. python tests/test_persist.py"""
-from crbot.units import EnemyTracker
+from crbot.units import EnemyTracker, place
 
 
 def unit(pos, bar=0, gauge=None):
@@ -46,7 +46,26 @@ def test_next_unit():
     print("ok next: 倒された個体のいた場所に出た次のユニットは、別の個体")
 
 
+def test_seek():
+    def shown():
+        return [place({"side": "enemy", "type": "unknown", "x": 500, "y": 900, "gauge": (40, 62)}, 62)]     # 位置は画面の座標から出す
+    tr = EnemyTracker()
+    a = show(tr, 0.0, 1.0, shown)[0]["id"]
+    tr.update(1.03, [])                                                      # レベル表示が見えない画面
+    assert tr.seek(1.03, "enemy", [], lambda *box: [(505, 902, 50, 62)]) == []        # 残りが増えたゲージは、この個体のものではない
+    assert tr.seek(1.03, "enemy", [], lambda *box: [(505, 902, 20, 35)]) == []        # 長さの違うゲージも
+    assert tr.seek(1.03, "enemy", [{"x": 500, "y": 905}], lambda *box: [(505, 902, 38, 62)]) == []   # 見つかっている表示のゲージも
+    out = tr.seek(1.03, "enemy", [], lambda *box: [(505, 902, 38, 62)])
+    assert [u["id"] for u in out] == [a] and out[0]["gauge"] == (38, 62), out
+    out = show(tr, 1.07, 1.5, shown)
+    assert out[0]["id"] == a, out
+    show(tr, 1.53, 3.0, lambda: [])                                          # 長く見えなくなったあとは、ゲージだけでは続けない
+    assert tr.seek(3.0, "enemy", [], lambda *box: [(505, 902, 38, 62)]) == []
+    print("ok seek: レベル表示が見えない画面でも、その個体のゲージが見えていれば見失わない")
+
+
 if __name__ == "__main__":
+    test_seek()
     test_flicker()
     test_hidden()
     test_next_unit()

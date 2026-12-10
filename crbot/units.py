@@ -556,6 +556,8 @@ class EnemyTracker:
     REACH_SLACK = 1.0       # 隠れていた個体が現れた場所の、位置の誤差の許容 (タイル)
     FILL_SAME = 3           # 体力ゲージの残っている分の長さの、読み取りのぶれ (px。実測 ±0.02 × 長さ)
     BAR_SAME = 8            # 体力ゲージの長さ (種類で決まっていて変わらない) の、読み取りのぶれ (px)。これを超えて違えば別の個体
+    SEEK_SLACK = 0.5        # 見えない個体のゲージを探す範囲の、位置の誤差の許容 (タイル)
+    SEEK_TAKEN = (20, 12)   # 見つかっている表示から、横・縦にこの px 以内のゲージは、その表示のもの
     OVERLAP_WEIGHT = 0.3    # 真下に別のユニットが重なっているときの判定の重み
     OVERLAP_DX, OVERLAP_DY = 75, 170    # 「真下に重なっている」とみなす範囲 (px)
     MOVING = 0.3            # これより速いときだけ、速さの見本に数える (立ち止まって攻撃中は数えない)
@@ -654,7 +656,7 @@ class EnemyTracker:
                 del t[key]
             if old is not None:
                 keep = self._tracks[old]
-                for key in ("pos", "bpos", "history", "vel", "bar", "seen", "fill"):
+                for key in ("pos", "bpos", "history", "vel", "bar", "seen", "fill", "px") + (() if "len" in keep else ("len", "lens")):
                     if key in t:
                         keep[key] = t[key]
                 keep["rejoined"] = keep.get("rejoined", 0) + 1
@@ -670,7 +672,7 @@ class EnemyTracker:
             dt = now - t["seen"]
             if t.get("fresh") or dt <= self.LOST_SEC:
                 continue
-            had = t.get("bar", 0)
+            had = t.get("len", 0)                   # 最後の 1 枚の読み取り ("bar") ではなく、覚えてある長さで比べる (最後の 1 枚は読み落としのことがある)
             if had and (not bar or abs(had - bar) > self.BAR_SAME):
                 continue
             if fill is not None and "fill" in t and fill > t["fill"] + self.FILL_SAME:
@@ -682,6 +684,41 @@ class EnemyTracker:
             if d <= speed * dt + self.REACH_SLACK and (best is None or d < best[0]):
                 best = (d, tid)
         return best[1] if best else None
+
+    def seek(self, now, side, shown, find):
+        """この画面で表示が見つからなかった個体を、体力ゲージで探す。人は、レベル表示が呪文のもやや他の表示で見えなくても、
+        「さっきまでそこにいた、あの長さのゲージ」が見えていれば見失わない。
+        find(x0, y0, x1, y1) は、その範囲にあるゲージ (levels.gauges の値) を返す。shown は、この画面で見つかった表示ぜんぶ。
+        その個体のゲージとみなす条件: 動いて届く範囲にある、長さが同じ、残りが増えていない、見つかっている表示のゲージではない。
+        見つけた個体は、位置と見えた時刻を更新して、表示と同じ形 ("id", "x", "y", "pos", "gauge", "sought": True) で返す。"""
+        out, taken = [], [(u["x"], u["y"]) for u in shown]
+        for tid, t in self._tracks.items():
+            if t.get("fresh") or t["seen"] >= now or "len" not in t or "fill" not in t or "px" not in t:
+                continue
+            dt = now - t["seen"]
+            if dt > self.LOST_SEC:
+                continue        # 見えなくなって時間がたった個体は、ここでは探さない。探す範囲が広がるほど、短いゲージ (小さいコマの 35 px 前後) は
+                                # 別の物に当たる (実測 1 試合: 1 秒より後に見つけた 8 枚は、どれも 100 px 以上離れた別の物)。そういう個体が
+                                # また現れたかどうかは、表示が見え続けてから決める (_confirm)
+            reach = min(max((t["vel"][0] ** 2 + t["vel"][1] ** 2) ** 0.5, self.WALK), self.MAX_SPEED) * dt + self.SEEK_SLACK
+            x, y = t["px"]
+            best = None
+            for gx, gy, fill, total in find(x - reach * TILE_W, y - reach * TILE_H, x + reach * TILE_W, y + reach * TILE_H):
+                if abs(total - t["len"]) > self.BAR_SAME or fill > t["fill"] + self.FILL_SAME:
+                    continue
+                if any(abs(gx - a) <= self.SEEK_TAKEN[0] and abs(gy - b) <= self.SEEK_TAKEN[1] for a, b in taken):
+                    continue
+                d = (gx - x) ** 2 + (gy - y) ** 2
+                if best is None or d < best[0]:
+                    best = (d, gx, gy, fill, total)
+            if best is None:
+                continue
+            taken.append(best[1:3])
+            u = place({"side": side, "type": "unknown", "x": best[1], "y": best[2], "id": tid,
+                       "gauge": (best[3], best[4]), "sought": True}, t["len"])
+            self._observe_motion(now, t, u)
+            out.append(u)
+        return out
 
     def observe_look(self, now, u, probs, tau):
         """個体 u の見た目を 1 回判定した結果 (classify_probs の出力) を、証拠として足す。
@@ -752,6 +789,9 @@ class EnemyTracker:
         あるのにゲージが読めなかったなら、ゲージは出たままとみなして、覚えてある長さで本体の位置を出す。"""
         if "bar" not in u:
             return
+        if u["bar"]:                                # ゲージの長さは個体ごとに変わらない。読めた長さを残して、その真ん中を「この個体の長さ」とする
+            t["lens"] = (t.get("lens", []) + [u["bar"]])[-15:]
+            t["len"] = sorted(t["lens"])[len(t["lens"]) // 2]
         if not u["bar"] and t.get("bar") and badge_jump is not None and badge_jump <= self.MATCH_SLACK / 2:
             place(u, t["bar"])
         t["bar"] = u["bar"]
@@ -780,6 +820,7 @@ class EnemyTracker:
         t["pos"], t["seen"] = list(pos), now
         if "bpos" in u:
             t["bpos"] = list(u["bpos"])
+        t["px"] = (u["x"], u["y"])                  # レベル表示の中心 (実画面座標)。見えない間、ゲージを探す場所の中心にする
         if u.get("gauge") and u["gauge"][1]:    # 右端まで読めたゲージだけ (ゲージの無い表示でも、右隣の数 px が「残り」に見えることがある)
             t["fill"] = u["gauge"][0]           # 体力ゲージの残っている分の長さ (px)。隠れたあと、続きかどうかを決めるのに使う
 

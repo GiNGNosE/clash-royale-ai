@@ -315,7 +315,10 @@ def run(cap, ctl, log=print, match_log=None):
                                        others=[u for u in units if u["side"] == "own"])
         enemies = [u for u in enemies if not u.get("fresh")]     # 現れたばかりで、まだ個体と決まっていない表示 (0.25 秒見え続けるのを待つ) は使わない
         # 体力: 画面 1 枚ずつのゲージの読み取りを、個体ごとの流れとしてつないで決める (health.py)。"hp" が付く
-        healths.update(now, "enemy", enemies, [u["gauge"] for u in enemies])
+        # 表示が見つからなかった個体は、いるはずの場所でゲージそのものを探す (レベル表示がもやや他の表示で見えないだけのことがある)。
+        # 見つけた分は、いまは体力の記録と追跡の位置にだけ使う (種類の判定や盤面の記憶には、まだ渡していない)
+        sought = enemy_tracker.seek(now, "enemy", units, lambda *box: levels.gauges(full, "enemy", *box))
+        healths.update(now, "enemy", enemies + sought, [u["gauge"] for u in enemies + sought])
         enemy_levels.update(full, enemies)
         enemy_squads.update(now, enemies, enemy_tracker)
         beliefs.update(now, enemies, enemy_tracker, enemy_squads, enemy_levels)
@@ -400,7 +403,8 @@ def run(cap, ctl, log=print, match_log=None):
         look = mine if own.world is None else board.unsettled(mine)
         for u, sc in zip(look, classify_many([(unit_crop(full, u["bx"], u["y"]), background.crop(u["bx"], u["y"])) for u in look])):
             u["scores"] = {k: round(v, 2) for k, v in sorted(sc.items(), key=lambda kv: -kv[1])[:3]}    # 見た目の判定 (出したカードとの照合に使う)
-        healths.update(now, "own", mine, [u["gauge"] for u in mine])
+        sought = own_tracker.seek(now, "own", units, lambda *box: levels.gauges(full, "own", *box))
+        healths.update(now, "own", mine + sought, [u["gauge"] for u in mine + sought])
         own.observe(now, mine, enemies, [k for k, hp in towers.hp.items() if hp == 0])
         if segmenter is not None:
             seg_turn += 1

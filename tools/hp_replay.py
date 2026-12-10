@@ -21,35 +21,42 @@ def detections(path):
     t0, out = times(path)[0], []
     for t, full in frames(path):
         if menu.read_elixir(full[::2, ::2]) is None:     # 対戦の画面ではない (始まる前の演出など)。bot もこの画面では何も見ない
-            out.append((t - t0, None))
+            out.append((t - t0, None, None))
             continue
         found = units.find_units(full, classify=False)
         for u in found:
             u["gauge"] = levels.read_gauge(full, u["x"], u["y"], u["side"])
-        out.append((t - t0, found))
+        from crbot.units import ARENA_Y0, ARENA_Y1
+        bars = {side: levels.gauges(full, side, y0=ARENA_Y0, y1=ARENA_Y1) for side in ("enemy", "own")}   # 画面じゅうのゲージ (見えない個体を探すのに使う)
+        out.append((t - t0, found, bars))
     cache.parent.mkdir(parents=True, exist_ok=True)
     pickle.dump(out, open(cache, "wb"))
     return out
 
 
-def replay(det):
+def replay(det, seek=True):
     trackers = {"enemy": units.EnemyTracker(), "own": units.EnemyTracker()}
     h = health.Health()
-    for t, found in det:
+    sought = {"enemy": 0, "own": 0}
+    for t, found, bars in det:
         if found is None:
             continue
         for side in ("enemy", "own"):
             us = [dict(u) for u in found if u["side"] == side]
             trackers[side].update(t, us)
             us = [u for u in us if not u.get("fresh")]
+            if seek:
+                more = trackers[side].seek(t, side, found, lambda x0, y0, x1, y1: [g for g in bars[side] if x0 <= g[0] <= x1 and y0 <= g[1] <= y1])
+                sought[side] += len(more)
+                us = us + more
             h.update(t, side, us, [u["gauge"] for u in us])
-    return h, trackers
+    return h, trackers, sought
 
 
 if __name__ == "__main__":
     det = detections(sys.argv[1])
-    h, trackers = replay(det)
-    print(f"対戦の画面 {sum(1 for _, f in det if f is not None)} 枚 (全 {len(det)} 枚)")
+    h, trackers, sought = replay(det, seek="--noseek" not in sys.argv)
+    print(f"対戦の画面 {sum(1 for d in det if d[1] is not None)} 枚 (全 {len(det)} 枚)。ゲージで探して見つけた画面: {sought}")
     for side in ("own", "enemy"):
         every = [x for x in h.all() if x["side"] == side]
         r = [x for x in every if x["hp"] is not None]
