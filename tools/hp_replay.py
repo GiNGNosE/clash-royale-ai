@@ -34,11 +34,15 @@ def detections(path):
     return out
 
 
-def replay(det, seek=True):
+def replay(det, seek=True, video=None):
+    """video を渡すと、倒れたことの確認 (しぶき) も掛ける (画面そのものが要るので、映像を読み直す。1〜2 分)。"""
     trackers = {"enemy": units.EnemyTracker(), "own": units.EnemyTracker()}
     h = health.Health()
     sought = {"enemy": 0, "own": 0}
+    pictures = frames(video) if video else None
+    dead = {"enemy": [], "own": []}
     for t, found, bars in det:
+        full = next(pictures)[1] if pictures else None
         if found is None:
             continue
         for side in ("enemy", "own"):
@@ -50,12 +54,17 @@ def replay(det, seek=True):
                 sought[side] += len(more)
                 us = us + more
             h.update(t, side, us, [u["gauge"] for u in us])
-    return h, trackers, sought
+            if full is not None:
+                for d in trackers[side].deaths(t, lambda x, y, bar: levels.splash(full, x, y, bar)):
+                    h.died(side, d["id"], d["at"])
+                    dead[side].append(d)
+    return h, trackers, sought, dead
 
 
 if __name__ == "__main__":
     det = detections(sys.argv[1])
-    h, trackers, sought = replay(det, seek="--noseek" not in sys.argv)
+    h, trackers, sought, dead = replay(det, seek="--noseek" not in sys.argv, video=None if "--nodeath" in sys.argv else sys.argv[1])
+    print("倒されたと決めた個体:", {side: len(d) for side, d in dead.items()})
     print(f"対戦の画面 {sum(1 for d in det if d[1] is not None)} 枚 (全 {len(det)} 枚)。ゲージで探して見つけた画面: {sought}")
     for side in ("own", "enemy"):
         every = [x for x in h.all() if x["side"] == side]

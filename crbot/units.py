@@ -556,6 +556,11 @@ class EnemyTracker:
     REACH_SLACK = 1.0       # 隠れていた個体が現れた場所の、位置の誤差の許容 (タイル)
     FILL_SAME = 3           # 体力ゲージの残っている分の長さの、読み取りのぶれ (px。実測 ±0.02 × 長さ)
     BAR_SAME = 8            # 体力ゲージの長さ (種類で決まっていて変わらない) の、読み取りのぶれ (px)。これを超えて違えば別の個体
+    BURST_SEC = 0.5         # 表示が消えてからこの秒数のうちに、体の位置でしぶきが上がれば「倒されたらしい」(実測: 倒れた 34 体のうち 29 体が 0.1 秒以内、残りも 0.4 秒以内)
+    BURST_MIN = 0.08        # しぶきが上がったとみなす、しぶきの色の割合の増え方 (実測: 倒れた個体は 0.08〜0.89。しぶきの無い消え方は 0.04 以下)
+    BURST_FRAMES = 3        # しぶきの色が、この枚数続けて見えたら「しぶきが上がった」
+    CALM_FRAMES = 10        # 「しぶきの無いときの値」は、見えていた最後のこの枚数のうち、いちばん低い値
+    DEATH_WAIT = 1.0        # しぶきが上がってから、この秒数のうちに戻ってこなければ、倒されたと決める (実測: しぶきに隠れて戻るまで最長 0.67 秒 + 見え続ける確認 0.25 秒)
     SEEK_SLACK = 0.5        # 見えない個体のゲージを探す範囲の、位置の誤差の許容 (タイル)
     SEEK_TAKEN = (20, 12)   # 見つかっている表示から、横・縦にこの px 以内のゲージは、その表示のもの
     OVERLAP_WEIGHT = 0.3    # 真下に別のユニットが重なっているときの判定の重み
@@ -670,7 +675,7 @@ class EnemyTracker:
         best = None
         for tid, t in self._tracks.items():
             dt = now - t["seen"]
-            if t.get("fresh") or dt <= self.LOST_SEC:
+            if t.get("fresh") or (dt <= self.LOST_SEC and "burst" not in t):
                 continue
             had = t.get("len", 0)                   # 最後の 1 枚の読み取り ("bar") ではなく、覚えてある長さで比べる (最後の 1 枚は読み落としのことがある)
             if had and (not bar or abs(had - bar) > self.BAR_SAME):
@@ -684,6 +689,42 @@ class EnemyTracker:
             if d <= speed * dt + self.REACH_SLACK and (best is None or d < best[0]):
                 best = (d, tid)
         return best[1] if best else None
+
+    def deaths(self, now, splash):
+        """倒された個体を決めて、追跡から外す。[{"id", "at": しぶきが上がった時刻, "pos"}, ...] を返す。
+        人は、ユニットが消えた場所でエリクサーのしぶきが上がるのを見て「倒された」と分かる。ここでも同じ:
+        表示もゲージも見えなくなった直後 (BURST_SEC 以内) に、体の位置でしぶきの色が増えたら、その個体は「倒されたらしい」。
+        ただし、隣で倒れた個体のしぶきや、カードを出したときの表示が、生きている個体に重なって表示を隠すこともある
+        (実測 1 試合: しぶきが重なったあと戻ってきた個体が 15 回のうち 9 回)。そこで、
+        - 「倒されたらしい」個体は、近くの表示を位置だけでは引き継がない (倒された個体の番号を、隣の個体や次のユニットが
+          引き継ぐのを防ぐ)。その個体のゲージが見つかるか (seek)、ゲージの矛盾しない表示が見え続ければ (_confirm)、生きていたと分かる
+        - DEATH_WAIT 秒たっても戻らなければ、倒されたと決める
+        splash(x, y, bar) は levels.splash (その場所のしぶきの色の割合)。update と seek のあとに、毎回呼ぶ。"""
+        dead = []
+        for tid, t in list(self._tracks.items()):
+            if t.get("fresh") or "px" not in t:
+                continue
+            if t["seen"] >= now:                    # 見えている: しぶきの無いときの値を覚えておく
+                t["calm"] = (t.get("calm", []) + [splash(*t["px"], t.get("len", 0))])[-self.CALM_FRAMES:]
+                t.pop("burst", None)
+                t.pop("splashes", None)
+            elif "burst" in t:
+                if now - t["burst"] > self.DEATH_WAIT:
+                    dead.append({"id": tid, "at": t["burst"], "pos": list(t["pos"])})
+                    del self._tracks[tid]
+            elif now - t["seen"] <= self.BURST_SEC and "calm" in t:
+                # しぶきは 0.3 秒以上続く。1 枚だけの光 (カードを出した瞬間の演出など) は数えない
+                if splash(*t["px"], t.get("len", 0)) - min(t["calm"]) >= self.BURST_MIN:
+                    t["splashes"] = t.get("splashes", 0) + 1
+                    if t["splashes"] >= self.BURST_FRAMES:
+                        t["burst"] = now
+                else:
+                    t["splashes"] = 0
+        return dead
+
+    def dying(self):
+        """しぶきが上がって「倒されたらしい」個体の番号 (まだ決まってはいない)。"""
+        return [tid for tid, t in self._tracks.items() if "burst" in t]
 
     def seek(self, now, side, shown, find):
         """この画面で表示が見つからなかった個体を、体力ゲージで探す。人は、レベル表示が呪文のもやや他の表示で見えなくても、
@@ -751,8 +792,8 @@ class EnemyTracker:
         pairs = []
         for i, u in enumerate(enemies):
             for tid, t in self._tracks.items():
-                if now - t["seen"] > self.LOST_SEC:
-                    continue                    # 隠れている個体。続きかどうかは、現れた表示が見え続けてから決める (_confirm)
+                if now - t["seen"] > self.LOST_SEC or "burst" in t:
+                    continue                    # 隠れている個体、しぶきが上がった個体。続きかどうかは、現れた表示が見え続けてから決める (_confirm)
                 dt = max(now - t["seen"], 0.02)
                 mx, my = t["vel"][0] * dt, t["vel"][1] * dt                               # この間に動いたはずの量
                 d = ((u["pos"][0] - t["pos"][0] - mx) ** 2 + (u["pos"][1] - t["pos"][1] - my) ** 2) ** 0.5

@@ -319,6 +319,9 @@ def run(cap, ctl, log=print, match_log=None):
         # 見つけた分は、いまは体力の記録と追跡の位置にだけ使う (種類の判定や盤面の記憶には、まだ渡していない)
         sought = enemy_tracker.seek(now, "enemy", units, lambda *box: levels.gauges(full, "enemy", *box))
         healths.update(now, "enemy", enemies + sought, [u["gauge"] for u in enemies + sought])
+        # 倒された個体: 表示が消えた場所でエリクサーのしぶきが上がり、そのまま戻らなかったもの。いまは追跡と体力の記録にだけ使う
+        for d in enemy_tracker.deaths(now, lambda x, y, bar: levels.splash(full, x, y, bar)):
+            healths.died("enemy", d["id"], d["at"])
         enemy_levels.update(full, enemies)
         enemy_squads.update(now, enemies, enemy_tracker)
         beliefs.update(now, enemies, enemy_tracker, enemy_squads, enemy_levels)
@@ -405,6 +408,8 @@ def run(cap, ctl, log=print, match_log=None):
             u["scores"] = {k: round(v, 2) for k, v in sorted(sc.items(), key=lambda kv: -kv[1])[:3]}    # 見た目の判定 (出したカードとの照合に使う)
         sought = own_tracker.seek(now, "own", units, lambda *box: levels.gauges(full, "own", *box))
         healths.update(now, "own", mine + sought, [u["gauge"] for u in mine + sought])
+        for d in own_tracker.deaths(now, lambda x, y, bar: levels.splash(full, x, y, bar)):
+            healths.died("own", d["id"], d["at"])
         own.observe(now, mine, enemies, [k for k, hp in towers.hp.items() if hp == 0])
         if segmenter is not None:
             seg_turn += 1

@@ -64,7 +64,46 @@ def test_seek():
     print("ok seek: レベル表示が見えない画面でも、その個体のゲージが見えていれば見失わない")
 
 
+def run(tr, t0, t1, make, splash):
+    """show と同じだが、毎回「倒れたことの確認」も呼ぶ。splash(t) は、その時刻のしぶきの色の割合。倒されたと決まった個体を集めて返す。"""
+    t, out, dead = t0, None, []
+    while t <= t1 + 1e-9:
+        out = tr.update(t, make())
+        dead += tr.deaths(t, lambda x, y, bar: splash(t))
+        t += 1 / 30
+    return out, dead
+
+
+def badge(x=500, y=900, bar=62, gauge=(40, 62)):
+    return place({"side": "enemy", "type": "unknown", "x": x, "y": y, "gauge": gauge}, bar)
+
+
+def test_death():
+    tr = EnemyTracker()
+    a = run(tr, 0.0, 1.0, lambda: [badge()], lambda t: 0.0)[0][0]["id"]
+    _, dead = run(tr, 1.03, 1.5, lambda: [], lambda t: 0.4)                  # 表示が消えて、その場でしぶきが上がる
+    assert dead == [] and tr.dying() == [a], (dead, tr.dying())               # まだ決めない (しぶきに隠れただけかもしれない)
+    out, dead = run(tr, 1.53, 2.5, lambda: [badge(gauge=(55, 62))], lambda t: 0.1)   # 同じ場所に、体力の多い別のユニット
+    assert [d["id"] for d in dead] == [a] and out[0]["id"] != a, (dead, out)
+    print("ok death: しぶきが上がって戻らなかった個体は倒された。その場所に出た別のユニットは番号を引き継がない")
+
+
+def test_not_dead():
+    tr = EnemyTracker()
+    a = run(tr, 0.0, 1.0, lambda: [badge()], lambda t: 0.0)[0][0]["id"]
+    run(tr, 1.03, 1.4, lambda: [], lambda t: 0.4)                            # 隣のしぶきに隠れた
+    out, dead = run(tr, 1.43, 3.0, lambda: [badge(gauge=(38, 62))], lambda t: 0.2)   # 同じゲージ・減った体力で、また見え続ける
+    assert dead == [] and out[0]["id"] == a, (dead, out)
+    tr = EnemyTracker()
+    a = run(tr, 0.0, 1.0, lambda: [badge()], lambda t: 0.0)[0][0]["id"]
+    _, dead = run(tr, 1.03, 3.0, lambda: [], lambda t: 0.4 if 1.09 < t < 1.11 else 0.0)   # 1 枚だけの光
+    assert dead == [] and tr.dying() == [] and a in tr._tracks, (dead, tr.dying())
+    print("ok not dead: しぶきに隠れただけの個体は同じ番号で戻る。1 枚だけの光では倒されたとしない")
+
+
 if __name__ == "__main__":
+    test_death()
+    test_not_dead()
     test_seek()
     test_flicker()
     test_hidden()

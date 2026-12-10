@@ -59,6 +59,18 @@ class Health:
         self.gone += [r for r in self.lost if now - r["seen"] > LOST_KEEP]
         self.lost = [r for r in self.lost if now - r["seen"] <= LOST_KEEP]
 
+    def died(self, side, tid, when):
+        """追跡が「倒された」と決めた個体。記録を閉じる (あとから現れた表示の続きにはしない)。"""
+        key = (side, tid)
+        rec = self.units.pop(key, None) or next((r for r in self.lost if r.get("key") == key), None)
+        if rec is None:
+            return
+        if rec in self.lost:
+            self.lost.remove(rec)
+        rec["died"] = when
+        rec.pop("unseen", None)                       # 倒されたあとの画面は「隠れていた」ではない
+        self.gone.append(rec)
+
     def _born(self, now, side, u, raw):
         if u.get("bar"):
             # ゲージが出た状態で現れた: 見失った個体の続きを探す
