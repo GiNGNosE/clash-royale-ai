@@ -424,6 +424,10 @@ def run(cap, ctl, log=print, match_log=None):
         try:
             # 盤面の記憶から自分の個体を消すのは、追跡が「倒された」と決めたとき (しぶき) か、追跡も忘れたときだけ
             board.step(now, enemies, mine, towers.hp, held=own_tracker.held(), dead=[d["id"] for d in own_dead])
+            for gone in board.reaped:                     # 表示が消えて盤面から外した自分の個体を、理由つきで記録に残す (あとで確かめる)
+                if match_log:
+                    match_log._write("own_gone", **gone)
+            board.reaped = []
             est = board.enemy_hp()
             for u in enemies:                             # 体力の見積もりを記録にも残す (ゲージが読めない間も、与えたダメージぶん減らした値)
                 if u.get("id") in est:

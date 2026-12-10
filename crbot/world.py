@@ -42,6 +42,7 @@ class World:
         self._owed = 0.0                         # まだ進めていない時間 (模擬戦の刻みに満たない端数)
         self.enemy = {}                          # 追跡の番号 → 記憶の中の敵の個体
         self._held, self._dead = None, set()     # 追跡がいまも覚えている表示の番号 / 倒されたと決めた表示の番号
+        self.reaped = []                         # 表示が消えたことで盤面から外した個体の記録 (bot が試合の記録に書いて空にする)
 
     # ── 自分が出したカード ──
     def play(self, name, col, row):
@@ -297,12 +298,15 @@ class World:
                 continue                                    # いま見えている
             ids = shown.get(uid, [])
             if any(i in self._dead for i in ids):
-                gone = True
+                gone = "burst"                              # しぶきが上がって、倒されたと決まった
             elif self._held is not None:
-                gone = not any(i in self._held for i in ids)
+                gone = None if any(i in self._held for i in ids) else "forgotten"     # 追跡も忘れた
             else:
-                gone = now - t > GHOST_SEC
+                gone = "unseen" if now - t > GHOST_SEC else None
             if gone:
+                u = alive[uid]
+                self.reaped.append({"card": self.card_of.get(uid, u.name), "why": gone, "unseen": round(now - t, 2),
+                                    "hp": round(u.hp / u.maxhp, 2), "pos": [round(u.x, 1), round(u.y, 1)]})
                 alive[uid].hp = 0.0
                 self.arena._dirty = True
                 del self.seen_at[uid]
