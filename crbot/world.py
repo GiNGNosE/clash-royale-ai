@@ -13,9 +13,7 @@ bot は自分が何をどこに出したかを知っている。出したユニ�
 from . import arena_sim as A
 from . import planner
 
-LOST_SEC = 1.5           # 結びつけた表示がこれだけ見えなければ、その個体は倒された
-DYING_HP = 0.5           # 表示が消えたとき、最後に読めた体力がこの割合以下なら、倒されたとみなす
-GHOST_SEC = 5.0          # 体力が残っていたのに表示が消えた個体を、盤面に残しておく秒数
+GHOST_SEC = 5.0          # 追跡の知らせ (held / dead) が無いとき (記録から盤面を作り直す道具) だけ使う: 表示が消えた個体を、盤面に残しておく秒数
 BIND_DIST = 3.0          # 表示と個体の位置がこれより離れていたら、その個体の表示ではない (位置の読み取り誤差 + 模擬戦のずれの上限、タイル)
 BIND_BUILDING = 2.5      # 同じく建物
 CATCH_UP = 0.8           # 位置を画面の値へ寄せる速さの上限 (歩く速さの何倍ぶんを上乗せするか)。寄せている間も、歩く速さの 2 倍は超えない
@@ -43,6 +41,7 @@ class World:
         self.origin = {}                         # 個体 → 現れた場所と時刻 (歩いて行ける範囲の確かめに使う)
         self._owed = 0.0                         # まだ進めていない時間 (模擬戦の刻みに満たない端数)
         self.enemy = {}                          # 追跡の番号 → 記憶の中の敵の個体
+        self._held, self._dead = None, set()     # 追跡がいまも覚えている表示の番号 / 倒されたと決めた表示の番号
 
     # ── 自分が出したカード ──
     def play(self, name, col, row):
@@ -56,9 +55,12 @@ class World:
         return [u for u in self.arena.sides[0] if not u.tower and u.hp > 0.0]
 
     # ── 1 回ぶん進めて、画面で分かったことを反映する ──
-    def step(self, now, enemies, own_seen, towers):
+    def step(self, now, enemies, own_seen, towers, held=None, dead=()):
         """now: 時刻。enemies: 画面で読んだ敵。own_seen: 画面に表示が出ている自分のユニット ("id" つき)。
-        towers: 読んだタワーの体力 (読めなかったものは None)。"""
+        towers: 読んだタワーの体力 (読めなかったものは None)。
+        held: 追跡 (EnemyTracker) がいまも覚えている自分の表示の番号 (見えているもの + 隠れているだけのもの)。
+        dead: 追跡が、この回に「倒された」と決めた表示の番号 (その場でエリクサーのしぶきが上がって、戻らなかった)。"""
+        self._held, self._dead = (None if held is None else set(held)), self._dead | set(dead)
         arena = self.arena
         dt = 0.0 if self.now is None else min(max(now - self.now, 0.0), MAX_STEP)
         self.now = now
@@ -277,22 +279,36 @@ class World:
         return d > (BIND_BUILDING if u.building else BIND_DIST)
 
     def _reap(self, now):
+        """表示が消えた個体をどうするか。ユニットは突然消えたりしない。消えるのは倒されたときだけで、そのときは
+        その場でエリクサーのしぶきが上がる。追跡 (EnemyTracker.deaths) がそれを見て「倒された」と決める。
+        - 結びつけた表示が「倒された」と決まった → その個体は倒された (体力がいくら残っていたかは関係ない)
+        - 表示が見えないだけで、追跡がまだ覚えている (隠れている) → 盤面に残す。記憶の中の戦いは続くので、殴られ続ければそこで倒れる
+        - 追跡も忘れた (しぶきを見ないまま、長く出てこない) → 倒されたとみなす (しぶきの見逃し。傷ついたユニットは表示が出続けるはず)
+        追跡の知らせが無いとき (記録から盤面を作り直す道具) は、GHOST_SEC 見えなければ倒されたとみなす。"""
         alive = {u.uid: u for u in self._own()}
-        # 表示が消えた個体: 倒されたとみなすのは、そうなる理由があるときだけ (ユニットは突然消えたりしない)。
-        # - 最後に読めた体力が少なかった → 倒された
-        # - 体力が十分あったのに表示が消えた → ほかのユニットに隠れて読めないだけかもしれないので、しばらく盤面に残す。
-        #   傷ついたユニットは表示が出続けるはずなので、GHOST_SEC たっても出てこなければ、倒されたとみなす
+        shown = {}
+        for i, uid in self.bound.items():
+            shown.setdefault(uid, []).append(i)
         for uid, t in list(self.seen_at.items()):
             if uid not in alive:
                 del self.seen_at[uid]
                 continue
-            gone_for = now - t
-            if gone_for <= LOST_SEC:
-                continue
-            if self.hp_seen.get(uid, 1.0) <= DYING_HP or gone_for > GHOST_SEC:
+            if t >= now:
+                continue                                    # いま見えている
+            ids = shown.get(uid, [])
+            if any(i in self._dead for i in ids):
+                gone = True
+            elif self._held is not None:
+                gone = not any(i in self._held for i in ids)
+            else:
+                gone = now - t > GHOST_SEC
+            if gone:
                 alive[uid].hp = 0.0
                 self.arena._dirty = True
                 del self.seen_at[uid]
+        if self._held is not None:                          # 追跡が忘れた番号は、もう使われない
+            self.bound = {i: uid for i, uid in self.bound.items() if i in self._held}
+            self._dead &= self._held
         if self.arena._dirty:
             self.arena._bury()
             self.arena.over = False

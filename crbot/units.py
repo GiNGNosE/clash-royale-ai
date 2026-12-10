@@ -722,6 +722,10 @@ class EnemyTracker:
                     t["splashes"] = 0
         return dead
 
+    def held(self):
+        """いま覚えている個体の番号 (見えているもの + 隠れているだけのもの)。倒されたと決まった個体、忘れた個体は入らない。"""
+        return [tid for tid, t in self._tracks.items() if not t.get("fresh")]
+
     def dying(self):
         """しぶきが上がって「倒されたらしい」個体の番号 (まだ決まってはいない)。"""
         return [tid for tid, t in self._tracks.items() if "burst" in t]

@@ -13,11 +13,11 @@ from crbot.world import World
 TOWERS = {k: None for k in ("own_left", "own_right", "own_king", "enemy_left", "enemy_right", "enemy_king")}
 
 
-def run(world, t0, t1, seen=lambda t: (), enemies=()):
+def run(world, t0, t1, seen=lambda t: (), enemies=(), **tracker):
     track = {}
     t = t0
     while t < t1:
-        world.step(t, list(enemies), list(seen(t)), TOWERS)
+        world.step(t, list(enemies), list(seen(t)), TOWERS, **tracker)
         for o in world.own_units():
             track.setdefault(o["uid"], []).append((t, o["card"], o["col"], o["row"]))
         t += 0.07
@@ -80,6 +80,28 @@ def test_no_sudden_death():
     print("ok death: 体力の残っているユニットは、理由なく消えない")
 
 
+def test_death_by_burst():
+    """倒されたかどうかは、追跡の知らせ (その場でしぶきが上がったか) で決める。残っていた体力では決めない。"""
+    def setup(hp):
+        w = World(T.CARDS)
+        w.step(0.0, [], [], TOWERS)
+        w.play("knight", 5, 24)
+        run(w, 0.07, 2.0)
+        o = w.own_units()[0]
+        badge = {"id": 3, "pos": [o["col"], o["row"]], "level": T.CARDS["knight"]["level"], "hp": hp}
+        run(w, 2.0, 3.0, seen=lambda t: [dict(badge)], held=[3])
+        return w
+    w = setup(0.3)
+    run(w, 3.0, 10.0, held=[3])                                      # 体力が少なくても、隠れているだけ (追跡が覚えている) なら消えない
+    assert [u["card"] for u in w.own_units()] == ["knight"], w.own_units()
+    run(w, 10.0, 10.2, held=[])                                      # 追跡も忘れた (しぶきを見ないまま出てこない)
+    assert w.own_units() == [], w.own_units()
+    w = setup(0.9)
+    run(w, 3.0, 3.1, held=[], dead=[3])                              # 体力が多くても、しぶきが上がって倒されたと決まれば消える
+    assert w.own_units() == [], w.own_units()
+    print("ok burst: 倒されたかどうかは、しぶき (追跡の知らせ) で決まる。残りの体力では決めない")
+
+
 def test_can_die_unseen():
     """表示が一度も出なくても、記憶の中で殴られ続けたユニットは倒れる (見えていないから無傷、とは決めつけない)。"""
     w = World(T.CARDS)
@@ -119,6 +141,7 @@ if __name__ == "__main__":
     test_identity_and_level()
     test_no_teleport()
     test_no_sudden_death()
+    test_death_by_burst()
     test_can_die_unseen()
     test_real_time()
     test_enemy_persists()

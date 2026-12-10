@@ -408,7 +408,8 @@ def run(cap, ctl, log=print, match_log=None):
             u["scores"] = {k: round(v, 2) for k, v in sorted(sc.items(), key=lambda kv: -kv[1])[:3]}    # 見た目の判定 (出したカードとの照合に使う)
         sought = own_tracker.seek(now, "own", units, lambda *box: levels.gauges(full, "own", *box))
         healths.update(now, "own", mine + sought, [u["gauge"] for u in mine + sought])
-        for d in own_tracker.deaths(now, lambda x, y, bar: levels.splash(full, x, y, bar)):
+        own_dead = own_tracker.deaths(now, lambda x, y, bar: levels.splash(full, x, y, bar))
+        for d in own_dead:
             healths.died("own", d["id"], d["at"])
         own.observe(now, mine, enemies, [k for k, hp in towers.hp.items() if hp == 0])
         if segmenter is not None:
@@ -421,7 +422,8 @@ def run(cap, ctl, log=print, match_log=None):
                 own.shape_fixes = []
                 laps.lap("輪郭の検出器")
         try:
-            board.step(now, enemies, mine, towers.hp)
+            # 盤面の記憶から自分の個体を消すのは、追跡が「倒された」と決めたとき (しぶき) か、追跡も忘れたときだけ
+            board.step(now, enemies, mine, towers.hp, held=own_tracker.held(), dead=[d["id"] for d in own_dead])
             est = board.enemy_hp()
             for u in enemies:                             # 体力の見積もりを記録にも残す (ゲージが読めない間も、与えたダメージぶん減らした値)
                 if u.get("id") in est:
